@@ -9,10 +9,13 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../env.sh"
 
+# The body runs inside main(), called on the last line together with exit, so that the whole
+# file is parsed before anything runs and an edit during a run cannot change the running copy.
+main() {
 WORK="$RVP_WORK/selftest"
 OUT="$RVP_REPO/results/env/selftest.txt"
 rm -rf "$WORK" && mkdir -p "$WORK" "$(dirname "$OUT")"
-cp "$HERE"/sv_subset.sv "$HERE"/sv_subset_tb.sv "$HERE"/sv_subset.sby "$HERE"/hello.S "$HERE"/hello.ld "$WORK"/
+cp "$HERE"/sv_subset.sv "$HERE"/sv_subset_tb.sv "$HERE"/sv_subset.sby "$HERE"/hello.S "$HERE"/hello.ld "$HERE"/spike_step.cc "$WORK"/
 cd "$WORK"
 
 fail=0
@@ -78,6 +81,12 @@ step spike-run-tiny timeout 60 "$SPIKE" --isa=rv32e_zicsr_zifencei  --priv=m -m0
 # testbench will link against.
 step spike-library bash -c "PKG_CONFIG_PATH='$RVP_SPIKE_PREFIX/lib/pkgconfig' pkg-config --cflags --libs riscv-riscv riscv-disasm riscv-fesvr && test -f '$RVP_SPIKE_PREFIX/include/riscv/processor.h'"
 
+# Stepping Spike from our own code: one instruction per step, traps and injected interrupts
+# taken in a step that retires nothing. Built against the pinned Spike install.
+step spike-step-build bash -c "g++ -std=c++2a -O1 spike_step.cc \$(PKG_CONFIG_PATH='$RVP_SPIKE_PREFIX/lib/pkgconfig' pkg-config --cflags --libs riscv-riscv riscv-disasm riscv-fesvr) -I'$RVP_SPIKE_PREFIX/include/softfloat' -o spike_step"
+step spike-step-full bash -c './spike_step rv32im_zicsr_zifencei > spike_step_full.txt 2>&1; grep -q "SPIKE STEPPING PASS" spike_step_full.txt'
+step spike-step-tiny bash -c './spike_step rv32e_zicsr_zifencei > spike_step_tiny.txt 2>&1; grep -q "SPIKE STEPPING PASS" spike_step_tiny.txt'
+
 step sail-run-full bash -c "timeout 60 ${SAIL_BINARY} --rv32 hello_full.elf > sail_run.txt 2>&1; grep -q -i 'SUCCESS' sail_run.txt"
 
 # --- Place and route environment ---------------------------------------------------------------
@@ -89,4 +98,7 @@ step librelane-version bash -c "bash '$HERE/../with-librelane.sh' librelane --ve
   printf '%s\n' "${rows[@]}"
 } | tee "$OUT"
 
-[[ $fail -eq 0 ]] || { echo; echo "selftest: at least one step failed; logs are in $WORK" >&2; exit 1; }
+[[ $fail -eq 0 ]] || { echo; echo "selftest: at least one step failed; logs are in $WORK" >&2; return 1; }
+}
+
+main "$@"; exit $?

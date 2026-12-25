@@ -11,6 +11,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../env.sh"
 
+# The body runs inside main(), called on the last line together with exit, so that the whole
+# file is parsed before anything runs and an edit during a run cannot change the running copy.
+main() {
 RF="$RVP_SRC/riscv-formal"
 ROOT="$RVP_WORK/rf-smoke"
 OUT="$RVP_REPO/results/env/riscv_formal_smoke.txt"
@@ -26,7 +29,7 @@ cd "$ROOT/cores/nerv"
 
 start=$SECONDS
 bash "$HERE/../with-formal.sh" python3 ../../checks/genchecks.py > genchecks.log 2>&1 \
-  || { echo "genchecks failed, see $ROOT/cores/nerv/genchecks.log" >&2; exit 1; }
+  || { echo "genchecks failed, see $ROOT/cores/nerv/genchecks.log" >&2; return 1; }
 # The generated makefile returns 0 even when a check fails (each .sby has "expect
 # pass,fail"), so the verdict is taken from the marker files, never from make's exit code.
 bash "$HERE/../with-formal.sh" make -C checks -j"$JOBS" -k > make.log 2>&1
@@ -50,3 +53,6 @@ other=$((total - pass - failm))
 } | tee "$OUT"
 
 [[ "$total" -gt 0 && "$pass" -eq "$total" ]]
+}
+
+main "$@"; exit $?

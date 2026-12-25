@@ -1,6 +1,6 @@
 # Tool versions found by scripts/check_env.sh
 # host: Ubuntu 24.04.5 LTS, kernel 6.6.87.2-microsoft-standard-WSL2, 8 CPUs
-# date: 2026-12-25T22:05:41Z
+# date: 2026-12-25T22:16:15Z
 tool                   status                       reported version
 verilator              ok                           Verilator 5.054 2026-11-01 rev vUNKNOWN-built20261225-bbb60a4
 iverilog               ok                           Icarus Verilog version 13.0 (stable) (dfeee90-dirty)

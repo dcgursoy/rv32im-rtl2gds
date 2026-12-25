@@ -1,7 +1,7 @@
 # riscv-formal reference core (NERV) on the pinned formal tools
 # riscv-formal commit: c992aa61fdfe0846c5ed90324c596202a1c69b76
 # yosys: Yosys 0.72+113 (git sha1 9e486d9dc, Release, Clang /usr/bin/clang++ 21.1.8)
-# date: 2026-12-25T21:36:08Z, 6 jobs, 280 s
+# date: 2026-12-25T22:20:32Z, 8 jobs, 250 s
 checks generated : 96
 PASS             : 96
 FAIL             : 0

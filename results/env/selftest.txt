@@ -1,5 +1,5 @@
 # Tool self-test, scripts/selftest/run.sh
-# date: 2026-12-25T22:15:06Z
+# date: 2026-12-25T22:19:49Z
 verilator-lint                     PASS
 verilator-build                    PASS
 verilator-run                      PASS
@@ -15,5 +15,8 @@ gcc-build-tiny                     PASS
 spike-run-full                     PASS
 spike-run-tiny                     PASS
 spike-library                      PASS
+spike-step-build                   PASS
+spike-step-full                    PASS
+spike-step-tiny                    PASS
 sail-run-full                      PASS
 librelane-version                  PASS
