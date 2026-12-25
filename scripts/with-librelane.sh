@@ -15,4 +15,7 @@ fi
 command -v nix-shell >/dev/null 2>&1 || { echo "nix is not installed (run scripts/setup.sh nix)" >&2; exit 1; }
 SHELL_NIX="$RVP_TOOLS/librelane-$LIBRELANE_VERSION/shell.nix"
 [[ -e "$SHELL_NIX" ]] || { echo "LibreLane checkout not found (run scripts/setup.sh librelane)" >&2; exit 1; }
+# Without this, nix-shell looks for <nixpkgs> to find a bash, fails (no channel is configured
+# on purpose: everything comes from the pinned flake) and prints a long harmless error.
+export NIX_BUILD_SHELL="${NIX_BUILD_SHELL:-$(command -v bash)}"
 exec nix-shell "$SHELL_NIX" --run "$*"

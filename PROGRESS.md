@@ -3,12 +3,43 @@
 This file is the hand-over note. A new session should be able to continue from it without
 reading the conversation that produced the work so far.
 
+## PAUSED by the owner on 2026-12-25, about 16:40 local time
+
+Work stops here until the owner says to resume. Nothing below may be started before that.
+
+State at the pause:
+
+- Committed: spec draft rev 0.1, setup scripts, tool self-test (17 of 17 steps passing).
+- Three background jobs were still running when the pause began and were left to finish on
+  their own, because stopping them would only waste what they had done:
+  1. `scripts/setup.sh pdk`: the IHP PDK download (the sky130 PDK is already installed).
+     If it did not finish, rerun `bash scripts/setup.sh pdk`.
+  2. `scripts/selftest/riscv_formal_smoke.sh`: 62 of 96 upstream reference checks had passed,
+     none failed. It writes `results/env/riscv_formal_smoke.txt` (not committed yet).
+  3. The independent spec review: all eight reviewers had reported (86 findings in total,
+     unfiltered) and three of the eight second-pass checks were done. Results are in the
+     session's workflow journal (run `wf_c8eb9809-4b4`). None of it is in the spec yet.
+
+To resume, in this order:
+
+1. Confirm the three jobs above finished; rerun any that did not.
+2. Run `bash scripts/check_env.sh` (never run so far) and commit its output with the
+   formal smoke result.
+3. Restructure `scripts/setup.sh` so that the whole file is parsed before anything runs
+   (wrap the body in `main`), and set `NIX_BUILD_SHELL` in its `in_librelane` helper as
+   `scripts/with-librelane.sh` already does. This was held back because bash reads a script
+   while running it and the file must not change under a running stage.
+4. Fold the verified review findings and the list "Corrections to fold into the spec" below
+   into `docs/spec.md`, bump it to rev 0.2 with a changelog entry, commit.
+5. Give the owner the shuttle report and stop for the spec review and the TINY sizing
+   decision (both are required stops in the brief).
+
 ## Where the work stands
 
 | Milestone | State | Evidence |
 |---|---|---|
-| M0 Specification | Draft rev 0.1 written. Independent review in progress; its findings are not folded in yet. After that: **owner's review.** No RTL may be written before approval. | `docs/spec.md` |
-| M0 Tool environment | `scripts/setup.sh` written and partly run. Done: apt, nix, verilator, iverilog, osscad, spike, sail, sources, venv. Still running or to run: librelane smoke test, pdk, gcc, act, check. Then `scripts/selftest/run.sh` must pass in full. | stamps in `~/tools/rvp/.stamps` |
+| M0 Specification | Draft rev 0.1 written and reviewed by eight independent reviewers; findings not folded in yet. After that: **owner's review.** No RTL may be written before approval. | `docs/spec.md` |
+| M0 Tool environment | Installed from `scripts/setup.sh`: apt, nix, librelane (its own smoke test passed), sky130 PDK, verilator, iverilog, osscad, gcc, spike, sail, sources, venv, act. IHP PDK download in progress at the pause. `scripts/selftest/run.sh` passes 17 of 17. `scripts/check_env.sh` not run yet. | `results/env/selftest.txt`, stamps in `~/tools/rvp/.stamps` |
 | M1 Base ISA | not started | |
 | M2 M extension | not started | |
 | M3 Traps | not started | |
