@@ -1,0 +1,18 @@
+# Tool self-test, scripts/selftest/run.sh
+# date: 2026-12-25T21:16:26Z
+verilator-lint                     PASS
+verilator-build                    PASS
+verilator-run                      PASS
+iverilog-build                     PASS
+iverilog-run                       PASS
+yosys-synth                        PASS
+sby-prove                          PASS
+gcc-multilib-full                  FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/gcc-multilib-full.log)
+gcc-multilib-tiny                  FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/gcc-multilib-tiny.log)
+gcc-build-full                     FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/gcc-build-full.log)
+gcc-build-tiny                     FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/gcc-build-tiny.log)
+spike-run-full                     FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/spike-run-full.log)
+spike-run-tiny                     FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/spike-run-tiny.log)
+spike-library                      PASS
+sail-run-full                      FAIL  (see /home/dev/work/rv32im-rtl2gds/selftest/sail-run-full.log)
+librelane-version                  PASS

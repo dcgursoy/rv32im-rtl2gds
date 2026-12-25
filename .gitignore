@@ -1,0 +1,30 @@
+# Build and run output. Heavy runs live outside the tree (see scripts/env.sh, RVP_WORK).
+/build/
+/runs/
+obj_dir/
+*.vcd
+*.fst
+*.vvp
+*.o
+*.elf
+*.log
+!results/**/*.log
+
+# Formal work directories
+/formal/**/checks/
+/formal/**/work/
+
+# Fetched third-party sources (pinned in scripts/versions.env, fetched by scripts/setup.sh)
+/third_party/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

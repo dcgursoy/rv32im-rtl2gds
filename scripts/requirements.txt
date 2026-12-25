@@ -1,0 +1,5 @@
+# Python packages for the project's own scripts, installed into $RVP_TOOLS/venv by setup.sh.
+# Kept small on purpose; add a line here (with an exact version) when a script needs more.
+pyelftools==0.32
+PyYAML==6.0.3
+Verilog_VCD==1.11

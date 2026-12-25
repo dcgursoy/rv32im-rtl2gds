@@ -1,0 +1,10 @@
+# Edited on Windows, built and run on Linux (WSL, CI): keep LF everywhere.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.gds binary
+*.gds.gz binary
+*.oas binary
+*.fst binary
+*.pdf binary

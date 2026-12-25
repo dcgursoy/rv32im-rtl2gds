@@ -1,0 +1,15 @@
+# k-induction proof of the four assertions in sv_subset.sv. Mode "prove" means the result
+# holds for all time, not only up to a depth; "depth" is the induction length k.
+[options]
+mode prove
+depth 8
+
+[engines]
+smtbmc boolector
+
+[script]
+read -formal sv_subset.sv
+prep -top st_top
+
+[files]
+sv_subset.sv
