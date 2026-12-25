@@ -56,8 +56,9 @@ row magic            ""                          in_ll magic --version
 row netgen           ""                          in_ll 'netgen -batch quit 2>&1 | grep -m1 -i netgen'
 row klayout          ""                          in_ll klayout -v
 row ciel             ""                          in_ll ciel --version
-row pdk-sky130       "$PDK_SKY130_COMMIT"        in_ll "ciel ls --pdk-family sky130 | grep -m1 enabled"
-row pdk-ihp-sg13     "$PDK_IHP_COMMIT"           in_ll "ciel ls --pdk-family ihp-sg13 | grep -m1 enabled"
+# ciel points <PDK_ROOT>/<variant> at the enabled build; the link target contains its commit.
+row pdk-sky130A        "$PDK_SKY130_COMMIT"      readlink "$PDK_ROOT/sky130A"
+row pdk-ihp-sg13cmos5l "$PDK_IHP_COMMIT"         readlink "$PDK_ROOT/ihp-sg13cmos5l"
 
 # --- pinned sources ---------------------------------------------------------------------------
 src() { # NAME DIR COMMIT
@@ -65,8 +66,12 @@ src() { # NAME DIR COMMIT
 }
 src riscv-formal     riscv-formal     "$RISCV_FORMAL_COMMIT"
 src riscv-arch-test  riscv-arch-test  "${ARCH_TEST_COMMIT:-unset}"
+src arch-test-act3   riscv-arch-test-act3 "${ARCH_TEST_ACT3_COMMIT:-unset}"
 src coremark         coremark         "${COREMARK_COMMIT:-unset}"
-src dhrystone        dhrystone        "${DHRYSTONE_COMMIT:-unset}"
+# Dhrystone is not a git checkout: it is extracted from the netlib archive, checked by hash.
+row dhrystone-archive "${DHRYSTONE_SHA256:-unset}" bash -c 'sha256sum "$RVP_TOOLS/dl/dhry-c.shar" | cut -d" " -f1'
+row dhrystone-files   "3"                         bash -c 'ls "$RVP_SRC/dhrystone"/dhry.h "$RVP_SRC/dhrystone"/dhry_1.c "$RVP_SRC/dhrystone"/dhry_2.c 2>/dev/null | wc -l'
+row act-python        ""                          bash -c 'cd "$RVP_SRC/riscv-arch-test" && "$RVP_TOOLS/venv/bin/uv" run --frozen python --version'
 
 {
   echo "# Tool versions found by scripts/check_env.sh"

@@ -1,0 +1,35 @@
+# Tool versions found by scripts/check_env.sh
+# host: Ubuntu 24.04.5 LTS, kernel 6.6.87.2-microsoft-standard-WSL2, 8 CPUs
+# date: 2026-12-25T22:05:41Z
+tool                   status                       reported version
+verilator              ok                           Verilator 5.054 2026-11-01 rev vUNKNOWN-built20261225-bbb60a4
+iverilog               ok                           Icarus Verilog version 13.0 (stable) (dfeee90-dirty)
+riscv-gcc              ok                           riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0
+riscv-binutils         ok                           GNU assembler (xPack GNU RISC-V Embedded GCC x86_64) 2.45
+spike                  ok                           spike at commit 78cc59e5ef665e37cb397f14d32713a85f56bde3
+sail                   ok                           0.17.1
+python-venv            ok                           Python 3.12.3
+gcc-host               ok                           gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+make                   ok                           GNU Make 4.3
+yosys-formal           ok                           Yosys 0.72+113 (git sha1 9e486d9dc, Release, Clang /usr/bin/clang++ 21.1.8)
+sby                    ok                           SBY v0.72
+boolector              ok                           3.2.4
+bitwuzla               ok                           0.9.1
+yices                  ok                           Yices 2.8.0
+z3                     ok                           Z3 version 4.15.5 - 64 bit
+librelane              ok                           LibreLane v3.1.1
+openroad               ok                           lln-26.4.post6 
+yosys-synth            ok                           Yosys 0.72 (git sha1 fef57373cb4dd79fa27f5f4d1e8e0fcbf8502026, Release, Clang /nix/store/jk1gs3v3ykcn4k7kdwrl5i20gpf6g7nj-clang-wrapper-21.1.8/bin/clang++ 21.1.8)
+magic                  ok                           8.3.706
+netgen                 ok                           Netgen 1.5.336 compiled on Tue Dec  8 15:36:09 UTC 2026
+klayout                ok                           KLayout 0.30.14
+ciel                   ok                           Ciel v3.3.0 ©2022-2025 Efabless Corporation and Contributors
+pdk-sky130A            ok                           ciel/sky130/versions/18519922fbe66f4bb44388c662ab9bb1daa19f53/sky130A
+pdk-ihp-sg13cmos5l     ok                           ciel/ihp-sg13/versions/e73adb4045731ddec21634146d536380057f6a26/ihp-sg13cmos5l
+riscv-formal           ok                           c992aa61fdfe0846c5ed90324c596202a1c69b76
+riscv-arch-test        ok                           9c960f0a753c44e368e90ac74cb5e50e78f31986
+arch-test-act3         ok                           9bceaf5c02fa1131625bc6228b834e9e884c5801
+coremark               ok                           96a71e474305e2ba177bcc5427a46f5429582bc8
+dhrystone-archive      ok                           038a7e9169787125c3451a6c941f3aca5db2d2f3863871afcdce154ef17f4e3e
+dhrystone-files        ok                           3
+act-python             ok                           Python 3.15.3

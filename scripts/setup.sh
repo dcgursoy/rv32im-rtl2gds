@@ -78,7 +78,8 @@ load_nix() {
 
 in_librelane() {  # run a command line inside the pinned LibreLane Nix shell
   load_nix || die "nix is not installed (run the 'nix' stage)"
-  nix-shell "$RVP_TOOLS/librelane-$LIBRELANE_VERSION/shell.nix" --run "$*"
+  NIX_BUILD_SHELL="${NIX_BUILD_SHELL:-$(command -v bash)}" \
+    nix-shell "$RVP_TOOLS/librelane-$LIBRELANE_VERSION/shell.nix" --run "$*"
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -242,30 +243,37 @@ stamp_name() {  # the stamp changes when the pinned version changes, so a new pi
   esac
 }
 
-FORCE=0
-ARGS=()
-for a in "$@"; do
-  case "$a" in
-    --list)  printf '%s\n' "${STAGES[@]}"; exit 0 ;;
-    --force) FORCE=1 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
-    *) ARGS+=("$a") ;;
-  esac
-done
-[[ ${#ARGS[@]} -gt 0 ]] || ARGS=("${STAGES[@]}")
+# Everything below runs inside main(), and main is called on the last line together with
+# exit. Bash reads a script while it executes it; with this structure the whole file has
+# been parsed before the first stage starts, so editing the script during a long stage
+# cannot change what the running copy does.
+main() {
+  local FORCE=0 ARGS=() a s stamp start
+  for a in "$@"; do
+    case "$a" in
+      --list)  printf '%s\n' "${STAGES[@]}"; exit 0 ;;
+      --force) FORCE=1 ;;
+      -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
+      *) ARGS+=("$a") ;;
+    esac
+  done
+  [[ ${#ARGS[@]} -gt 0 ]] || ARGS=("${STAGES[@]}")
 
-for s in "${ARGS[@]}"; do
-  stamp="$(stamp_name "$s")"
-  if [[ -n "$stamp" && $FORCE -eq 0 ]] && done_p "$stamp"; then
-    say "$s: already done ($(cat "$STAMPS/$stamp"))"
-    continue
-  fi
-  say "$s"
-  start=$SECONDS
-  if "stage_$s" > >(tee "$LOGS/$s.log") 2>&1; then
-    [[ -n "$stamp" ]] && mark "$stamp"
-    echo "$s: ok in $((SECONDS - start)) s (log: $LOGS/$s.log)"
-  else
-    die "stage '$s' failed, see $LOGS/$s.log"
-  fi
-done
+  for s in "${ARGS[@]}"; do
+    stamp="$(stamp_name "$s")"
+    if [[ -n "$stamp" && $FORCE -eq 0 ]] && done_p "$stamp"; then
+      say "$s: already done ($(cat "$STAMPS/$stamp"))"
+      continue
+    fi
+    say "$s"
+    start=$SECONDS
+    if "stage_$s" > >(tee "$LOGS/$s.log") 2>&1; then
+      [[ -n "$stamp" ]] && mark "$stamp"
+      echo "$s: ok in $((SECONDS - start)) s (log: $LOGS/$s.log)"
+    else
+      die "stage '$s' failed, see $LOGS/$s.log"
+    fi
+  done
+}
+
+main "$@"; exit $?

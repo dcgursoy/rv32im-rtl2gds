@@ -94,7 +94,9 @@ module st_top #(
     state_d = state_q;
     item_d  = item_q;
     cnt_d   = cnt_q;
-    unique case (state_q)
+    // Plain case with a default arm: "unique" and "priority" are not used, because the
+    // Yosys front end turns them into attributes that can make synthesis differ from simulation.
+    case (state_q)
       st_pkg::ST_IDLE: begin
         if (start_i) begin
           state_d      = st_pkg::ST_RUN;

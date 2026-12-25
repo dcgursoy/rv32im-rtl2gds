@@ -1,0 +1,9 @@
+# riscv-formal reference core (NERV) on the pinned formal tools
+# riscv-formal commit: c992aa61fdfe0846c5ed90324c596202a1c69b76
+# yosys: Yosys 0.72+113 (git sha1 9e486d9dc, Release, Clang /usr/bin/clang++ 21.1.8)
+# date: 2026-12-25T21:36:08Z, 6 jobs, 280 s
+checks generated : 96
+PASS             : 96
+FAIL             : 0
+no verdict       : 0
+# These are bounded checks of an upstream core, used here only to test the tools.
