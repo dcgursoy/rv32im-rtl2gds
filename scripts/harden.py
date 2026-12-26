@@ -7,6 +7,8 @@
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
+  harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
+  harden.py save NAME               results/full/final/: configuration, metrics and summary of the reported run
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
@@ -27,7 +29,7 @@ which shows how much of a difference between two designs is luck.
 
 "Signoff clean" is the definition of section 9.1; everything that is missing or wrong is listed. The
 exit status is 0 only for a clean run (with --timing-only: only if the timing part is clean).
-Nothing is written into the repository. Run through scripts/harden.sh.
+Only record and save write into the repository. Run through scripts/harden.sh.
 """
 import argparse
 import hashlib
@@ -282,7 +284,10 @@ def summarise(d, info):
                   hold={c: m.get(f"timing__hold__ws__corner:{c}") for c in CORNERS},
                   die=m.get("design__die__bbox"), core=m.get("design__core__bbox"), core_area=m.get("design__core__area"),
                   die_area=m.get("design__die__area"), utilisation=m.get("design__instance__utilization"), cells=cells,
-                  power=m.get("power__total"), wirelength=m.get("route__wirelength"), fanout=fanout(sta), problems=bad, clean=not bad)
+                  violations={x: max((m.get(f"design__{x}_violation__count__corner:{c}") or 0) for c in CORNERS) for x in ("max_slew", "max_cap")},
+                  drc={k: m.get(k) for k in ("route__drc_errors", "antenna__violating__nets", "magic__drc_error__count", "klayout__drc_error__count",
+                                             "design__xor_difference__count", "design__lvs_error__count")},
+                  power_corner={c: m.get(f"power__total__corner:{c}") for c in CORNERS}, power=m.get("power__total"), wirelength=m.get("route__wirelength"), fanout=fanout(sta), problems=bad, clean=not bad)
     (d / "summary.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
 
@@ -445,6 +450,51 @@ def table(names):
               + ("clean" if r["clean"] else f"{len(r['problems'])} problems") + (", timing only" if r["timing_only"] else ""))
 
 
+def record(names):
+    """One row per run. Areas in um^2, times in ns. Cells: logic is everything but fill, tap and antenna cells."""
+    rows = []
+    for n in names:
+        r = summarise(WORK / n, json.loads((WORK / n / "info.json").read_text()))
+        cls = {x: (r["cells"].get(f"design__instance__count__class:{x}", 0), r["cells"].get(f"design__instance__area__class:{x}", 0))
+               for x in ("fill_cell", "tap_cell", "antenna_cell")}
+        count = r["cells"]["design__instance__count__stdcell"] - cls["tap_cell"][0] - cls["antenna_cell"][0]
+        area = r["cells"]["design__instance__area__stdcell"] - cls["tap_cell"][1] - cls["antenna_cell"][1]
+        lim = r["period_limits"]
+        r2r, ports = lim["r2r"], max(v for k, v in lim.items() if k != "r2r")
+        row = {"run": n, "rtl": r["rtl_tree"], "netlist": r["netlist"], "variant": r["variant"], "settings": " ".join(r["settings"]) or "-",
+               "period": r["period"], "util asked": r["util"], "util reached": round(100 * r["utilisation"], 1), "die area": round(r["die_area"]),
+               "core area": round(r["core_area"]), "logic cells": count, "logic area": round(area),
+               **{f"{x.split('_')[0]} cells": f"{c[0]} ({c[1]:.0f})" for x, c in cls.items()},
+               "r2r needs": round(r2r, 2), "Fmax r2r MHz": round(1000 / r2r, 1), "ports need": round(ports, 2), "headline MHz": round(1000 / max(r2r, ports), 1),
+               **{f"setup {c}": round(v, 3) for c, v in r["setup"].items()}, **{f"hold {c}": round(v, 3) for c, v in r["hold"].items()},
+               **{f"mW {c}": round(1000 * v, 2) for c, v in r["power_corner"].items() if v is not None},
+               "slew viol": r["violations"]["max_slew"], "cap viol": r["violations"]["max_cap"], "fanout > 10": len(r["fanout"]),
+               **{k.split("__")[0] + " " + k.split("__")[1]: "-" if v is None else v for k, v in r["drc"].items()},
+               "minutes": round(r["seconds"] / 60), "MB": r["peak_mb"],
+               "state": ("clean" if r["clean"] else "not clean") + (", post-route timing only" if r["timing_only"] else "")}
+        rows.append(row)
+    head = list(rows[0])
+    out = REPO / "results/full/runs.tsv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\t".join(head) + "\n" + "".join("\t".join(str(r.get(h, "-")) for h in head) + "\n" for r in rows))
+    print(f"{out}: {len(rows)} runs")
+
+
+def save(name):
+    d, out = WORK / name, REPO / "results/full/final"
+    r = summarise(d, json.loads((d / "info.json").read_text()))
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    last = sorted((d / "runs/run").glob("*/state_out.json"), key=lambda p: int(p.parent.name.split("-")[0]))[-1]
+    metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
+    shutil.copy(d / "config.json", out)
+    shutil.copy(d / "latency.tcl", out)
+    (out / "summary.txt").write_text(f"# Written by scripts/harden.py. git tree of rtl/: {r['rtl_tree']}\n{show(r)}\n")
+    print((out / "summary.txt").read_text(), end="")
+    return 0 if r["clean"] else 1
+
+
 def cluster(names):
     """Median and range of the period each path class needs, over the members of a cluster."""
     runs = [json.loads((WORK / n / "summary.json").read_text()) for n in names]
@@ -513,7 +563,7 @@ def main():
     p.add_argument("--set", nargs="*", default=[])
     p.add_argument("--timing-only", action="store_true")
     p.add_argument("--variant", type=int, default=0)
-    for name in ("show", "table", "cluster"):
+    for name in ("show", "table", "cluster", "record"):
         sub.add_parser(name).add_argument("names", nargs="+")
     p = sub.add_parser("path")
     p.add_argument("name")
@@ -521,7 +571,7 @@ def main():
     p = sub.add_parser("pack")
     p.add_argument("name")
     p.add_argument("file")
-    for name in ("power", "resume"):
+    for name in ("power", "resume", "save"):
         sub.add_parser(name).add_argument("name")
     args = ap.parse_args()
     if args.command == "power":
@@ -533,6 +583,10 @@ def main():
         return 0
     if args.command == "resume":
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
+    if args.command == "record":
+        return record(args.names)
+    if args.command == "save":
+        return save(args.name)
     if args.command == "pack":
         return pack(args.name, args.file)
     if args.command == "cluster":
