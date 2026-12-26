@@ -142,9 +142,9 @@ BRIDGE_DEPTH = 400                        # the start-up frames alone take some 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 132, 81, 17, 18, 5, 49, 1, 8, 21),
-    "tiny1": (67, 95, 75, 84, 77, 92, 155, 71, 122, 73, 17, 18, 5, 41, 1),
-    "tiny2": (69, 97, 77, 87, 79, 94, 157, 73, 124, 75, 17, 18, 5, 41, 1),
+    "full":  (76, 120, 84, 95, 86, 101, 164, 80, 133, 82, 17, 18, 5, 49, 1, 8, 21),
+    "tiny1": (68, 96, 76, 85, 78, 93, 156, 72, 123, 74, 17, 18, 5, 41, 1),
+    "tiny2": (70, 98, 78, 88, 80, 95, 158, 74, 125, 76, 17, 18, 5, 41, 1),
 }.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}
 
 
