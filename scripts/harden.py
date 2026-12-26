@@ -27,14 +27,16 @@ Then it runs the rest of the flow: IR drop, GDS, DRC twice, XOR, LVS and the che
 --timing-only it leaves that out, and the run is labelled so.
 
 --variant N builds an equivalent design for a noise cluster: the source files in another order and
-the instances in the core under other names. The place and route of such a twin takes other decisions,
-which shows how much of a difference between two designs is luck.
+the instances in the core under other names. The place and route of such a twin can take other decisions,
+which shows how much of a difference between two designs is luck. Some twins come out as the same layout
+with other names; compare refuses a cluster with such a pair. Small steps of the utilisation keep them apart.
 
 "Signoff clean" is the definition of section 9.1; everything that is missing or wrong is listed. The
 exit status is 0 only for a clean run (with --timing-only: only if the timing part is clean).
 Only compare, record and save write into the repository. Run through scripts/harden.sh.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -59,6 +61,8 @@ CORNERS = [f"{i}_{c}" for i in ("nom", "min", "max") for c in ("tt_025C_1v80", "
 STA = "OpenROAD.STAPostPNR"
 TOLERANCE = 0.05            # ns between the latency table and the measured insertion delay
 IO = 0.2                    # share of the period of each port, as in rvp_full_top.sdc
+ANNOTATED = 0.95            # share of the pins that need an activity from the simulation for a power figure
+DIFFERENT = 5               # per cent of the cells in which two members of a noise cluster have to differ
 BUFFER = r"(clk)?(buf|dlybuf|dlygate|dlymetal|inv)|bufbuf|bufinv"
 
 
@@ -144,9 +148,26 @@ def netlist_file(d):
     return d / "runs/run" / nl.split("/runs/run/", 1)[1]
 
 
+def neighbourhoods(d):
+    """Every cell of the final netlist as its type and, pin by pin, the types and pins on the same net.
+    Names do not count: two layouts that differ in nothing but names give the same collection."""
+    cells = {i: c for i, c in netlist(d).items() if not re.search(r"__(fill|decap|tap)", c[0])}
+    nets = collections.defaultdict(list)
+    for cell, pins in cells.values():
+        for pin, net in pins.items():
+            nets[net].append(f"{cell}.{pin}")
+    text = {net: ",".join(sorted(on)) if len(on) <= 40 else f"{len(on)} pins" for net, on in nets.items()}
+    return collections.Counter(cell + "|" + "|".join(f"{pin}:{text[net]}" for pin, net in sorted(pins.items())) for cell, pins in cells.values())
+
+
 def netlist_hash(d):
-    """Hash of the routed netlist, to tell the members of a noise cluster apart."""
-    return hashlib.sha256(netlist_file(d).read_bytes()).hexdigest()[:12]
+    """Identity of the final netlist without its names."""
+    return hashlib.sha256("\n".join(f"{n} {c}" for c, n in sorted(neighbourhoods(d).items())).encode()).hexdigest()[:12]
+
+
+def difference(a, b):
+    """Share of the cells of one layout that have no counterpart in the other, in per cent."""
+    return 100 * (a - b).total() / a.total()
 
 
 def netlist(d):
@@ -520,23 +541,28 @@ def cluster(names):
 def compare(groups):
     """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
     keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
-    data, out = [], []
+    data, out, distances = [], [], []
     for g in groups:
         label, names = g.split("=")
         runs = [summarise(WORK / n, json.loads((WORK / n / "info.json").read_text())) for n in names.split(",")]
-        if len({r["rtl_tree"] for r in runs}) != 1 or len({r["netlist"] for r in runs}) != len(runs):
-            raise SystemExit(f"harden.py: {label}: the members have to be different netlists of one RTL")
+        around = [neighbourhoods(WORK / n) for n in names.split(",")]
+        apart = min((difference(a, b) for i, a in enumerate(around) for b in around[i + 1:]), default=100)
+        if len({r["rtl_tree"] for r in runs}) != 1 or apart < DIFFERENT:
+            raise SystemExit(f"harden.py: {label}: two members share all but {apart:.1f} % of their cells, or the RTL is not the same")
+        distances.append(f"{label} {apart:.0f} %")
         v = {"r2r": [r["period_limits"]["r2r"] for r in runs],
              "ports": [max(x for k, x in r["period_limits"].items() if k != "r2r") for r in runs]}
         v["headline"] = [max(a, b) for a, b in zip(v["r2r"], v["ports"])]
         v["area"] = [r["cells"].get("design__instance__area__stdcell", 0) for r in runs]
         data.append((label, runs, v))
-    settings = {(r["period"], r["util"], " ".join(r["settings"])) for _, runs, _ in data for r in runs}
-    variants = {tuple(r["variant"] for r in runs) for _, runs, _ in data}
-    if len(settings) != 1 or len(variants) != 1:
-        raise SystemExit(f"harden.py: not comparable, settings {settings}, variants {variants}")
-    period, util, more = settings.pop()
-    out.append(f"clock {period} ns, utilisation {util:.0f} %{', ' + more if more else ''}, slow corner, variants {variants.pop()} in every cluster")
+    settings = {(r["period"], " ".join(r["settings"])) for _, runs, _ in data for r in runs}
+    members = {tuple((r["variant"], r["util"]) for r in runs) for _, runs, _ in data}
+    if len(settings) != 1 or len(members) != 1:
+        raise SystemExit(f"harden.py: not comparable, settings {settings}, members {members}")
+    period, more = settings.pop()
+    out.append(f"clock {period} ns{', ' + more if more else ''}, slow corner; members of every cluster (variant at utilisation): "
+               + ", ".join(f"{v} at {u:g} %" for v, u in members.pop()))
+    out.append(f"cells without a counterpart in the most similar other member: {', '.join(distances)}")
     for key, text in keys.items():
         out += ["", f"period needed, {text} (ns)", f"  {'rtl':22s}{'median':>8s}{'lowest':>8s}{'highest':>8s}{'MHz':>7s}   against the row before    against the first row"]
         for i, (label, runs, v) in enumerate(data):
@@ -563,12 +589,33 @@ def compare(groups):
                  "# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.\n" + text)
 
 
+def name_pins(vcd, cells):
+    """Gives the dump of the netlist's nets a second set of names. The power tool looks a signal up as
+    instance/pin, so every pin gets an entry in the header with the code of the net it is on."""
+    code, header, out = {}, [], vcd.with_suffix(".pins.vcd")
+    with vcd.open() as f, out.open("w") as g:
+        for line in f:
+            if m := re.match(r"\$var wire 1 (\S+) (\S+) \$end", line):
+                code[m.group(2).lstrip("\\")] = m.group(1)
+            header.append(line)
+            if "$enddefinitions" in line:
+                break
+        last = max(i for i, x in enumerate(header) if x.startswith("$var"))
+        pins = [f"$scope module {inst} $end\n" + "".join(f"$var wire 1 {code[n]} {pin} $end\n" for pin, n in on) + "$upscope $end\n"
+                for inst, (_, ports) in cells.items()
+                if (on := [(pin, n) for pin, net in ports.items() if (n := net.strip().lstrip("\\")) in code])]
+        g.writelines(header[:last + 1] + pins + header[last + 1:])
+        shutil.copyfileobj(f, g)
+    out.replace(vcd)
+
+
 def power(name):
     """Activity-based power of a finished run. The window comes from scripts/gls.py."""
     d = WORK / name
     info, final = json.loads((d / "info.json").read_text()), d / "runs/run/final"
     vcd = d / "coremark.vcd"
     subprocess.run(["bash", REPO / "scripts/gls.sh", final / "nl/rvp_full_top.nl.v", "--activity", vcd, "--period", str(info["period"])], check=True)
+    name_pins(vcd, netlist(d))
     lib = pathlib.Path(os.environ["PDK_ROOT"]) / "sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib"
     env = {"RVP_LIB": lib, "RVP_NETLIST": final / "nl/rvp_full_top.nl.v", "RVP_SPEF": final / "spef/nom/rvp_full_top.nom.spef",
            "RVP_SDC": d / "rvp_full_top.sdc", "RVP_VCD": vcd, "RVP_SCOPE": "tb_top/g_top/dut/u_netlist",
@@ -576,10 +623,14 @@ def power(name):
     r = subprocess.run(["bash", REPO / "scripts/with-librelane.sh", f"sta -no_splash -exit '{d}/power.tcl'"],
                        env={**os.environ, **{k: str(v) for k, v in env.items()}}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     (d / "power.log").write_text(r.stdout + r.stderr)
-    # Tap cells have no timing model, because there is nothing to time in them.
-    odd = [x for x in re.findall(r"^(?:Error|Warning).*", r.stdout + r.stderr, re.M) if not re.search(r"module sky130_fd_sc_hd__tap\w+ not found", x)]
+    # Tap and fill cells have no timing model, because there is nothing to time in them.
+    odd = [x for x in re.findall(r"^(?:Error|Warning).*", r.stdout + r.stderr, re.M)
+           if not re.search(r"module sky130_\w+_sc_hd__(tap|fill|decap)\w* not found", x)]
+    n = {k: int(v) for k, v in re.findall(r"^(vcd|unannotated) +(\d+)", r.stdout, re.M)}
+    if n and n.get("vcd", 0) < ANNOTATED * sum(n.values()):
+        odd.append(f"only {n.get('vcd', 0)} of {sum(n.values())} pins have an activity from the simulation")
     if "=== end" not in r.stdout or odd:
-        print(r.stdout[-3000:] + r.stderr[-1000:])
+        print(r.stdout[-3000:] + r.stderr[-1000:], *odd[:5], sep="\n")
         return 1
     text = r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
     (d / "power.txt").write_text(text)

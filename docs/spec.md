@@ -1923,7 +1923,7 @@ worst setup and hold slack per corner; both Fmax quantities; power from the per-
 report with the corner in the column name; violation counts; run time and peak memory. A row
 that comes from a run stopped before DRC and LVS is labelled "post-route timing only". The measured
 cost of a run is 35 to 45 minutes on a hosted runner with four cores and up to 3 GB; the plan is about
-50 runs up to the post-route timing (30 for the clusters, 20 for the sweeps) and the full flow for the
+60 runs up to the post-route timing (40 for the clusters, 20 for the sweeps) and the full flow for the
 candidates of the reported run.
 
 Expectation, from other people's results and not a promise: published open-flow numbers for
@@ -1938,7 +1938,7 @@ in achieved period from such equivalent inputs [8]. A before/after comparison fr
 runs therefore proves little. Each comparison uses a cluster on each side. The members of a
 cluster are equivalent variants of the same RTL (source file order shuffled, one instance
 prefix renamed by script), the same variants on both sides, with small period steps added;
-the number of members is stated. A hash of each member's final netlist is recorded, since a
+the number of members is stated. An identity of each member's final netlist is recorded, since a
 cluster whose members came out identical is not evidence. The result is the median and the
 range. An improvement is claimed only when the two ranges do not overlap and the timing
 report shows a structural reason: a different worst path with fewer logic levels. The best of
@@ -1949,8 +1949,12 @@ the flow stops repairing at that point, so the later changes cannot be told apar
 counts is therefore made at 17 ns, which none of them meets. There the setup repair may not insert
 buffers (`PL_RESIZER_SETUP_BUFFERING` off, for every version): in the baseline layouts at 20 ns this
 move had put a chain of 38 small buffers into the worst path, 8 ns of delay that say nothing about the
-RTL. The members of a cluster differ in file order and instance prefix only; there are no added period
-steps. Both sets are in the tables.
+RTL. Two of the three variants of the first clusters turned out to be the same layout with other names,
+which the hash of the netlist had not shown because it covered the names. The script now compares the cells and
+their neighbourhoods without names, and refuses a cluster in which two members differ in less than 5 % of them.
+The clusters at 17 ns have five members: file order and instance prefix shuffled as before, and small
+steps of the utilisation (44 to 45.5 %) in place of the period steps, the same five for every version.
+Both sets of runs are in the tables.
 
 **Critical-path-driven RTL changes.** At least three.
 
@@ -2339,7 +2343,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
 | 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. After an independent review of the five changes, sections 4.8, 5.9, 5.13 and 8.4 say what the macro expects of `dmem_req_ready_i` and which instructions the forwarding rules hold for. |
-| 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; no period steps inside a cluster. |
+| 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; members of a cluster are told apart without their names, and small steps of the utilisation replace the period steps. |
 
 ## 17. References
 
