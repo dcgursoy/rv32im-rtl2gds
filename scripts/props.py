@@ -97,6 +97,7 @@ MUTANTS = {
     "lbu_signed":     ("rvp_core", "{24{!exmem_q.funct3[2] && load_byte[7]}}", "{24{load_byte[7]}}", "sem"),
     "lh_half":        ("rvp_core", "load_half = exmem_q.result[1] ?", "load_half = exmem_q.result[0] ?", "sem"),
     "sb_lane":        ("rvp_core", "ex_strb  = 4'b0001 << ex_addr[1:0];", "ex_strb  = 4'b0001;", "sem"),
+    "jal_offset":     ("rvp_core", "id_insn[3] ? {id_insn[19:12], id_insn[20]}", "id_insn[3] ? {id_insn[19:12], id_insn[31]}", "sem"),
     "jalr_misalign":  ("rvp_core", "assign ex_exc_target = ex_ct_taken && ex_target[1];", "assign ex_exc_target = ex_ct_taken && ex_target[1] && (idex_q.ctrl.ct != rvp_pkg::CT_JALR);", "sem"),
     "md_operand":     ("rvp_core", ".b_i     (ex_rs2_val)", ".b_i     (idex_q.op2)", "sem"),
     # CSRs, traps and interrupts

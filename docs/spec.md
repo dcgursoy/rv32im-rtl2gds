@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.11 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.12 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -807,7 +807,9 @@ Rules:
   harmless, because the CSR hold lets no instruction leave ID while a CSR instruction is in
   WB; the fact is asserted (section 8.4).
 - For a branch or JAL the target `pc + imm` is computed here and stored in ID/EX in the place of
-  the immediate, which these instructions do not use otherwise.
+  the immediate, which these instructions do not use otherwise. The adder takes the immediate from the
+  instruction word itself, with one bit of the opcode choosing between the two formats, and not from the
+  decoder's output, which waits for the check for illegal instructions.
 - An instruction that arrives with its fetch error bit set becomes an exception carrier with
   cause 1. An illegal instruction becomes a carrier with cause 2, ECALL with cause 11, EBREAK
   with cause 3.
@@ -2352,6 +2354,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. After an independent review of the five changes, sections 4.8, 5.9, 5.13 and 8.4 say what the macro expects of `dmem_req_ready_i` and which instructions the forwarding rules hold for. |
 | 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; members of a cluster are told apart without their names, and small steps of the utilisation replace the period steps. |
 | 1.11 | 2026-12-26 | During M6. No change to the design. Section 9.1: the routed netlist is proven equivalent to the RTL by a script of the project instead of by the optional step of the flow. |
+| 1.12 | 2026-12-26 | During M6, a sixth change to the RTL for the same reason as in 1.9, with no effect on any cycle count or output. Section 5.4: the adder for `pc + imm` in ID no longer waits for the check for illegal instructions. The comparison layouts at 17 ns had shown that the change of 1.9 that put the adder there made the longest path of the synthesised logic deeper. |
 
 ## 17. References
 

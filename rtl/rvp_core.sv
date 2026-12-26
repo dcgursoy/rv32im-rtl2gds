@@ -644,11 +644,17 @@ module rvp_core #(
   assign fwd2_wb  = exmem_q.valid && (exmem_q.rd != 5'd0) && (exmem_q.rd == id_rs2);
 
   // Target of a branch or JAL. It takes the place of the immediate, which these do not use again.
+  // The adder has the immediate straight from the instruction word: id_imm comes from behind the
+  // check for illegal instructions, and the sum would wait for it. Bit 3 of the opcode tells JAL
+  // from a branch; for any other instruction the sum is not used.
   logic        id_pc_rel;
-  logic [31:0] id_target;
+  logic [31:0] id_offset, id_target;
 
   assign id_pc_rel = (id_ctrl.ct == rvp_pkg::CT_BRANCH) || (id_ctrl.ct == rvp_pkg::CT_JAL);
-  assign id_target = {id_pc, 2'b00} + id_imm;
+  assign id_offset = {{12{id_insn[31]}},
+                      id_insn[3] ? {id_insn[19:12], id_insn[20]} : {{8{id_insn[31]}}, id_insn[7]},
+                      id_insn[30:25], id_insn[3] ? id_insn[24:21] : id_insn[11:8], 1'b0};
+  assign id_target = {id_pc, 2'b00} + id_offset;
 
   logic id_wait, id_adv;
 
@@ -910,6 +916,8 @@ module rvp_core #(
                                       (exmem_q.rd != 5'd0) &&
                                       ((exmem_q.rd == idex_q.rs1) ||
                                        (exmem_q.rd == idex_q.rs2))));
+      // The offset that ID adds to the PC is the decoder's immediate wherever the sum is used.
+      a_id_offset:          assert (!(id_valid && id_pc_rel) || (id_offset == id_imm));
       // The selects made in ID are what a compare in EX would give in the instruction's first
       // cycle there, and 0 afterwards. An interrupt carrier has no operands, and an instruction
       // behind one that will flush is dropped.
