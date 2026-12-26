@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.8 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.9 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -986,7 +986,9 @@ first. The multiplicand is extended by one bit (sign-extended for MULH and MULHS
 extended for MULHU; for MUL it does not matter). Each cycle adds `multiplicand * digit` to the
 high part of the product register and shifts the whole register right by `MUL_STEP` bits
 (arithmetic shift). Every digit is unsigned except the last one, which is taken as a signed
-two's-complement digit when the multiplier is signed (MULH). The last of the
+two's-complement digit when the multiplier is signed (MULH). The digit's partial products and
+the high part are reduced by carry-save adders to two words, and one carry-propagate adder adds
+these; the RTL spells this out because synthesis otherwise puts two such adders in series. The last of the
 `MD_WIDTH / MUL_STEP` iterations completes the double-width product; MUL returns the low half,
 the others the high half. That iteration is not written back: its result goes through the
 multiplier, the adder and the result multiplexers straight to EX/MEM, and while the
@@ -2284,6 +2286,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
+| 1.9 | 2026-12-26 | During M6, a change that shortens paths of the slow-corner reports of FULL. No instruction takes a different number of cycles. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. |
 
 ## 17. References
 

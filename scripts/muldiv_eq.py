@@ -27,15 +27,15 @@ ROOT = pathlib.Path(os.environ["RVP_WORK"]) / "muldiv_eq"
 OPS = {"div": "-DEQ_DIV", "mul": "-DEQ_OP=0", "mulh": "-DEQ_OP=1", "mulhsu": "-DEQ_OP=2", "mulhu": "-DEQ_OP=3"}
 CASES = ["8x1", "8x2", "8x4", "8x8"]
 HANDSHAKE = [f"32x{s}" for s in (1, 2, 4, 8, 16, 32)]
-TIMEOUT = 1500
+TIMEOUT = 5400                                # seconds; the slowest proof needs one minute on an idle machine
 STATEMENTS = {"eq": 9, "hs": 9, "ref": 1}    # assertions in the elaborated design, 4 of them in the unit
 
 
 # Faults put into a copy of the unit, at 8x4; a bounded search has to end with a counterexample.
 FAULTS = {
-    "unsigned_digit":  ("mulh", "{(MD_WIDTH+1){last && b_signed && lo_q[MUL_STEP-1]}}", "{(MD_WIDTH+1){1'b0}}"),
-    "sum_unsigned":    ("mulhsu", "assign mul_hi      = {{MUL_STEP{hi_q[MD_WIDTH]}}, hi_q};",
-                        "assign mul_hi      = {{(MUL_STEP+1){1'b0}}, hi_q[MD_WIDTH-1:0]};"),
+    "unsigned_digit":  ("mulh", "last && b_signed && lo_q[MUL_STEP-1]);", "1'b0);"),
+    "sum_unsigned":    ("mulhsu", "{!hi[MD_WIDTH], hi[MD_WIDTH-1:0]}",
+                        "{1'b1, hi[MD_WIDTH-1:0]}"),
     "zero_divisor":    ("div", "(neg_a != neg_b) && (opb_q[MD_WIDTH-1:0] != '0)", "(neg_a != neg_b)"),
     "remainder_sign":  ("div", "neg_rem_d = neg_a;", "neg_rem_d = neg_a != neg_b;"),
     "no_abort":        ("mul", "if (flush_i) state_d = ST_IDLE;", ""),

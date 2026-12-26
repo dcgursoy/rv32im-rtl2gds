@@ -66,17 +66,75 @@ module rvp_muldiv #(
   // hi + multiplicand * digit, then the whole register moves right by MUL_STEP. The digit is
   // unsigned, except the last one of a signed multiplier. The sum fits in SumW bits: |hi| never
   // exceeds the largest |multiplicand|, and so again after the shift.
+  //
+  // The digit has one row per bit, the multiplicand or 0. Carry-save adders reduce the rows and hi
+  // to two words, and one carry-propagate adder adds these. Written as hi + multiplicand * digit,
+  // synthesis builds a multiplier with an adder of its own and puts a second one behind it.
+  localparam int Rows   = (MUL_STEP <= 2) ? MUL_STEP + 2 : MUL_STEP + 1;
+  localparam int OneRow = (MUL_STEP == 2) ? 3 : 2;   // the row whose bit 0 is free, see below
+  localparam int Levels = 8;        // enough for 33 rows; with two rows a level is empty
+
+  // How many rows are left after a number of carry-save levels: each turns three into two.
+  function automatic int rows_after(input int level);
+    rows_after = Rows;
+    for (int i = 0; i < level; i++) rows_after = rows_after - rows_after / 3;
+  endfunction
+
+  // The two words, carry and sum. negative: the top bit of the digit counts negative.
+  function automatic logic [2*SumW-1:0] mul_reduce(input logic [MD_WIDTH:0]   hi,
+                                                   input logic [MD_WIDTH:0]   cand,
+                                                   input logic [MUL_STEP-1:0] digit,
+                                                   input logic                negative);
+    logic [Rows*SumW-1:0] tree;
+    logic [MD_WIDTH:0]    row;
+    logic [SumW-1:0]      a, b, c;
+
+    // Every row is a signed number. Instead of copying its sign upwards, the sign bit is inverted,
+    // which adds the weight of that bit. All these weights and that of hi together are 2^(SumW-1),
+    // and the 1 in the top bit of the first row takes them away again (modulo 2^SumW).
+    tree              = '0;
+    tree[MD_WIDTH:0]  = {!hi[MD_WIDTH], hi[MD_WIDTH-1:0]};
+    tree[SumW-1]      = 1'b1;
+    for (int i = 0; i < MUL_STEP; i++) begin
+      row = cand & {(MD_WIDTH+1){digit[i]}};
+      // A negative row has all bits inverted, the empty ones below it too, and 1 added at the
+      // bottom.
+      if (i == MUL_STEP - 1) begin
+        row = row ^ {(MD_WIDTH+1){negative}};
+        for (int j = 0; j < i; j++) tree[(i+1)*SumW + j] = negative;
+      end
+      tree[(i+1)*SumW + i +: MD_WIDTH+1] = {!row[MD_WIDTH], row[MD_WIDTH-1:0]};
+    end
+    // The place of that 1: bit 0 of the second digit bit's row, which is empty. With one or two
+    // digit bits there is no such row, and the 1 has one of its own.
+    tree[OneRow*SumW] = negative;
+
+    // Reduction in place: level by level, groups of three rows become a sum and a carry row.
+    for (int l = 0; l < Levels; l++) begin
+      for (int g = 0; g < rows_after(l) / 3; g++) begin
+        a = tree[(3*g)  *SumW +: SumW];
+        b = tree[(3*g+1)*SumW +: SumW];
+        c = tree[(3*g+2)*SumW +: SumW];
+        tree[(2*g)  *SumW +: SumW] = a ^ b ^ c;
+        tree[(2*g+1)*SumW +: SumW] = ((a & b) | (a & c) | (b & c)) << 1;
+      end
+      for (int r = 0; r < rows_after(l) % 3; r++) begin
+        tree[(rows_after(l)/3*2 + r)*SumW +: SumW] = tree[(rows_after(l)/3*3 + r)*SumW +: SumW];
+      end
+    end
+    mul_reduce = tree[2*SumW-1:0];
+  endfunction
+
   logic                              last;
-  logic signed [SumW-1:0]            mul_cand, mul_digit, mul_hi, mul_sum;
+  logic [SumW-1:0]                   mul_carry, mul_save, mul_sum;
   logic [SumW+MD_WIDTH-1:0]          mul_all;
   logic [MD_WIDTH:0]                 mul_next_hi;
   logic [MD_WIDTH-1:0]               mul_next_lo;
 
   assign last        = (cnt_q == '0);
-  assign mul_cand    = {{MUL_STEP{opb_q[MD_WIDTH]}}, opb_q};
-  assign mul_hi      = {{MUL_STEP{hi_q[MD_WIDTH]}}, hi_q};
-  assign mul_digit   = {{(MD_WIDTH+1){last && b_signed && lo_q[MUL_STEP-1]}}, lo_q[MUL_STEP-1:0]};
-  assign mul_sum     = mul_hi + mul_cand * mul_digit;
+  assign {mul_carry, mul_save} = mul_reduce(hi_q, opb_q, lo_q[MUL_STEP-1:0],
+                                            last && b_signed && lo_q[MUL_STEP-1]);
+  assign mul_sum     = mul_carry + mul_save;
   assign mul_all     = {mul_sum, lo_q};
   assign mul_next_hi = mul_all[MD_WIDTH+MUL_STEP +: MD_WIDTH+1];
   assign mul_next_lo = mul_all[MUL_STEP +: MD_WIDTH];
