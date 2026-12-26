@@ -96,3 +96,25 @@ Each entry has the same five parts:
 
 Problems found in the specification before any RTL existed are not bugs in this sense. They
 are recorded in the changelog at the end of `docs/spec.md`.
+
+## 7. The regression called a passing suite failed (2026-12-26, M6)
+
+- **Symptom:** the first run of `make regression` from start to end: 13 suites passed, `inject` was listed as
+  failed with exit status 0.
+- **Root cause:** `scripts/regression.py` takes the result lines out of the output of each suite and treats
+  a suite without one as failed, so that a script that dies early cannot count as passed. The pattern did
+  not know the line of `inject` ("20 corrupted records, 20 reported at the right place"). The suites had
+  been run one by one until then.
+- **Fix:** the pattern knows the line. A suite still needs the exit status 0 and a result line.
+- **Caught by:** the regression itself.
+
+## 8. The layout flow did not see its slew violations (2026-12-26, M6)
+
+- **Symptom:** about 4,000 pins of the finished FULL layout exceeded the slew limit at the slow corner. The
+  repair steps of the flow had reported none.
+- **Root cause:** until the wires are routed, their capacitance is estimated from the technology LEF, which
+  leaves out the coupling between wires. It is half of what the extraction finds. The TINY layout on the
+  other process had the same problem with 15 pins.
+- **Fix:** both configurations carry values fitted from an extracted layout (`LAYERS_RC`,
+  `scripts/wire_rc.py`). The limits are unchanged.
+- **Caught by:** the electrical checks after extraction, which the configuration turns into errors.
