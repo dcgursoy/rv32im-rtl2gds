@@ -13,6 +13,18 @@
   "//pins": "pin_order.cfg: instruction interface on the west side, data interface on the east side, clock, reset and interrupt on the north side. The south side stays free.",
   "IO_PIN_ORDER_CFG": "dir::pin_order.cfg",
 
+  "//wires": "Capacitance of a micrometre of wire (pF) as scripts/wire_rc.py fits it from an extracted layout of this macro. The technology LEF, which the flow uses otherwise, leaves out the coupling to neighbouring wires and gives half of it (0.08 fF/um): the repair steps then find no slew violation where the finished layout has thousands. Resistance (kohm) as in the LEF.",
+  "LAYERS_RC": {
+    "min_*": {"met1": {"res": 0.00089286, "cap": 0.0001609}, "met2": {"res": 0.00089286, "cap": 0.0001445}, "met3": {"res": 0.00015667, "cap": 0.0001869}, "met4": {"res": 0.00015667, "cap": 0.0001650}},
+    "nom_*": {"met1": {"res": 0.00089286, "cap": 0.0001819}, "met2": {"res": 0.00089286, "cap": 0.0001607}, "met3": {"res": 0.00015667, "cap": 0.0002125}, "met4": {"res": 0.00015667, "cap": 0.0001769}},
+    "max_*": {"met1": {"res": 0.00089286, "cap": 0.0001969}, "met2": {"res": 0.00089286, "cap": 0.0001855}, "met3": {"res": 0.00015667, "cap": 0.0002272}, "met4": {"res": 0.00015667, "cap": 0.0001851}}
+  },
+
+  "//repair": "Slew is repaired once more after global routing. The weakest cells (_0) and the slow delay buffers are not used: at the slow corner they cannot drive a wire of ordinary length within the slew limit.",
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 25,
+  "EXTRA_EXCLUDED_CELLS": ["sky130_fd_sc_hd__*_0", "sky130_fd_sc_hd__clkdlybuf4s*"],
+
   "//checks": "Slew and capacitance violations stop the flow like setup and hold violations do. Lint warnings too.",
   "MAX_SLEW_VIOLATION_CORNERS": ["*"],
   "MAX_CAP_VIOLATION_CORNERS": ["*"],
