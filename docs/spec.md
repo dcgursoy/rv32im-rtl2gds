@@ -581,7 +581,13 @@ interrupt.
 - The core's ready is `dmem_req_ready_i`, also for a timer request, which the timer takes in the
   same cycle. A timer request that finds the pin low is remembered in a flop and taken in the next
   cycle, whatever the pin does. So the region compare is not in the way into the stall logic of
-  section 5.8. A timer access costs one cycle more only while the slave on the pins is not ready.
+  section 5.8. A timer access costs one cycle more if the slave on the pins is not ready at that
+  moment, however long that lasts.
+- So the macro also looks at `dmem_req_ready_i` while `dmem_req_valid_o` is 0, when the core has a
+  request for the timer. Rule P3 allows any level there, and any level gives correct results. A slave
+  should keep its ready at 1 while it is idle, which saves the extra cycle. In a four-state
+  simulation the pin must not be unknown after reset, or the first timer access makes the request
+  valids unknown.
 - The long path the decode creates goes from the address adder in EX through the 16-bit region
   compare to `dmem_req_valid_o`.
 
@@ -946,8 +952,21 @@ The register numbers are not compared in EX. The four selects (MEM or WB, for ea
 flops, set at the edge at which the instruction leaves ID: MEM is selected if the instruction then
 in EX writes the operand's register, WB if the one then in MEM does. Because stalls are rigid,
 these two are in MEM and WB in the instruction's first cycle in EX. From the second cycle on the
-selects are 0 and the captured operands are used (H6). If one of the two is squashed meanwhile, so
-is the instruction in EX, because only an older instruction can squash either.
+selects are 0 and the captured operands are used (H6).
+
+The rules above therefore hold for every instruction that is not going to be dropped, and only for
+those. In two cases a select can be set for a producer that rules 2 and 3 exclude, and in both the
+instruction in EX is dropped:
+
+- The producer is squashed after the select was made. Only an instruction older than both can do
+  that, and it squashes the one in EX as well.
+- The producer becomes a carrier in EX, after the select was made: a JALR with a misaligned target,
+  or a load or store with a misaligned address. The instruction in EX then sees its result register
+  instead of the old register value, and may leave EX in another cycle than with the old value. The
+  commit flush of the producer drops it, and rule S1 keeps it from making a request until then.
+
+An interrupt carrier has the operands and selects of the instruction it replaces. Nothing uses its
+result, because `mtval` is 0 for an interrupt.
 
 Both forwarding sources are registers. Case 2 excludes loads: the load-use hold and the rigid
 stall rule guarantee that the instruction in EX never needs the result of an instruction of
@@ -1096,13 +1115,14 @@ machine timer and the software interrupt at the addresses of the conventional CL
   keeps its value. (The same rule as for `mcycle`, section 3.2.)
 - Requests in the timer's 64 KiB region go to the timer and never appear on the macro's data
   pins. Any other offset in the region returns an error response.
-- The timer accepts a request at once and responds in the next cycle, like a one-cycle RAM.
+- The timer block takes a request in the cycle in which it is presented and responds in the next
+  cycle, like a one-cycle RAM. When the macro presents it is section 4.8.
   Writes use the byte strobes and take effect at the clock edge at which the request is
   transferred. Reads return the whole word as it was in the cycle the request was
   transferred.
 - The timer is reset by the same synchronised reset as the core.
-- Cost: the region decode sits behind the EX adder on the request-valid pin and on the ready
-  path into the stall logic (section 4.8).
+- Cost: the region decode sits behind the EX adder on the request-valid pin and on the timer's own
+  request input (section 4.8).
 
 ### 5.14 Cycle costs
 
@@ -1649,7 +1669,10 @@ and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
 - Forwarding: EX never needs the result of an instruction of class load in MEM; EX holds a
   bubble whenever MEM or WB holds a CSR instruction; no instruction leaves ID in a cycle in
   which WB holds a CSR instruction that is not a carrier; when an instruction leaves ID and
-  WB writes a register it reads, the operand stored equals the value written.
+  WB writes a register it reads, the operand stored equals the value written; each forwarding
+  select equals the comparison of the register numbers in the first cycle in EX and is 0 after it.
+  The properties about operands in EX leave out an instruction that is going to be dropped
+  (section 5.9).
 - CSRs without a trace group: a CSR instruction that retires without a trap at `0x310`,
   `0x323` to `0x33F`, `0xB03` to `0xB1F` or `0xB83` to `0xB9F` reports `rvfi_rd_wdata` = 0;
   at `0xF11`, `0xF12`, `0xF14` and `0xF15` it reports 0 and at `0xF13` it reports 1; a CSR
@@ -1934,7 +1957,7 @@ several runs is never quoted as the result.
 - Candidates, to be confirmed by the reports and not decided in advance: the branch decision
   to fetch-address path (registering the redirect costs one cycle per taken transfer, about
   8 to 9% of CoreMark/MHz, and pays only if the period shrinks by more); the forwarding mux
-  to adder to data-address path; the region decode to stall path of section 4.8; the
+  to adder to data-address path; the region decode to stall path of section 4.8 (done, rev 1.9); the
   commit-flush restart address; the multiplier step and its latch cycle. Resolving JAL in ID
   and predicting backward branches taken are performance candidates of the same kind,
   judged by the same criterion.
@@ -2305,7 +2328,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
-| 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. |
+| 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. After an independent review of the five changes, sections 4.8, 5.9, 5.13 and 8.4 say what the macro expects of `dmem_req_ready_i` and which instructions the forwarding rules hold for. |
 
 ## 17. References
 

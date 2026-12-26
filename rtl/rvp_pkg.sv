@@ -97,8 +97,8 @@ package rvp_pkg;
     ALU_AND  = 4'd9
   } alu_op_e;
 
-  // Operand A is rs1 or the PC. An instruction that needs 0 there (LUI, a carrier) names x0
-  // as rs1, which always reads 0, so no third mux input is needed.
+  // Operand A is rs1 or the PC. An instruction that needs 0 there (LUI, an exception carrier)
+  // names x0 as rs1, which always reads 0, so no third mux input is needed.
   typedef enum logic {
     OPA_RS1 = 1'b0,
     OPA_PC  = 1'b1

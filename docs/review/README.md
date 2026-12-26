@@ -7,6 +7,7 @@
 | `rtl-m1-findings.tsv` | RTL of milestone M1 | 4 | 19 findings (12 different ones), no blocker |
 | `rtl-m2-findings.tsv` | multiply/divide unit and its use in the core | 1 | 3 minor findings |
 | `rtl-m3-findings.tsv` | RTL of milestone M3 | 3 | 5 minor findings, all in the text of the specification |
+| `rtl-m6-findings.tsv` | the five timing changes of milestone M6 | 1 | 5 minor findings, in the text, comments and assertions |
 
 The RTL reviewers got the specification and the RTL and nothing else: no testbench, no properties,
 no test results. Each wrote a model or properties of their own from the specification.
@@ -28,5 +29,12 @@ no test results. Each wrote a model or properties of their own from the specific
 | CSRs and trap state | decoder compared with an own table over all 2^32 words for all four combinations of `RV32E` and `EXT_M`; `rvp_csr` proven equal to a reference model by induction; 45.8 million instructions, up to 70% of them CSR instructions, against an own instruction-level model; 20 of 20 seeded faults found |
 | Interrupts and pipeline control | cycle model of sections 3.4 and 5 compared on both request channels and the trace port for 120 million cycles in nine configurations; program order, interrupt decision, squashed requests and starvation proven by induction at every depth; latency table and cycle costs measured (findings I-1, I-2); 32 of 35 seeded faults found, the other three change nothing by the reviewer's reading |
 | Timer, macro, reset, trace port, multiply/divide unit | timer and wrapper proven equal to own models by induction; 14.7 million records of `rvp_full_top` in eight configurations with 38,700 resets against own models, every trace field compared; four-state run with 2,840 resets; flop types and paths from the netlist; the divider proven equal to an own divider at 32 bits; 33 of 36 seeded faults found, two of the others masked by reading and one without effect |
+
+| M6 review | Own checks: the RTL before against the RTL after the changes |
+|---|---|
+| Core | both versions side by side with free inputs, every port and trace field compared: proven equal by induction for FULL and for RV32E without multiplier at fetch depth 1 and 2; 220 million cycles with random inputs without a mismatch |
+| Multiplier | whole unit proven equal by induction at 32 bits for `MUL_STEP` 1 and 2 and at 8 bits for 1, 2 and 4; for the larger steps at 32 bits the carry-save reduction is proven on the RTL text and the last step is by hand; whole unit at 8 bits with step 8 stopped without a result (this project's own proof covers it) |
+| Macro with the timer | proven equal to the old macro as long as no timer request meets a low ready, and to an own model of section 4.8 without that condition; paths from inputs to outputs taken from the netlist, unchanged |
+| Seeded faults | 17 of 18 found by simulation, 17 also by proof (for 3 of these the proof fails but the search for a counterexample from reset ended without one); the eighteenth changes nothing, which is proven |
 
 `cycle_model/` holds the cycle model of the largest specification review.

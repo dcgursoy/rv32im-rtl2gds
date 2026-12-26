@@ -360,8 +360,9 @@ module rvp_core #(
 
   // --- EX: ALU (section 5.5) ------------------------------------------------------------------
   // The ALU also computes the link value pc + 4, and rs1 + imm for a load or store, which goes
-  // into the result; the request does not use it. A carrier from ID selects x0 + imm, which
-  // passes the instruction word in imm on to the result.
+  // into the result; the request does not use it. An exception carrier from ID selects x0 + imm,
+  // which passes the instruction word in imm on to the result. The result of an interrupt carrier
+  // means nothing.
   logic [31:0] alu_a, alu_b, alu_result;
 
   assign alu_a = (idex_q.ctrl.opa_sel == rvp_pkg::OPA_PC) ? {idex_q.pc, 2'b00} : ex_rs1_val;
@@ -633,7 +634,8 @@ module rvp_core #(
                     (memwb_q.valid && (memwb_q.cls     == rvp_pkg::CLS_CSR));
 
   // Forwarding selects for the instruction's first cycle in EX (section 5.9). An operand that is
-  // not read, or is x0, has index 0 and so selects its own register, which then holds 0.
+  // not read, or is x0, has index 0 and so selects its own register, which then holds 0. This does
+  // not hold for an interrupt carrier: its operands are those of the instruction it replaces.
   logic fwd1_mem, fwd1_wb, fwd2_mem, fwd2_wb;
 
   assign fwd1_mem = idex_q.valid  && (idex_q.rd  != 5'd0) && (idex_q.rd  == id_rs1);
@@ -862,6 +864,7 @@ module rvp_core #(
   logic        a_dropped;
   assign a_dropped = older_flush || (idex_q.ctrl.cls == rvp_pkg::CLS_IRQ);
   logic        a_redirected_q;                 // the instruction in EX has raised its redirect
+  logic        a_ex_first_q;                   // the instruction in EX is there for the first cycle
   logic        a_dreq_wait_q;                  // a request was left waiting in the last cycle
   logic [31:0] a_dreq_addr_q, a_dreq_wdata_q;
   logic [3:0]  a_dreq_strb_q;
@@ -875,8 +878,10 @@ module rvp_core #(
       a_dreq_strb_q  <= '0;
       a_dreq_we_q    <= 1'b0;
       a_redirected_q <= 1'b0;
+      a_ex_first_q   <= 1'b0;
     end else begin
       a_redirected_q <= (redirect || a_redirected_q) && !ex_adv && !flush;
+      a_ex_first_q   <= id_adv;
       a_dreq_wait_q  <= dmem_req_valid_o && !dmem_req_ready_i;
       a_dreq_addr_q  <= dmem_req_addr_o;
       a_dreq_wdata_q <= dmem_req_wdata_o;
@@ -905,16 +910,25 @@ module rvp_core #(
                                       (exmem_q.rd != 5'd0) &&
                                       ((exmem_q.rd == idex_q.rs1) ||
                                        (exmem_q.rd == idex_q.rs2))));
-      // The selects made in ID mean what they say. An interrupt carrier has no operands, and an
-      // instruction behind one that will flush is dropped.
-      a_fwd1_mem:           assert (!(fwd1_mem_q && idex_q.valid && !a_dropped) ||
-                                    (exmem_q.valid && (exmem_q.rd == idex_q.rs1)));
-      a_fwd2_mem:           assert (!(fwd2_mem_q && idex_q.valid && !a_dropped) ||
-                                    (exmem_q.valid && (exmem_q.rd == idex_q.rs2)));
-      a_fwd1_wb:            assert (!(fwd1_wb_q && idex_q.valid && !a_dropped) ||
-                                    (memwb_q.valid && (memwb_q.rd == idex_q.rs1)));
-      a_fwd2_wb:            assert (!(fwd2_wb_q && idex_q.valid && !a_dropped) ||
-                                    (memwb_q.valid && (memwb_q.rd == idex_q.rs2)));
+      // The selects made in ID are what a compare in EX would give in the instruction's first
+      // cycle there, and 0 afterwards. An interrupt carrier has no operands, and an instruction
+      // behind one that will flush is dropped.
+      a_fwd1_mem:           assert (!idex_q.valid || a_dropped ||
+                                    (fwd1_mem_q == (a_ex_first_q && exmem_q.valid &&
+                                                    (exmem_q.rd != 5'd0) &&
+                                                    (exmem_q.rd == idex_q.rs1))));
+      a_fwd2_mem:           assert (!idex_q.valid || a_dropped ||
+                                    (fwd2_mem_q == (a_ex_first_q && exmem_q.valid &&
+                                                    (exmem_q.rd != 5'd0) &&
+                                                    (exmem_q.rd == idex_q.rs2))));
+      a_fwd1_wb:            assert (!idex_q.valid || a_dropped ||
+                                    (fwd1_wb_q == (a_ex_first_q && memwb_q.valid &&
+                                                   (memwb_q.rd != 5'd0) &&
+                                                   (memwb_q.rd == idex_q.rs1))));
+      a_fwd2_wb:            assert (!idex_q.valid || a_dropped ||
+                                    (fwd2_wb_q == (a_ex_first_q && memwb_q.valid &&
+                                                   (memwb_q.rd != 5'd0) &&
+                                                   (memwb_q.rd == idex_q.rs2))));
       // CSR hold: EX holds a bubble while MEM or WB holds a CSR instruction, and nothing
       // leaves ID while WB holds one (the write-through value would be wrong, section 5.4).
       a_csr_ex_bubble:      assert (!(idex_q.valid &&
