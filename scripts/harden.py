@@ -8,7 +8,7 @@
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
   harden.py compare LABEL=NAME,NAME... ...
-                                    results/full/clusters.txt: noise clusters side by side, in the order
+                                    results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
                                     of the changes, and which differences the ranges support
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics and summary of the reported run
@@ -588,7 +588,7 @@ def compare(groups):
                            f"{names.get(p['from'], p['from'])} -> {names.get(p['to'], p['to'])}")
     text = "\n".join(out) + "\n"
     print(text, end="")
-    f = REPO / "results/full/clusters.txt"
+    f = REPO / f"results/full/clusters_{period:g}ns.txt"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).\n"
                  "# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.\n" + text)
