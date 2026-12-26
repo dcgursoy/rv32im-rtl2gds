@@ -532,45 +532,46 @@ module rvp_core #(
                    (ex_is_mem && !ex_misaligned && !dmem_xfer);
   assign ex_adv  = !mem_wait && !ex_wait;       // EX to MEM, an instruction or a bubble
 
+  // The data fields load whenever MEM can take something. Only the valid bit says whether it is an
+  // instruction, so the wait of EX, which is known late in the cycle, decides about one flop here.
   always_comb begin
     exmem_d = exmem_q;
+
+    if (!mem_wait) begin
+      exmem_d.pc     = idex_q.pc;
+      exmem_d.cls    = idex_q.ctrl.cls;
+      exmem_d.rd     = idex_q.rd;
+      exmem_d.cause  = idex_q.cause;
+      exmem_d.funct3 = idex_q.ctrl.funct3;
+      exmem_d.csr    = idex_q.csr;
+      if (idex_q.ctrl.md) begin
+        exmem_d.result = md_result;
+      end else begin
+        exmem_d.result = alu_result;
+      end
+
+      // Misaligned target or data address: the instruction becomes a carrier. The result
+      // is its mtval, the target or the data address, which the ALU has computed too.
+      if (ex_exc_target) begin
+        exmem_d.cls    = rvp_pkg::CLS_EXC;
+        exmem_d.rd     = 5'd0;
+        exmem_d.cause  = rvp_pkg::CAUSE_INSN_MISALIGNED;
+        exmem_d.result = ex_target;
+      end else if (ex_exc_data) begin
+        exmem_d.cls = rvp_pkg::CLS_EXC;
+        exmem_d.rd  = 5'd0;
+        if (idex_q.ctrl.cls == rvp_pkg::CLS_LOAD) begin
+          exmem_d.cause = rvp_pkg::CAUSE_LOAD_MISALIGNED;
+        end else begin
+          exmem_d.cause = rvp_pkg::CAUSE_STORE_MISALIGNED;
+        end
+      end
+    end
 
     if (flush) begin
       exmem_d.valid = 1'b0;
     end else if (!mem_wait) begin
-      if (ex_wait) begin
-        exmem_d.valid = 1'b0;
-      end else begin
-        exmem_d.valid  = idex_q.valid;
-        exmem_d.pc     = idex_q.pc;
-        exmem_d.cls    = idex_q.ctrl.cls;
-        exmem_d.rd     = idex_q.rd;
-        exmem_d.cause  = idex_q.cause;
-        exmem_d.funct3 = idex_q.ctrl.funct3;
-        exmem_d.csr    = idex_q.csr;
-        if (idex_q.ctrl.md) begin
-          exmem_d.result = md_result;
-        end else begin
-          exmem_d.result = alu_result;
-        end
-
-        // Misaligned target or data address: the instruction becomes a carrier. The result
-        // is its mtval, the target or the data address, which the ALU has computed too.
-        if (ex_exc_target) begin
-          exmem_d.cls    = rvp_pkg::CLS_EXC;
-          exmem_d.rd     = 5'd0;
-          exmem_d.cause  = rvp_pkg::CAUSE_INSN_MISALIGNED;
-          exmem_d.result = ex_target;
-        end else if (ex_exc_data) begin
-          exmem_d.cls = rvp_pkg::CLS_EXC;
-          exmem_d.rd  = 5'd0;
-          if (idex_q.ctrl.cls == rvp_pkg::CLS_LOAD) begin
-            exmem_d.cause = rvp_pkg::CAUSE_LOAD_MISALIGNED;
-          end else begin
-            exmem_d.cause = rvp_pkg::CAUSE_STORE_MISALIGNED;
-          end
-        end
-      end
+      exmem_d.valid = idex_q.valid && !ex_wait;
     end
   end
 
@@ -661,13 +662,12 @@ module rvp_core #(
   assign id_wait = load_use_hold || csr_hold;
   assign id_adv  = id_valid && !mem_wait && !ex_wait && !id_wait && !redirect && !flush;
 
+  // As in EX/MEM, the data fields load whenever EX can take something, and the holds, the redirect
+  // and the flush decide about the valid bit only.
   always_comb begin
     idex_d = idex_q;
 
-    if (flush) begin
-      idex_d.valid = 1'b0;
-    end else if (id_adv) begin
-      idex_d.valid = 1'b1;
+    if (ex_adv) begin
       idex_d.pc    = id_pc;
       idex_d.ctrl  = id_ctrl;
       idex_d.rd    = id_rd;
@@ -693,13 +693,17 @@ module rvp_core #(
         idex_d.rs2          = 5'd0;
         idex_d.cause        = irq_cause;
       end
-    end else if (ex_adv) begin
-      idex_d.valid = 1'b0;
-    end else if (idex_q.valid) begin
+    end else begin
       // Operand capture (H6): the instruction stays in EX while the producers of its
       // operands move on, so the forwarded values are kept in its own registers.
       idex_d.op1 = ex_rs1_val;
       idex_d.op2 = ex_rs2_val;
+    end
+
+    if (flush) begin
+      idex_d.valid = 1'b0;
+    end else if (ex_adv) begin
+      idex_d.valid = id_adv;
     end
   end
 
@@ -745,10 +749,10 @@ module rvp_core #(
       // 1 from the second cycle an instruction spends in EX.
       redir_done_q <= idex_q.valid && !ex_adv && !flush;
       // 1 only in the first cycle an instruction spends in EX.
-      fwd1_mem_q   <= id_adv && fwd1_mem;
-      fwd1_wb_q    <= id_adv && fwd1_wb;
-      fwd2_mem_q   <= id_adv && fwd2_mem;
-      fwd2_wb_q    <= id_adv && fwd2_wb;
+      fwd1_mem_q   <= ex_adv && fwd1_mem;
+      fwd1_wb_q    <= ex_adv && fwd1_wb;
+      fwd2_mem_q   <= ex_adv && fwd2_mem;
+      fwd2_wb_q    <= ex_adv && fwd2_wb;
     end
   end
 
