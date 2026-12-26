@@ -40,6 +40,9 @@
 //   +rows            print the hazard rows the program asks for and the rows that occurred
 //   +irqrand         raise the interrupt sources at random, some of them only for a while
 //   +pintrace=FILE   write every DUT output, every cycle
+//   +midreset=N      pull the reset in the middle of cycle N, load the program again and start over;
+//                    the pin trace starts over too. For builds without the trace port, because the
+//                    scoreboard and the reference model are not reset
 //   +retire=FILE     write one line per RVFI record
 //
 // Markers are HINT instructions (lui x0, value) and do nothing on any RISC-V core:
@@ -81,6 +84,7 @@ module tb_top;
   int          imode, dmode, irdy, irsp, drdy, drsp, seed, timeout, inject;
   bit          check_cycles, check_rows, use_lockstep, irq_random;
   int          trace_fd, retire_fd;
+  int          midreset = 0;
   logic [31:0] iseed, dseed;
 
   logic [31:0] mem [0:2*BANK_WORDS-1];
@@ -108,6 +112,7 @@ module tb_top;
     void'($value$plusargs("seed=%d", seed));
     void'($value$plusargs("timeout=%d", timeout));
     void'($value$plusargs("inject=%d", inject));
+    void'($value$plusargs("midreset=%d", midreset));
     iseed = (32'(seed) * 32'h9E37_79B1) | 32'd1;
     dseed = (32'(seed) * 32'h85EB_CA77) ^ 32'hA5A5_0000 | 32'd1;
     check_cycles = ($test$plusargs("cycles") != 0);
@@ -121,6 +126,23 @@ module tb_top;
 `else
     use_lockstep = 1'b0;
 `endif
+  end
+
+  // Reset in the middle of a run (docs/spec.md section 6, check 3): at some point within the cycle
+  // that depends on its number, for as long as the first one.
+  always @(posedge clk) begin
+    if ((midreset != 0) && rst_n && (cycle == midreset)) begin
+      #(1 + (cycle % 8)) rst_pad_n = 1'b0;
+      midreset = 0;
+      repeat (4) @(posedge clk);
+      $readmemh(hexfile, mem);
+      if (trace_fd != 0) begin
+        $fclose(trace_fd);
+        trace_fd = $fopen(tracefile, "w");
+      end
+      cycle <= 0;
+      #1 rst_pad_n = 1'b1;
+    end
   end
 
   // --- Device under test ----------------------------------------------------------------------

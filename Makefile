@@ -58,6 +58,7 @@ sim:
 	bash scripts/sim.sh inject
 	bash scripts/sim.sh xsim
 	bash scripts/sim.sh pins
+	bash scripts/sim.sh midreset
 
 # riscv-tests on FULL.
 rvtests:

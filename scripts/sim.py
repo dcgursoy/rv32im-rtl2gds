@@ -7,6 +7,7 @@
   sim.py xsim [--seeds A:B]     the same programs on both simulators; the retirement logs must agree
   sim.py inject                 the lockstep checker finds a corrupted result at the right record
   sim.py pins                   the pins behave the same with and without the trace port
+  sim.py midreset               a reset in the middle of a run leaves nothing behind
   sim.py build CONFIG...        only build the simulators of some configurations
 
 Run it through scripts/sim.sh, which sets up the tool paths. Everything is written below
@@ -393,35 +394,42 @@ RVTESTS_NA = {"rv32ui": ["ma_data"], "rv32um": [], "rv32mi": ["breakpoint", "pmp
 RVTESTS_ALONE = {"mcsr": "marchid, mimpid", "instret_overflow": "mcountinhibit"}
 
 
+def rvtests_sources():
+    """(suite, source) of every applicable test."""
+    root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests/isa"
+    return [(suite, src) for suite, na in RVTESTS_NA.items() for src in sorted((root / suite).glob("*.S")) if src.stem not in na]
+
+
+def rvtests_program(src, elf):
+    """Assembles one test in the suite's own environment; returns the hex file or None."""
+    root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
+    cmd = [PREFIX + "gcc", f"-march={march('full')}", "-mabi=ilp32", "-static", "-mcmodel=medany",
+           "-fvisibility=hidden", "-nostdlib", "-nostartfiles", "-Wl,--no-warn-rwx-segments",
+           "-I", root / "env/p", "-I", root / "isa/macros/scalar", "-T", root / "env/p/link.ld", src, "-o", elf]
+    elf.parent.mkdir(parents=True, exist_ok=True)
+    return elf_to_hex(elf) if sh(cmd, elf.with_suffix(".log")) else None
+
+
 def rvtests(args):
     """rv32ui, rv32um and rv32mi in the suite's own environment, FULL in zero-wait and random timing."""
-    root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
     exe = build_sims([("verilator", "full")])[("verilator", "full")]
     out = WORK / "rvtests"
-    out.mkdir(parents=True, exist_ok=True)
 
     def one(suite, src, mode, plus, seed):
         elf = out / f"{suite}-{src.stem}-{mode}.elf"
-        cmd = [PREFIX + "gcc", f"-march={march('full')}", "-mabi=ilp32", "-static", "-mcmodel=medany",
-               "-fvisibility=hidden", "-nostdlib", "-nostartfiles", "-Wl,--no-warn-rwx-segments",
-               "-I", root / "env/p", "-I", root / "isa/macros/scalar", "-T", root / "env/p/link.ld",
-               src, "-o", elf]
-        log = out / f"{suite}-{src.stem}-{mode}.log"
-        if not sh(cmd, log):
-            return Result("", False, "did not assemble", log, "", 0)
-        return run("verilator", exe, elf_to_hex(elf), log, plus + ["+timeout=300000"], seed)
+        hexfile = rvtests_program(src, elf)
+        if hexfile is None:
+            return Result("", False, "did not assemble", elf.with_suffix(".log"), "", 0)
+        return run("verilator", exe, hexfile, elf.with_suffix(".log"), plus + ["+timeout=300000"], seed)
 
     jobs, tests = [], {}
-    for suite, na in RVTESTS_NA.items():
-        for src in sorted((root / "isa" / suite).glob("*.S")):
-            if src.stem in na:
-                continue
-            tests[suite] = tests.get(suite, 0) + 1
-            alone = ["+nolockstep"] if src.stem in RVTESTS_ALONE else []
-            for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
-                plus = plus + alone
-                jobs.append((f"{suite}/{src.stem}/{mode}",
-                             lambda a=(suite, src, mode, plus, seed): one(*a)))
+    for suite, src in rvtests_sources():
+        tests[suite] = tests.get(suite, 0) + 1
+        alone = ["+nolockstep"] if src.stem in RVTESTS_ALONE else []
+        for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
+            plus = plus + alone
+            jobs.append((f"{suite}/{src.stem}/{mode}",
+                         lambda a=(suite, src, mode, plus, seed): one(*a)))
     for suite, na in RVTESTS_NA.items():
         print(f"{suite}: {tests[suite]} tests; not applicable: {', '.join(na) or 'none'}")
     print("without lockstep: " + ", ".join(f"{t} ({why})" for t, why in RVTESTS_ALONE.items()))
@@ -568,10 +576,51 @@ def pins(args):
     return summary("pins", run_all(jobs), what="cycles with identical pins")
 
 
+def midreset(args):
+    """A reset in the middle of a run leaves nothing behind: afterwards every pin does, cycle by
+    cycle, what it does in a run that was never interrupted (section 6, check 3)."""
+    configs = args.configs or MAIN
+    names = ("h08_muldiv", "h13_csr", "h15_exceptions", "h16_irq_top", "h26_fetch", "counters")
+    pairs = [(s, c) for c in configs for s in ("verilator", "iverilog")]
+    with cf.ThreadPoolExecutor(max(1, JOBS // 2)) as pool:
+        exes = dict(zip(pairs, pool.map(lambda p: build_sim(*p, rvfi=False), pairs)))
+
+    def one(sim, config, src, mode, plus):
+        out = WORK / "midreset" / config
+        hexfile = build_program(src, out / f"{sim}.{mode}", config)
+
+        def trace(cycle):
+            t = out / f"{src.stem}.{mode}.{sim}.{cycle}.pins"
+            r = run(sim, exes[(sim, config)], hexfile, t.with_suffix(".log"), plus + [f"+pintrace={t}"] + ([f"+midreset={cycle}"] if cycle else []), 3)
+            text = t.read_text() if t.exists() else ""
+            t.unlink(missing_ok=True)
+            return r, text
+        r, whole = trace(0)
+        if not r.ok or not whole:
+            return r
+        length, cycles = whole.count("\n"), 0
+        for i in range(1, 9 if sim == "verilator" else 4):
+            r, again = trace(max(2, length * i // 9 + 13 * i % 11))
+            if not r.ok:
+                return r
+            if again != whole:
+                r.ok, r.note = False, "the pins differ after the reset"
+                return r
+            cycles += length
+        r.text = f"records={cycles}"
+        return r
+
+    jobs = [(f"{c}/{s.stem}/{m}/{sim}", lambda a=(sim, c, s, m, p): one(*a)) for sim, c in pairs
+            for s in sorted((REPO / "sw/directed").glob("*.S")) if s.stem in names and applies(s, c) and device_for(s, c) == c
+            for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
+    return summary("midreset", run_all(jobs), what="cycles after a reset in mid-run with the pins of a fresh run")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    commands = {"directed": directed, "rvtests": rvtests, "random": random_suite, "xsim": xsim, "inject": inject, "pins": pins}
+    commands = {"directed": directed, "rvtests": rvtests, "random": random_suite, "xsim": xsim, "inject": inject, "pins": pins,
+                "midreset": midreset}
     for name in commands:
         p = sub.add_parser(name)
         if name == "directed":

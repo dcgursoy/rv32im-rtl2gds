@@ -255,3 +255,4 @@ random values in such words.
 | `sim.sh inject` | the result of one record is corrupted on its way to the lockstep checker, for 20 records; the run has to stop at exactly that record |
 | `sim.sh xsim` | random programs give the same retirement log, cycle by cycle, under Verilator and under Icarus Verilog, where uninitialised and ignored values are unknown |
 | `sim.sh pins` | all output pins behave the same, cycle by cycle, in builds with and without the trace port |
+| `sim.sh midreset` | the reset is pulled in the middle of a run, at eight places per program (three in the slower four-state simulator) and at different points of the clock cycle; afterwards every pin does, cycle by cycle, what it does in a run that was never interrupted (spec section 6, check 3) |
