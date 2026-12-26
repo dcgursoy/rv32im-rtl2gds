@@ -1,7 +1,7 @@
 // H25, H26: redirects against the instruction interface: responses outstanding or arriving in
 // the redirect cycle, and a request that is presented but not accepted. Dense transfers with
 // one to four instructions between them, so that a redirect meets every fill level of the FIFO.
-#include "test_m1.h"
+#include "test.h"
 
 .macro HOP n
   addi x8, x8, 1

@@ -1,6 +1,6 @@
 // H5: ID needs a register written by the load in EX. One cycle, then forwarding from WB.
 // H23: the consumer stands further behind a load that waits in MEM (needs wait states).
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(5)
   ROW(23)

@@ -2,7 +2,7 @@
 // H6: the wait holds operands whose producers leave.
 // H24, second half (row 27): a commit flush aborts an operation, and the next one is right.
 // needs: M
-#include "test_m1.h"
+#include "test.h"
 // Cycles lost: the table of spec 5.14, and two less with a one-entry FIFO.
 #define MUL_COST  (32 / MUL_STEP)
 #if MUL_STEP <= 8

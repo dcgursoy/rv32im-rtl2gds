@@ -8,7 +8,20 @@
 //   0x0000_0000 to 0x003F_FFFF   RAM, low bank
 //   0x8000_0000 to 0x803F_FFFF   RAM, high bank
 //   0x1000_0000                  console: a byte written here is printed (data writes only)
+//   0x1000_0004 to 0x1000_0017   interrupt stimulus, see below (data writes only)
+//   0x0200_0000 to 0x0200_FFFF   the timer block, inside rvp_full_top; an error on rvp_core
 //   anything else                error response
+//
+// Device under test: rvp_full_top (TOP = 1) or rvp_core alone (TOP = 0). The testbench drives
+// all three interrupt inputs of rvp_core; of rvp_full_top it can drive only the external one.
+//
+// Interrupt stimulus. Sources are named by their mip bit: 3 software, 7 timer, 11 external.
+//   0x1000_0004  IRQ_SET   raises the sources whose bits are 1
+//   0x1000_0008  IRQ_CLR   lowers them; also cancels what is scheduled for them
+//   0x1000_0010  IRQ_AT0   raises the sources in bits 11:0 bits 23:16 cycles later than IRQ_SET
+//   0x1000_0014  IRQ_AT1   would, and lowers them again after bits 31:24 cycles (0: never).
+//                          Two independent schedules.
+// After a write that is transferred in cycle c, IRQ_SET shows on the inputs in cycle c + 1.
 //
 // Plusargs:
 //   +hex=FILE        program image for $readmemh, word index {addr[31], addr[21:2]}
@@ -21,6 +34,7 @@
 //   +inject=N        corrupt the reported result of record N (checks the lockstep checker)
 //   +cycles          evaluate the cycle-cost markers of the program (zero-wait runs)
 //   +rows            print the hazard rows the program asks for and the rows that occurred
+//   +irqrand         raise the interrupt sources at random, some of them only for a while
 //   +pintrace=FILE   write every DUT output, every cycle
 //   +retire=FILE     write one line per RVFI record
 //
@@ -37,20 +51,22 @@ module tb_top;
   parameter int unsigned FETCH_DEPTH = 3;
   parameter bit          RF_RESET    = 1'b0;
   parameter logic [31:0] RESET_PC    = 32'h8000_0000;
+  parameter bit          TOP         = 1'b0;          // 1: rvp_full_top, 0: rvp_core
 
   localparam int BANK_WORDS = 1 << 20;
 
   // --- Clock and reset ------------------------------------------------------------------------
   logic clk = 1'b0;
-  logic rst_n = 1'b1;
+  logic rst_pad_n = 1'b1;
+  logic rst_n;                        // the reset the core uses; the memories use it as well
   int   cycle = 0;                    // cycle 0 is the first full cycle out of reset
 
   always #5 clk = !clk;
 
   initial begin
-    #1 rst_n = 1'b0;
+    #1 rst_pad_n = 1'b0;
     repeat (4) @(posedge clk);
-    #1 rst_n = 1'b1;
+    #1 rst_pad_n = 1'b1;
   end
 
   always @(posedge clk) if (rst_n) cycle <= cycle + 1;
@@ -59,7 +75,7 @@ module tb_top;
   string       hexfile, tracefile, retirefile;
   logic [31:0] tohost;
   int          imode, dmode, irdy, irsp, drdy, drsp, seed, timeout, inject;
-  bit          check_cycles, check_rows, use_lockstep;
+  bit          check_cycles, check_rows, use_lockstep, irq_random;
   int          trace_fd, retire_fd;
   logic [31:0] iseed, dseed;
 
@@ -89,6 +105,7 @@ module tb_top;
     dseed = (32'(seed) * 32'h85EB_CA77) ^ 32'hA5A5_0000 | 32'd1;
     check_cycles = ($test$plusargs("cycles") != 0);
     check_rows   = ($test$plusargs("rows") != 0);
+    irq_random   = ($test$plusargs("irqrand") != 0);
     trace_fd = 0; retire_fd = 0;
     if ($value$plusargs("pintrace=%s", tracefile)) trace_fd  = $fopen(tracefile, "w");
     if ($value$plusargs("retire=%s", retirefile))  retire_fd = $fopen(retirefile, "w");
@@ -103,6 +120,8 @@ module tb_top;
   logic        imem_req_valid, imem_req_ready, imem_rsp_valid, imem_rsp_err;
   logic [31:0] imem_req_addr, imem_rsp_rdata;
   logic        dmem_req_valid, dmem_req_ready, dmem_req_we, dmem_rsp_valid, dmem_rsp_err;
+  logic        dmem_port_ready;
+  bit          done = 1'b0;         // the program wrote tohost
   logic [31:0] dmem_req_addr, dmem_req_wdata, dmem_rsp_rdata;
   logic [3:0]  dmem_req_strb;
 
@@ -114,46 +133,165 @@ module tb_top;
   logic [1:0]  rvfi_mode, rvfi_ixl;
   logic [4:0]  rvfi_rs1_addr, rvfi_rs2_addr, rvfi_rd_addr;
   logic [3:0]  rvfi_mem_rmask, rvfi_mem_wmask, rvfi_mem_fault_rmask, rvfi_mem_fault_wmask;
+  logic [31:0] rvfi_csr_mstatus_rmask, rvfi_csr_mstatus_wmask, rvfi_csr_mstatus_rdata, rvfi_csr_mstatus_wdata;
+  logic [31:0] rvfi_csr_misa_rmask, rvfi_csr_misa_wmask, rvfi_csr_misa_rdata, rvfi_csr_misa_wdata;
+  logic [31:0] rvfi_csr_mie_rmask, rvfi_csr_mie_wmask, rvfi_csr_mie_rdata, rvfi_csr_mie_wdata;
+  logic [31:0] rvfi_csr_mip_rmask, rvfi_csr_mip_wmask, rvfi_csr_mip_rdata, rvfi_csr_mip_wdata;
+  logic [31:0] rvfi_csr_mtvec_rmask, rvfi_csr_mtvec_wmask, rvfi_csr_mtvec_rdata, rvfi_csr_mtvec_wdata;
+  logic [31:0] rvfi_csr_mscratch_rmask, rvfi_csr_mscratch_wmask, rvfi_csr_mscratch_rdata, rvfi_csr_mscratch_wdata;
+  logic [31:0] rvfi_csr_mepc_rmask, rvfi_csr_mepc_wmask, rvfi_csr_mepc_rdata, rvfi_csr_mepc_wdata;
+  logic [31:0] rvfi_csr_mcause_rmask, rvfi_csr_mcause_wmask, rvfi_csr_mcause_rdata, rvfi_csr_mcause_wdata;
+  logic [31:0] rvfi_csr_mtval_rmask, rvfi_csr_mtval_wmask, rvfi_csr_mtval_rdata, rvfi_csr_mtval_wdata;
+  logic [31:0] rvfi_csr_mcountinhibit_rmask, rvfi_csr_mcountinhibit_wmask, rvfi_csr_mcountinhibit_rdata, rvfi_csr_mcountinhibit_wdata;
+  logic [63:0] rvfi_csr_mcycle_rmask, rvfi_csr_mcycle_wmask, rvfi_csr_mcycle_rdata, rvfi_csr_mcycle_wdata;
+  logic [63:0] rvfi_csr_minstret_rmask, rvfi_csr_minstret_wmask, rvfi_csr_minstret_rdata, rvfi_csr_minstret_wdata;
+  logic        rvfi_ext_irq_valid;
+  logic [4:0]  rvfi_ext_irq_cause;
+  logic [31:0] rvfi_ext_irq_mip, rvfi_ext_mip;
+`endif
+  logic        irq_ext, irq_timer, irq_soft;
+
+  // What the checkers look at inside the device, whichever it is
+`ifdef VERILATOR
+  logic [31:0] dut_reg [1:31];
+  logic [31:0] dut_rows;
+  int          dut_lat_checked, dut_lat_bad;           // interrupt latency (tb/irq_latency.sv)
+  logic [10:0] dut_lat_seen;
 `endif
 
-  rvp_core #(
-    .RV32E      (RV32E),
-    .EXT_M      (EXT_M),
-    .MUL_STEP   (MUL_STEP),
-    .FETCH_DEPTH(FETCH_DEPTH),
-    .RF_RESET   (RF_RESET),
-    .RESET_PC   (RESET_PC)
-  ) dut (
-    .clk_i           (clk),
-    .rst_ni          (rst_n),
-    .imem_req_valid_o(imem_req_valid),
-    .imem_req_ready_i(imem_req_ready),
-    .imem_req_addr_o (imem_req_addr),
-    .imem_rsp_valid_i(imem_rsp_valid),
-    .imem_rsp_rdata_i(imem_rsp_rdata),
-    .imem_rsp_err_i  (imem_rsp_err),
-    .dmem_req_valid_o(dmem_req_valid),
-    .dmem_req_ready_i(dmem_req_ready),
-    .dmem_req_addr_o (dmem_req_addr),
-    .dmem_req_we_o   (dmem_req_we),
-    .dmem_req_strb_o (dmem_req_strb),
-    .dmem_req_wdata_o(dmem_req_wdata),
-    .dmem_rsp_valid_i(dmem_rsp_valid),
-    .dmem_rsp_rdata_i(dmem_rsp_rdata),
-    .dmem_rsp_err_i  (dmem_rsp_err),
+  if (TOP) begin : g_top
+    rvp_full_top #(
+      .RV32E      (32'(RV32E)),
+      .EXT_M      (32'(EXT_M)),
+      .MUL_STEP   (MUL_STEP),
+      .FETCH_DEPTH(FETCH_DEPTH),
+      .RF_RESET   (32'(RF_RESET)),
+      .RESET_PC   (RESET_PC)
+    ) dut (
+      .clk_i           (clk),
+      .rst_ni          (rst_pad_n),
+      .rst_sync_no     (rst_n),
+      .imem_req_valid_o(imem_req_valid),
+      .imem_req_ready_i(imem_req_ready),
+      .imem_req_addr_o (imem_req_addr),
+      .imem_rsp_valid_i(imem_rsp_valid),
+      .imem_rsp_rdata_i(imem_rsp_rdata),
+      .imem_rsp_err_i  (imem_rsp_err),
+      .dmem_req_valid_o(dmem_req_valid),
+      .dmem_req_ready_i(dmem_req_ready),
+      .dmem_req_addr_o (dmem_req_addr),
+      .dmem_req_we_o   (dmem_req_we),
+      .dmem_req_strb_o (dmem_req_strb),
+      .dmem_req_wdata_o(dmem_req_wdata),
+      .dmem_rsp_valid_i(dmem_rsp_valid),
+      .dmem_rsp_rdata_i(dmem_rsp_rdata),
+      .dmem_rsp_err_i  (dmem_rsp_err),
 `ifdef RVP_RVFI
-    .rvfi_valid,           .rvfi_order,           .rvfi_insn,      .rvfi_trap,
-    .rvfi_halt,            .rvfi_intr,            .rvfi_mode,      .rvfi_ixl,
-    .rvfi_rs1_addr,        .rvfi_rs2_addr,        .rvfi_rs1_rdata, .rvfi_rs2_rdata,
-    .rvfi_rd_addr,         .rvfi_rd_wdata,        .rvfi_pc_rdata,  .rvfi_pc_wdata,
-    .rvfi_mem_addr,        .rvfi_mem_rmask,       .rvfi_mem_wmask, .rvfi_mem_rdata,
-    .rvfi_mem_wdata,       .rvfi_mem_fault,       .rvfi_mem_fault_rmask,
-    .rvfi_mem_fault_wmask,
+      .rvfi_valid, .rvfi_order, .rvfi_insn, .rvfi_trap,
+      .rvfi_halt, .rvfi_intr, .rvfi_mode, .rvfi_ixl,
+      .rvfi_rs1_addr, .rvfi_rs2_addr, .rvfi_rs1_rdata, .rvfi_rs2_rdata,
+      .rvfi_rd_addr, .rvfi_rd_wdata, .rvfi_pc_rdata, .rvfi_pc_wdata,
+      .rvfi_mem_addr, .rvfi_mem_rmask, .rvfi_mem_wmask, .rvfi_mem_rdata,
+      .rvfi_mem_wdata, .rvfi_mem_fault, .rvfi_mem_fault_rmask, .rvfi_mem_fault_wmask,
+      .rvfi_csr_mstatus_rmask, .rvfi_csr_mstatus_wmask, .rvfi_csr_mstatus_rdata, .rvfi_csr_mstatus_wdata,
+      .rvfi_csr_misa_rmask, .rvfi_csr_misa_wmask, .rvfi_csr_misa_rdata, .rvfi_csr_misa_wdata,
+      .rvfi_csr_mie_rmask, .rvfi_csr_mie_wmask, .rvfi_csr_mie_rdata, .rvfi_csr_mie_wdata,
+      .rvfi_csr_mip_rmask, .rvfi_csr_mip_wmask, .rvfi_csr_mip_rdata, .rvfi_csr_mip_wdata,
+      .rvfi_csr_mtvec_rmask, .rvfi_csr_mtvec_wmask, .rvfi_csr_mtvec_rdata, .rvfi_csr_mtvec_wdata,
+      .rvfi_csr_mscratch_rmask, .rvfi_csr_mscratch_wmask, .rvfi_csr_mscratch_rdata, .rvfi_csr_mscratch_wdata,
+      .rvfi_csr_mepc_rmask, .rvfi_csr_mepc_wmask, .rvfi_csr_mepc_rdata, .rvfi_csr_mepc_wdata,
+      .rvfi_csr_mcause_rmask, .rvfi_csr_mcause_wmask, .rvfi_csr_mcause_rdata, .rvfi_csr_mcause_wdata,
+      .rvfi_csr_mtval_rmask, .rvfi_csr_mtval_wmask, .rvfi_csr_mtval_rdata, .rvfi_csr_mtval_wdata,
+      .rvfi_csr_mcountinhibit_rmask, .rvfi_csr_mcountinhibit_wmask, .rvfi_csr_mcountinhibit_rdata, .rvfi_csr_mcountinhibit_wdata,
+      .rvfi_csr_mcycle_rmask, .rvfi_csr_mcycle_wmask, .rvfi_csr_mcycle_rdata, .rvfi_csr_mcycle_wdata,
+      .rvfi_csr_minstret_rmask, .rvfi_csr_minstret_wmask, .rvfi_csr_minstret_rdata, .rvfi_csr_minstret_wdata,
+      .rvfi_ext_irq_valid, .rvfi_ext_irq_cause, .rvfi_ext_irq_mip, .rvfi_ext_mip,
 `endif
-    .irq_ext_i       (1'b0),
-    .irq_soft_i      (1'b0),
-    .irq_timer_i     (1'b0)
-  );
+      .irq_ext_i       (irq_ext)
+    );
+`ifdef VERILATOR
+    for (genvar i = 1; i < 32; i++) begin : g_reg
+      if (RV32E && (i > 15)) begin : g_none
+        assign dut_reg[i] = 32'd0;
+      end else begin : g_some
+        assign dut_reg[i] = dut.u_core.u_regfile.reg_q[i];
+      end
+    end
+`ifdef RVP_RVFI
+    assign dut_rows = dut.u_core.u_cover.rows_hit;
+    assign dut_lat_checked = dut.u_core.u_latency.checked;
+    assign dut_lat_bad     = dut.u_core.u_latency.bad;
+    assign dut_lat_seen    = dut.u_core.u_latency.seen;
+`endif
+`endif
+  end else begin : g_core
+    rvp_core #(
+      .RV32E      (32'(RV32E)),
+      .EXT_M      (32'(EXT_M)),
+      .MUL_STEP   (MUL_STEP),
+      .FETCH_DEPTH(FETCH_DEPTH),
+      .RF_RESET   (32'(RF_RESET)),
+      .RESET_PC   (RESET_PC)
+    ) dut (
+      .clk_i           (clk),
+      .rst_ni          (rst_pad_n),
+      .imem_req_valid_o(imem_req_valid),
+      .imem_req_ready_i(imem_req_ready),
+      .imem_req_addr_o (imem_req_addr),
+      .imem_rsp_valid_i(imem_rsp_valid),
+      .imem_rsp_rdata_i(imem_rsp_rdata),
+      .imem_rsp_err_i  (imem_rsp_err),
+      .dmem_req_valid_o(dmem_req_valid),
+      .dmem_req_ready_i(dmem_req_ready),
+      .dmem_req_addr_o (dmem_req_addr),
+      .dmem_req_we_o   (dmem_req_we),
+      .dmem_req_strb_o (dmem_req_strb),
+      .dmem_req_wdata_o(dmem_req_wdata),
+      .dmem_rsp_valid_i(dmem_rsp_valid),
+      .dmem_rsp_rdata_i(dmem_rsp_rdata),
+      .dmem_rsp_err_i  (dmem_rsp_err),
+`ifdef RVP_RVFI
+      .rvfi_valid, .rvfi_order, .rvfi_insn, .rvfi_trap,
+      .rvfi_halt, .rvfi_intr, .rvfi_mode, .rvfi_ixl,
+      .rvfi_rs1_addr, .rvfi_rs2_addr, .rvfi_rs1_rdata, .rvfi_rs2_rdata,
+      .rvfi_rd_addr, .rvfi_rd_wdata, .rvfi_pc_rdata, .rvfi_pc_wdata,
+      .rvfi_mem_addr, .rvfi_mem_rmask, .rvfi_mem_wmask, .rvfi_mem_rdata,
+      .rvfi_mem_wdata, .rvfi_mem_fault, .rvfi_mem_fault_rmask, .rvfi_mem_fault_wmask,
+      .rvfi_csr_mstatus_rmask, .rvfi_csr_mstatus_wmask, .rvfi_csr_mstatus_rdata, .rvfi_csr_mstatus_wdata,
+      .rvfi_csr_misa_rmask, .rvfi_csr_misa_wmask, .rvfi_csr_misa_rdata, .rvfi_csr_misa_wdata,
+      .rvfi_csr_mie_rmask, .rvfi_csr_mie_wmask, .rvfi_csr_mie_rdata, .rvfi_csr_mie_wdata,
+      .rvfi_csr_mip_rmask, .rvfi_csr_mip_wmask, .rvfi_csr_mip_rdata, .rvfi_csr_mip_wdata,
+      .rvfi_csr_mtvec_rmask, .rvfi_csr_mtvec_wmask, .rvfi_csr_mtvec_rdata, .rvfi_csr_mtvec_wdata,
+      .rvfi_csr_mscratch_rmask, .rvfi_csr_mscratch_wmask, .rvfi_csr_mscratch_rdata, .rvfi_csr_mscratch_wdata,
+      .rvfi_csr_mepc_rmask, .rvfi_csr_mepc_wmask, .rvfi_csr_mepc_rdata, .rvfi_csr_mepc_wdata,
+      .rvfi_csr_mcause_rmask, .rvfi_csr_mcause_wmask, .rvfi_csr_mcause_rdata, .rvfi_csr_mcause_wdata,
+      .rvfi_csr_mtval_rmask, .rvfi_csr_mtval_wmask, .rvfi_csr_mtval_rdata, .rvfi_csr_mtval_wdata,
+      .rvfi_csr_mcountinhibit_rmask, .rvfi_csr_mcountinhibit_wmask, .rvfi_csr_mcountinhibit_rdata, .rvfi_csr_mcountinhibit_wdata,
+      .rvfi_csr_mcycle_rmask, .rvfi_csr_mcycle_wmask, .rvfi_csr_mcycle_rdata, .rvfi_csr_mcycle_wdata,
+      .rvfi_csr_minstret_rmask, .rvfi_csr_minstret_wmask, .rvfi_csr_minstret_rdata, .rvfi_csr_minstret_wdata,
+      .rvfi_ext_irq_valid, .rvfi_ext_irq_cause, .rvfi_ext_irq_mip, .rvfi_ext_mip,
+`endif
+      .irq_ext_i       (irq_ext),
+      .irq_soft_i      (irq_soft),
+      .irq_timer_i     (irq_timer)
+    );
+    assign rst_n = rst_pad_n;
+`ifdef VERILATOR
+    for (genvar i = 1; i < 32; i++) begin : g_reg
+      if (RV32E && (i > 15)) begin : g_none
+        assign dut_reg[i] = 32'd0;
+      end else begin : g_some
+        assign dut_reg[i] = dut.u_regfile.reg_q[i];
+      end
+    end
+`ifdef RVP_RVFI
+    assign dut_rows = dut.u_cover.rows_hit;
+    assign dut_lat_checked = dut.u_latency.checked;
+    assign dut_lat_bad     = dut.u_latency.bad;
+    assign dut_lat_seen    = dut.u_latency.seen;
+`endif
+`endif
+  end
 
   // --- Memory ---------------------------------------------------------------------------------
   function automatic logic in_ram(input logic [31:0] a);
@@ -165,6 +303,20 @@ module tb_top;
   endfunction
 
   localparam logic [31:0] CONSOLE = 32'h1000_0000;
+  localparam logic [31:0] IRQ_SET = 32'h1000_0004;
+  localparam logic [31:0] IRQ_CLR = 32'h1000_0008;
+  localparam logic [31:0] IRQ_AT0 = 32'h1000_0010;
+  localparam logic [31:0] IRQ_AT1 = 32'h1000_0014;
+
+  // The write-only words of the testbench
+  function automatic logic is_tbdev(input logic [31:0] a);
+    is_tbdev = (a[31:2] == CONSOLE[31:2]) || (a[31:2] == IRQ_SET[31:2]) || (a[31:2] == IRQ_CLR[31:2]) ||
+               (a[31:2] == IRQ_AT0[31:2]) || (a[31:2] == IRQ_AT1[31:2]);
+  endfunction
+
+  function automatic logic in_timer(input logic [31:0] a);
+    in_timer = TOP && (a[31:16] == 16'h0200);
+  endfunction
 
   logic        ixfer, dxfer, dacc_err;
   logic [31:0] dword, dacc_rdata, dlanes, lane_fill;
@@ -175,7 +327,7 @@ module tb_top;
   assign dlanes = {{8{dmem_req_strb[3]}}, {8{dmem_req_strb[2]}},
                    {8{dmem_req_strb[1]}}, {8{dmem_req_strb[0]}}};
   assign dacc_err = !(in_ram(dmem_req_addr) ||
-                      (dmem_req_we && (dmem_req_addr[31:2] == CONSOLE[31:2])));
+                      (dmem_req_we && is_tbdev(dmem_req_addr)));
   assign dword = in_ram(dmem_req_addr) ? mem[widx(dmem_req_addr)] : 32'd0;
 
   // Lanes the core did not ask for, and all lanes of a store response, are garbage.
@@ -193,9 +345,13 @@ module tb_top;
     .acc_err_i  (!in_ram(imem_req_addr)),
     .rsp_valid_o(imem_rsp_valid), .rsp_rdata_o(imem_rsp_rdata), .rsp_err_o(imem_rsp_err));
 
+  // Once the result is written the memory takes no more data requests, so the run can drain. The
+  // environment of riscv-tests goes on storing for ever.
+  assign dmem_req_ready = dmem_port_ready && !done;
+
   mem_port u_dmem (
     .clk_i(clk), .rst_ni(rst_n), .seed_i(dseed), .mode_i(dmode), .cfg_rdy_i(drdy), .cfg_rsp_i(drsp),
-    .req_valid_i(dmem_req_valid), .req_ready_o(dmem_req_ready),
+    .req_valid_i(dmem_req_valid && !done), .req_ready_o(dmem_port_ready),
     .acc_rdata_i(dacc_rdata), .acc_err_i(dacc_err),
     .rsp_valid_o(dmem_rsp_valid), .rsp_rdata_o(dmem_rsp_rdata), .rsp_err_o(dmem_rsp_err));
 
@@ -208,15 +364,113 @@ module tb_top;
     end
   end
 
+  // --- Interrupt stimulus -----------------------------------------------------------------------
+  logic [2:0]  lvl;                    // external, timer, software
+  logic [2:0]  at_src [0:1];
+  logic [7:0]  at_dly [0:1], at_len [0:1];
+  logic [1:0]  at_on, at_up;           // schedule active, and past its start
+  logic [2:0]  dev_bits;
+  logic        dev_we;
+  logic [31:0] irnd;                   // random stream of its own, so that timing stays the same
+  int          rnd_wait [0:2];         // retirements until the source rises, or cycles until it falls
+  logic [2:0]  rnd_drop;               // the source falls by itself
+
+  assign {irq_ext, irq_timer, irq_soft} = lvl;
+  assign dev_bits = {dmem_req_wdata[11], dmem_req_wdata[7], dmem_req_wdata[3]};
+  assign dev_we   = dxfer && dmem_req_we;
+
+  logic [2:0] lvl_n;
+  int         gap;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      lvl   <= 3'd0;
+      at_on <= 2'd0;
+      at_up <= 2'd0;
+      irnd  <= iseed ^ 32'h5A17_3C09 | 32'd1;
+      rnd_drop <= 3'd0;
+      for (int i = 0; i < 3; i++) rnd_wait[i] <= 20 + 30 * i;
+    end else begin
+      lvl_n = lvl;
+      irnd  <= {irnd[30:0], irnd[31] ^ irnd[21] ^ irnd[1] ^ irnd[0]};
+      for (int k = 0; k < 2; k++) begin
+        if (at_on[k]) begin
+          if (!at_up[k]) begin
+            if (at_dly[k] <= 8'd1) begin
+              lvl_n    = lvl_n | at_src[k];
+              at_up[k] <= 1'b1;
+              if (at_len[k] == 8'd0) at_on[k] <= 1'b0;
+            end
+            at_dly[k] <= at_dly[k] - 8'd1;
+          end else begin
+            if (at_len[k] <= 8'd1) begin
+              lvl_n    = lvl_n & ~at_src[k];
+              at_on[k] <= 1'b0;
+            end
+            at_len[k] <= at_len[k] - 8'd1;
+          end
+        end
+      end
+      if (irq_random) begin
+        for (int i = 0; i < 3; i++) begin
+          gap = int'((irnd >> (5 * i)) & 32'h7F);
+          if (!lvl[i]) begin
+`ifdef RVP_RVFI
+            if (rvfi_valid) rnd_wait[i] <= rnd_wait[i] - 1;
+`endif
+            if (rnd_wait[i] <= 0) begin
+              lvl_n[i]    = 1'b1;
+              rnd_drop[i] <= irnd[20 + i] && irnd[24 + i];
+              rnd_wait[i] <= gap % 24;
+            end
+          end else if (rnd_drop[i]) begin
+            rnd_wait[i] <= rnd_wait[i] - 1;
+            if (rnd_wait[i] <= 0) begin
+              lvl_n[i]    = 1'b0;
+              rnd_wait[i] <= 40 + gap;
+            end
+          end
+        end
+      end
+      if (dev_we && (dmem_req_addr[31:2] == IRQ_SET[31:2])) lvl_n = lvl_n | dev_bits;
+      if (dev_we && (dmem_req_addr[31:2] == IRQ_CLR[31:2])) begin
+        lvl_n = lvl_n & ~dev_bits;
+        for (int k = 0; k < 2; k++) if ((at_src[k] & dev_bits) != 0) at_on[k] <= 1'b0;
+        for (int i = 0; i < 3; i++) if (dev_bits[i]) rnd_wait[i] <= 40 + int'((irnd >> (5 * i)) & 32'h7F);
+      end
+      for (int k = 0; k < 2; k++) begin
+        if (dev_we && (dmem_req_addr[31:2] == (k == 0 ? IRQ_AT0[31:2] : IRQ_AT1[31:2]))) begin
+          at_src[k] <= dev_bits;
+          at_dly[k] <= dmem_req_wdata[23:16];
+          at_len[k] <= dmem_req_wdata[31:24];
+          at_on[k]  <= 1'b1;
+          at_up[k]  <= 1'b0;
+          if (dmem_req_wdata[23:16] == 8'd0) begin
+            lvl_n     = lvl_n | dev_bits;
+            at_up[k] <= 1'b1;
+            at_on[k] <= (dmem_req_wdata[31:24] != 8'd0);
+          end
+        end
+      end
+      lvl <= lvl_n;
+    end
+  end
+
   // --- Protocol checkers ----------------------------------------------------------------------
+  // A flop in a simulation takes its asynchronous reset at an edge, not from the level. When the
+  // reset synchroniser powers up holding 0, the core's reset is low from the start without ever
+  // falling, and its flops keep their random power-up values until the first clock edge. (On
+  // silicon the level resets them.) So the pins are looked at from the second edge on.
+  logic powered = 1'b0;
+  always @(posedge clk) powered <= 1'b1;
+
   logic [7:0] iout, dout;
 
   bus_checker #(.MAX_OUT(FETCH_DEPTH), .PAYLOAD_W(32)) u_ichk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(imem_req_valid), .req_ready_i(imem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(imem_req_valid && powered), .req_ready_i(imem_req_ready),
     .req_payload_i(imem_req_addr), .rsp_valid_i(imem_rsp_valid), .outstanding_o(iout));
 
   bus_checker #(.MAX_OUT(1), .PAYLOAD_W(69)) u_dchk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dmem_req_valid), .req_ready_i(dmem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dmem_req_valid && powered), .req_ready_i(dmem_req_ready),
     .req_payload_i({dmem_req_addr, dmem_req_we, dmem_req_strb, dmem_req_wdata}),
     .rsp_valid_i(dmem_rsp_valid), .outstanding_o(dout));
 
@@ -230,6 +484,7 @@ module tb_top;
                       (dmem_req_strb == 4'b0010) || (dmem_req_strb == 4'b0100) ||
                       (dmem_req_strb == 4'b1000));
       a_lane:  assert (dmem_req_strb[dmem_req_addr[1:0]]);
+      a_timer: assert (!in_timer(dmem_req_addr));        // the timer's requests stay inside
       a_wdata: assert ((dmem_req_wdata & ~(dmem_req_we ? dlanes : 32'd0)) == 32'd0);
     end
     if (rst_n) begin
@@ -242,13 +497,13 @@ module tb_top;
 
   // --- End of test ----------------------------------------------------------------------------
   bit          failed = 1'b0;       // set by any checker
-  bit          done   = 1'b0;       // the program wrote tohost
   logic [31:0] exit_code = 32'd0;
   int          drain = 0;
   longint      retired = 0;
+  int          interrupts = 0;
 
   task automatic finish_run(input string verdict);
-    $display("%s cycles=%0d retired=%0d", verdict, cycle, retired);
+    $display("%s cycles=%0d retired=%0d interrupts=%0d", verdict, cycle, retired, interrupts);
     if (trace_fd != 0)  $fclose(trace_fd);
     if (retire_fd != 0) $fclose(retire_fd);
     $finish;
@@ -277,7 +532,8 @@ module tb_top;
   int          timed_sections = 0;
 
   logic        rec_mem;
-  assign rec_mem = rvfi_valid && ((rvfi_mem_rmask != 0) || (rvfi_mem_wmask != 0) ||
+  assign rec_mem = rvfi_valid && !in_timer(rvfi_mem_addr) &&
+                                 ((rvfi_mem_rmask != 0) || (rvfi_mem_wmask != 0) ||
                                   (rvfi_mem_fault_rmask != 0) || (rvfi_mem_fault_wmask != 0));
 
   task automatic sb_fail(input string what);
@@ -318,9 +574,16 @@ module tb_top;
       if (rvfi_valid) begin
         retired <= retired + 1;
         if (rvfi_order != 64'(retired)) sb_fail("rvfi_order");
+        if (rvfi_ext_irq_valid) sb_fail("an instruction and an interrupt in the same cycle");
         if (retire_fd != 0)
           $fwrite(retire_fd, "%0d %h %h %b x%0d %h %h\n", cycle, rvfi_pc_rdata, rvfi_insn, rvfi_trap,
                   rvfi_rd_addr, rvfi_rd_wdata, rvfi_pc_wdata);
+      end
+      if (rvfi_ext_irq_valid) begin
+        interrupts <= interrupts + 1;
+        if (retire_fd != 0) $fwrite(retire_fd, "%0d interrupt %0d mepc %h\n", cycle, rvfi_ext_irq_cause, rvfi_csr_mepc_wdata);
+      end
+      if (rvfi_valid) begin
         // Markers
         if (!rvfi_trap && (rvfi_insn[11:0] == 12'h037)) begin
           case (rvfi_insn[31:28])
@@ -342,10 +605,79 @@ module tb_top;
   end
 `endif
 
+`ifdef RVP_RVFI
+  // --- Models of the counters and of mip --------------------------------------------------------
+  // Spike counts instructions where the core counts cycles, and has no mcountinhibit, so these
+  // registers are compared with a model written here from section 3.2. It follows the program
+  // through the instruction words and operands of the trace, not through the CSR groups.
+  logic [63:0] m_cycle, m_instret, m_new;
+  logic        m_stop_cy, m_stop_ir;
+  logic [2:0]  lvl_q;
+  logic [11:0] c_addr;
+  logic        c_insn, c_we;
+  logic [31:0] c_opnd, c_old, c_new;
+
+  assign c_insn = rvfi_valid && !rvfi_trap && (rvfi_insn[6:0] == 7'h73) && (rvfi_insn[14:12] != 3'd0);
+  assign c_we   = c_insn && ((rvfi_insn[13:12] == 2'b01) || (rvfi_insn[19:15] != 5'd0));
+  assign c_addr = rvfi_insn[31:20];
+  assign c_opnd = rvfi_insn[14] ? {27'd0, rvfi_insn[19:15]} : rvfi_rs1_rdata;
+  always_comb begin
+    case (c_addr)
+      12'hB00: c_old = m_cycle[31:0];
+      12'hB80: c_old = m_cycle[63:32];
+      12'hB02: c_old = m_instret[31:0];
+      12'hB82: c_old = m_instret[63:32];
+      12'h320: c_old = {29'd0, m_stop_ir, 1'b0, m_stop_cy};
+      default: c_old = 32'd0;
+    endcase
+    case (rvfi_insn[13:12])
+      2'b01:   c_new = c_opnd;
+      2'b10:   c_new = c_old | c_opnd;
+      default: c_new = c_old & ~c_opnd;
+    endcase
+  end
+
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      m_cycle   <= 64'd0;
+      m_instret <= 64'd0;
+      m_stop_cy <= 1'b0;
+      m_stop_ir <= 1'b0;
+      lvl_q     <= 3'd0;
+    end else begin
+      lvl_q <= lvl;
+      if (!TOP && ({rvfi_ext_mip[11], rvfi_ext_mip[7], rvfi_ext_mip[3]} != lvl_q)) begin
+        $display("TB model: mip %h does not show the inputs of the last cycle (%b)", rvfi_ext_mip, lvl_q);
+        failed = 1'b1;
+      end
+      if (rvfi_valid) begin
+        if (rvfi_csr_mcycle_rdata != m_cycle) sb_fail("mcycle differs from the model");
+        if (rvfi_csr_minstret_rdata != m_instret) sb_fail("minstret differs from the model");
+        if (rvfi_csr_mcountinhibit_rdata != {29'd0, m_stop_ir, 1'b0, m_stop_cy}) sb_fail("mcountinhibit differs from the model");
+        if (c_insn && (rvfi_rd_addr != 5'd0) && (rvfi_rd_wdata != c_old) &&
+            ((c_addr[11:8] == 4'hB) || (c_addr == 12'h320))) sb_fail("counter read differs from the model");
+      end
+      m_new = m_stop_cy ? m_cycle : m_cycle + 64'd1;
+      if (c_we && (c_addr == 12'hB00)) m_new = {m_cycle[63:32], c_new};
+      if (c_we && (c_addr == 12'hB80)) m_new = {c_new, m_cycle[31:0]};
+      m_cycle <= m_new;
+      m_new = (rvfi_valid && !rvfi_trap && !m_stop_ir) ? m_instret + 64'd1 : m_instret;
+      if (c_we && (c_addr == 12'hB02)) m_new = {m_instret[63:32], c_new};
+      if (c_we && (c_addr == 12'hB82)) m_new = {c_new, m_instret[31:0]};
+      m_instret <= m_new;
+      if (c_we && (c_addr == 12'h320)) begin
+        m_stop_cy <= c_new[0];
+        m_stop_ir <= c_new[2];
+      end
+    end
+  end
+`endif
+
   // --- Lockstep with Spike (Verilator only) ---------------------------------------------------
 `ifdef VERILATOR
 `ifdef RVP_RVFI
-  import "DPI-C" context function void ls_init(input string hexfile, input string isa, input int reset_pc);
+  import "DPI-C" context function void ls_init(input string hexfile, input string isa, input int reset_pc,
+                                                input bit has_timer);
   import "DPI-C" context function void ls_set_reg(input int idx, input int value);
   import "DPI-C" context function int ls_record(
     input int cyc, input longint order, input int insn, input bit trap, input bit intr,
@@ -353,21 +685,45 @@ module tb_top;
     input int rs1, input int rs1_val, input int rs2, input int rs2_val, input int rd, input int rd_val,
     input int maddr, input int rmask, input int wmask, input int rdata, input int wdata,
     input bit fault, input int frmask, input int fwmask);
+  // The CSR groups of a record, or of an interrupt, before and after it
+  import "DPI-C" context function void ls_csrs(input int idx, input int old_val, input int new_val);
+  import "DPI-C" context function int ls_interrupt(input int cyc, input int cause, input int mip);
   import "DPI-C" context function void ls_finish();
+
+  task automatic send_csrs();
+    ls_csrs(0, rvfi_csr_mstatus_rdata,  rvfi_csr_mstatus_wdata);
+    ls_csrs(1, rvfi_csr_misa_rdata,     rvfi_csr_misa_wdata);
+    ls_csrs(2, rvfi_csr_mie_rdata,      rvfi_csr_mie_wdata);
+    ls_csrs(3, rvfi_csr_mtvec_rdata,    rvfi_csr_mtvec_wdata);
+    ls_csrs(4, rvfi_csr_mscratch_rdata, rvfi_csr_mscratch_wdata);
+    ls_csrs(5, rvfi_csr_mepc_rdata,     rvfi_csr_mepc_wdata);
+    ls_csrs(6, rvfi_csr_mcause_rdata,   rvfi_csr_mcause_wdata);
+    ls_csrs(7, rvfi_csr_mtval_rdata,    rvfi_csr_mtval_wdata);
+    ls_csrs(8, rvfi_csr_mip_rdata,      rvfi_csr_mip_wdata);
+    ls_csrs(9, rvfi_csr_mcycle_rdata[31:0],     rvfi_csr_mcycle_wdata[31:0]);
+    ls_csrs(10, rvfi_csr_mcycle_rdata[63:32],   rvfi_csr_mcycle_wdata[63:32]);
+    ls_csrs(11, rvfi_csr_minstret_rdata[31:0],  rvfi_csr_minstret_wdata[31:0]);
+    ls_csrs(12, rvfi_csr_minstret_rdata[63:32], rvfi_csr_minstret_wdata[63:32]);
+  endtask
 
   string isa;
   initial begin
     isa = {"rv32", RV32E ? "e" : "i", EXT_M ? "m" : "", "_zicsr_zifencei"};
     @(posedge rst_n);
     if (use_lockstep) begin
-      ls_init(hexfile, isa, RESET_PC);
+      ls_init(hexfile, isa, RESET_PC, TOP);
       // Registers that were never written hold random values; the reference gets the same.
-      for (int i = 1; i < (RV32E ? 16 : 32); i++) ls_set_reg(i, dut.u_regfile.reg_q[i]);
+      for (int i = 1; i < (RV32E ? 16 : 32); i++) ls_set_reg(i, dut_reg[i]);
     end
   end
 
   always @(posedge clk) begin
+    if (rst_n && rvfi_ext_irq_valid && use_lockstep && !failed) begin
+      send_csrs();
+      if (ls_interrupt(cycle, 32'(rvfi_ext_irq_cause), rvfi_ext_irq_mip) != 0) failed = 1'b1;
+    end
     if (rst_n && rvfi_valid && use_lockstep && !failed) begin
+      send_csrs();
       if (ls_record(cycle, rvfi_order, rvfi_insn, rvfi_trap, rvfi_intr, rvfi_pc_rdata, rvfi_pc_wdata,
                     32'(rvfi_rs1_addr), rvfi_rs1_rdata, 32'(rvfi_rs2_addr), rvfi_rs2_rdata,
                     32'(rvfi_rd_addr),
@@ -383,6 +739,14 @@ module tb_top;
 
   // Verdict. A failed checker stops the run in the cycle it is found; otherwise the run ends
   // a few cycles after the tohost write, when the last bus response and record are through.
+`ifdef VERILATOR
+`ifdef RVP_RVFI
+  logic zero_wait;
+  assign zero_wait = (imode == 0) && (dmode == 0);
+  always @(posedge clk) if (rst_n && zero_wait && (dut_lat_bad != 0)) failed = 1'b1;
+`endif
+`endif
+
   always @(negedge clk) begin
     if (rst_n) begin
       if (failed) begin
@@ -397,7 +761,8 @@ module tb_top;
         if (exit_code == 32'd1) begin
 `ifdef VERILATOR
 `ifdef RVP_RVFI
-          if (check_rows) $display("TB rows needed=%h hit=%h", rows_needed, dut.u_cover.rows_hit);
+          if (check_rows) $display("TB rows needed=%h hit=%h", rows_needed, dut_rows);
+          if (zero_wait) $display("TB latency checked=%0d situations=%h", dut_lat_checked, dut_lat_seen);
           if (use_lockstep) ls_finish();
 `endif
 `endif

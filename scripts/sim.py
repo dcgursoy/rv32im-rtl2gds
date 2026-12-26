@@ -2,7 +2,7 @@
 """Builds the simulators and runs test programs on them (docs/spec.md sections 8.1 and 8.2).
 
   sim.py directed [NAME...]     the directed tests of sw/directed, every configuration and mode
-  sim.py rvtests                riscv-tests (rv32ui, rv32um) on the FULL configuration
+  sim.py rvtests                riscv-tests (rv32ui, rv32um, rv32mi) on the FULL configuration
   sim.py random [--seeds A:B]   constrained-random programs in lockstep, several memory timings each
   sim.py xsim [--seeds A:B]     the same programs on both simulators; the retirement logs must agree
   sim.py inject                 the lockstep checker finds a corrupted result at the right record
@@ -47,10 +47,18 @@ CONFIGS = {
 }
 MAIN = ["full", "tiny1", "tiny2"]
 
+# The device under test is rvp_full_top with the parameters of the configuration. The name of a
+# configuration with "@core" behind it means rvp_core alone, whose three interrupt inputs the
+# testbench drives itself (section 8.2).
+def params_of(config):
+    name, _, device = config.partition("@")
+    return {**CONFIGS[name], "TOP": 0 if device == "core" else 1}
+
 RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch.sv",
-       "rvp_muldiv.sv", "rvp_rvfi.sv", "rvp_core.sv"]
+       "rvp_muldiv.sv", "rvp_csr.sv", "rvp_rvfi.sv", "rvp_core.sv", "rvp_timer.sv",
+       "rvp_rst_sync.sv", "rvp_sync2.sv", "rvp_full_top.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
-TB_VERILATOR = ["hazard_cover.sv", "hazard_bind.sv"]
+TB_VERILATOR = ["hazard_cover.sv", "irq_latency.sv", "hazard_bind.sv"]
 
 # --- Hazard rows that cannot occur ----------------------------------------------------------------
 # The applicability table of section 8.2: rows that need wait states, and rows that need two or
@@ -63,7 +71,7 @@ def rows_na(config):
     """Two sets for the zero-wait mode: rows that cannot occur, and rows that no test has to
     show. The second set is for the combination of a short FIFO with the M extension, which is
     not a product: the instruction behind a multiply is next to it, all others are not."""
-    c = CONFIGS[config]
+    c = params_of(config)
     apart = ROWS_NEED_NEIGHBOURS[c["FETCH_DEPTH"]]
     if c["EXT_M"]:
         return ROWS_NEED_WAITS, apart
@@ -71,8 +79,8 @@ def rows_na(config):
 
 
 def march(config):
-    c = CONFIGS[config]
-    return "rv32" + ("e" if c["RV32E"] else "i") + ("m" if c["EXT_M"] else "") + "_zifencei"
+    c = params_of(config)
+    return "rv32" + ("e" if c["RV32E"] else "i") + ("m" if c["EXT_M"] else "") + "_zicsr_zifencei"
 
 
 def sh(cmd, log, timeout=1800, cwd=None):
@@ -108,7 +116,7 @@ def build_sim(sim, config, rvfi=True):
     for f in deps[:-1]:
         shutil.copy(f, out / "src" / f.name)
     files = [f"src/{f.name}" for f in files]
-    params = {k: (f"32'h{v:08x}" if k == "RESET_PC" else str(v)) for k, v in CONFIGS[config].items()}
+    params = {k: (f"32'h{v:08x}" if k == "RESET_PC" else str(v)) for k, v in params_of(config).items()}
     defines = ["-DRVP_ASSERT"] + (["-DRVP_RVFI"] if rvfi else [])
     if sim == "verilator":
         flags = subprocess.run(["pkg-config", "--cflags", "--libs", "riscv-riscv", "riscv-disasm", "riscv-fesvr"],
@@ -141,7 +149,7 @@ def build_sims(pairs):
 # --- Programs -------------------------------------------------------------------------------------
 def build_program(src, out, config, defines=()):
     """Assembles one test of sw/directed style for a configuration; returns the hex file."""
-    c = CONFIGS[config]
+    c = params_of(config)
     out.mkdir(parents=True, exist_ok=True)
     elf = out / (src.stem + ".elf")
     origin = 0x80000000 if c["RESET_PC"] else 0x100
@@ -151,14 +159,31 @@ def build_program(src, out, config, defines=()):
            "-T", REPO / "sw/common/link.ld", f"-Wl,--defsym=TEXT_ORIGIN={origin}", src, "-o", elf]
     if c["EXT_M"]:
         cmd.insert(1, "-DEXT_M")
+    if c["TOP"]:
+        cmd.insert(1, "-DHAS_TIMER")
     if not sh(cmd, out / (src.stem + ".build.log")):
         raise SystemExit(f"sim.py: assembling {src.name} for {config} failed, see {out}/{src.stem}.build.log")
     return elf_to_hex(elf)
 
 
+def directives(src):
+    """The comment lines of a directed test that say how it is run:
+         needs: M       only where the M extension exists       needs: E   only on RV32E
+         needs: timer   only on rvp_full_top                    device: core   on rvp_core alone
+         lockstep: off  without the reference model; a row of the table in section 8.1 says why"""
+    return set(re.findall(r"^// (needs|device|lockstep): (\w+)$", src.read_text(), re.M))
+
+
 def applies(src, config):
-    """A directed test with the comment "needs: M" runs only where the M extension exists."""
-    return bool(CONFIGS[config]["EXT_M"]) or "\n// needs: M\n" not in src.read_text()
+    d = directives(src)
+    if ("needs", "M") in d and not params_of(config)["EXT_M"]:
+        return False
+    return not (("needs", "E") in d and not params_of(config)["RV32E"])
+
+
+def device_for(src, config):
+    """A test runs on rvp_full_top unless it says otherwise."""
+    return config + "@core" if ("device", "core") in directives(src) else config
 
 
 def elf_to_hex(elf):
@@ -218,8 +243,10 @@ def summary(suite, results, extra_failures=0, what="instructions compared with S
     with open(WORK / suite / "summary.txt", "w") as f:
         for r in results:
             f.write(f"{'pass' if r.ok else 'FAIL'}  {r.name:44s} {r.note}\n")
+    more = "".join(f", {n} {text}" for key, text in (("traps", "exceptions"), ("interrupts", "interrupts"))
+                   if (n := sum(r.number(key) for r in results)))
     print(f"{suite}: {len(results)} runs, {len(failed)} failed, "
-          f"{records} {what}" + (f", {extra_failures} other failures" if extra_failures else ""))
+          f"{records} {what}{more}" + (f", {extra_failures} other failures" if extra_failures else ""))
     return 1 if failed or extra_failures else 0
 
 
@@ -240,28 +267,50 @@ MODES = {
 }
 
 
+# Situations of the latency table (section 3.4) that some directed test has to show in the
+# zero-wait mode; the bits are those of tb/irq_latency.sv. Every interrupt taken in a zero-wait
+# run is checked against the table, in every suite.
+LATENCY_ROWS = {0: "an instruction leaves decode", 1: "load-use hold", 2: "CSR in WB", 3: "CSR in MEM",
+                4: "CSR in EX", 5: "taken transfer", 6: "MRET or FENCE.I in WB", 7: "the same in MEM",
+                8: "the same in EX", 9: "decode empty", 10: "multiply or divide"}
+
+
+def latency_na(config):
+    """With one fetch entry decode gets an instruction every third cycle at most (section 5.3), so
+    it is empty while the instruction ahead is in EX or MEM: no load-use hold, and no CSR
+    instruction there. Without the M extension there is no multiply."""
+    c = params_of(config)
+    return ({1, 3, 4} if c["FETCH_DEPTH"] == 1 else set()) | (set() if c["EXT_M"] else {10})
+
+
+def lockstep_args(src):
+    """Tests of what Spike does differently (table in section 8.1) run without it and say so."""
+    return ["+nolockstep"] if ("lockstep", "off") in directives(src) else []
+
+
 def directed(args):
     sources = sorted((REPO / "sw/directed").glob("*.S"))
     if args.names:
         sources = [s for s in sources if any(n in s.stem for n in args.names)]
     configs = args.configs or list(CONFIGS)
-    sims = build_sims([("verilator", c) for c in configs] + [("iverilog", c) for c in configs if c in MAIN])
+    cases = [(c, s, device_for(s, c)) for c in configs for s in sources if applies(s, c)]
+    sims = build_sims([("verilator", d) for _, _, d in cases] + [("iverilog", d) for c, _, d in cases if c in MAIN])
     jobs = []
     with cf.ThreadPoolExecutor(JOBS) as pool:
-        programs = {(c, s): pool.submit(build_program, s, WORK / "directed" / c, c)
-                    for c in configs for s in sources if applies(s, c)}
+        programs = {k: pool.submit(build_program, k[1], WORK / "directed" / k[0], k[2]) for k in cases}
         programs = {k: v.result() for k, v in programs.items()}
-    for (config, src), hexfile in programs.items():
+    for (config, src, device), hexfile in programs.items():
+        extra = lockstep_args(src)
         for mode, (plus, seeds) in MODES.items():
             for seed in seeds:
                 for sim in ("verilator", "iverilog"):
-                    if (sim, config) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
+                    if (sim, device) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
                         continue
                     if sim == "iverilog" and seed > 1:
                         continue
                     name = f"{config}/{src.stem}/{mode}{seed}/{sim}"
                     log = WORK / "directed" / config / f"{src.stem}.{mode}{seed}.{sim}.log"
-                    jobs.append((name, lambda sim=sim, exe=sims[(sim, config)], h=hexfile, log=log, plus=plus, seed=seed:
+                    jobs.append((name, lambda sim=sim, exe=sims[(sim, device)], h=hexfile, log=log, plus=plus + extra, seed=seed:
                                  run(sim, exe, h, log, plus + (["+rows"] if sim == "verilator" else []), seed)))
     results = run_all(jobs)
 
@@ -269,12 +318,18 @@ def directed(args):
     # that it cannot, and in at least one of the runs with wait states.
     bad_rows = 0
     rows = {}
+    latency = {}
     for r in results:
+        config, test, mode, _ = r.name.split("/")
         m = re.search(r"TB rows needed=(\w+) hit=(\w+)", r.text)
         if m:
-            config, test, mode, _ = r.name.split("/")
             e = rows.setdefault((config, test, "zero" if mode == "zero1" else "waits"), [0, 0])
             e[0] |= int(m.group(1), 16)
+            e[1] |= int(m.group(2), 16)
+        m = re.search(r"TB latency checked=(\d+) situations=(\w+)", r.text)
+        if m:
+            e = latency.setdefault(config, [0, 0])
+            e[0] += int(m.group(1))
             e[1] |= int(m.group(2), 16)
     for (config, test, kind), (need, got) in sorted(rows.items()):
         for row in (r for r in range(32) if need >> r & 1):
@@ -286,16 +341,27 @@ def directed(args):
                 print(f"ROW  {config}/{test}/{kind}: H{row} " +
                       ("occurred but is listed as impossible" if impossible else "did not occur"))
                 bad_rows += 1
+    if not args.names:
+        for config, (count, got) in sorted(latency.items()):
+            for row, text in LATENCY_ROWS.items():
+                impossible = row in latency_na(config)
+                if bool(got >> row & 1) == impossible:
+                    print(f"LATENCY  {config}: " + ("listed as impossible, but it occurred: " if impossible else
+                                                    "no interrupt was requested in this situation: ") + text)
+                    bad_rows += 1
+        print(f"directed: interrupt latency checked {sum(c for c, _ in latency.values())} times in zero-wait runs")
     return summary("directed", results, bad_rows)
 
 
 # --- riscv-tests ------------------------------------------------------------------------------------
 # Not applicable, decided from the test sources (docs/verification.md section 2).
-RVTESTS_NA = {"rv32ui": ["ma_data"], "rv32um": []}
+RVTESTS_NA = {"rv32ui": ["ma_data"], "rv32um": [], "rv32mi": ["breakpoint", "pmpaddr", "zicntr"]}
+# These use CSRs on which Spike differs by design (section 8.1), so only the tests' own checks count.
+RVTESTS_ALONE = {"mcsr": "marchid, mimpid", "instret_overflow": "mcountinhibit"}
 
 
 def rvtests(args):
-    """rv32ui and rv32um under the project's start-up header, FULL in zero-wait and random timing."""
+    """rv32ui, rv32um and rv32mi in the suite's own environment, FULL in zero-wait and random timing."""
     root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
     exe = build_sims([("verilator", "full")])[("verilator", "full")]
     out = WORK / "rvtests"
@@ -305,34 +371,38 @@ def rvtests(args):
         elf = out / f"{suite}-{src.stem}-{mode}.elf"
         cmd = [PREFIX + "gcc", f"-march={march('full')}", "-mabi=ilp32", "-static", "-mcmodel=medany",
                "-fvisibility=hidden", "-nostdlib", "-nostartfiles", "-Wl,--no-warn-rwx-segments",
-               "-I", REPO / "sw/riscv-tests/m1", "-I", root / "isa/macros/scalar", "-T", root / "env/p/link.ld",
+               "-I", root / "env/p", "-I", root / "isa/macros/scalar", "-T", root / "env/p/link.ld",
                src, "-o", elf]
         log = out / f"{suite}-{src.stem}-{mode}.log"
         if not sh(cmd, log):
             return Result("", False, "did not assemble", log, "", 0)
         return run("verilator", exe, elf_to_hex(elf), log, plus + ["+timeout=300000"], seed)
 
-    jobs = []
+    jobs, tests = [], {}
     for suite, na in RVTESTS_NA.items():
         for src in sorted((root / "isa" / suite).glob("*.S")):
             if src.stem in na:
                 continue
+            tests[suite] = tests.get(suite, 0) + 1
+            alone = ["+nolockstep"] if src.stem in RVTESTS_ALONE else []
             for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
+                plus = plus + alone
                 jobs.append((f"{suite}/{src.stem}/{mode}",
                              lambda a=(suite, src, mode, plus, seed): one(*a)))
     for suite, na in RVTESTS_NA.items():
-        print(f"{suite}: not applicable: {', '.join(na) or 'none'}")
+        print(f"{suite}: {tests[suite]} tests; not applicable: {', '.join(na) or 'none'}")
+    print("without lockstep: " + ", ".join(f"{t} ({why})" for t, why in RVTESTS_ALONE.items()))
     return summary("rvtests", run_all(jobs))
 
 
 # --- Random programs ----------------------------------------------------------------------------------
 # Every program runs under each of these timings; the memory seed follows from the program's.
 TIMINGS = {
-    "zero":  ["+mode=0"],
-    "rand":  ["+mode=1"],
-    "irand": ["+imode=1", "+dmode=0"],
+    "zero":  ["+mode=0", "+irqrand"],
+    "rand":  ["+mode=1", "+irqrand"],
+    "irand": ["+imode=1", "+dmode=0", "+irqrand"],
     "drand": ["+imode=0", "+dmode=1"],
-    "dslow": ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"],
+    "dslow": ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4", "+irqrand"],
 }
 
 
@@ -340,10 +410,12 @@ def random_program(seed, config, out):
     out.mkdir(parents=True, exist_ok=True)
     src = out / f"r{seed}.S"
     cmd = [sys.executable, "-I", REPO / "scripts/gen_random.py", str(seed), src]
-    if CONFIGS[config]["RV32E"]:
+    if params_of(config)["RV32E"]:
         cmd.append("--rv32e")
-    if CONFIGS[config]["EXT_M"]:
+    if params_of(config)["EXT_M"]:
         cmd.append("--m")
+    if params_of(config)["TOP"]:
+        cmd.append("--timer")
     subprocess.run(cmd, check=True)
     return build_program(src, out, config)
 
@@ -355,23 +427,26 @@ def seed_range(text):
 
 def random_suite(args):
     configs = args.configs or MAIN
+    configs = [c + d for c in configs for d in ("", "@core")] if not args.configs else configs
     sims = build_sims([("verilator", c) for c in configs])
 
     def one(config, seed):
         """One program under every timing; the first failure is the result."""
         out = WORK / "random" / config
         hexfile = random_program(seed, config, out)
-        total, results = 0, []
+        total, irqs, traps, results = 0, 0, 0, []
         for i, (name, plus) in enumerate(TIMINGS.items()):
             r = run("verilator", sims[("verilator", config)], hexfile, out / f"r{seed}.{name}.log", plus, seed * 8 + i + 1)
             total += r.number("records")
+            irqs += r.number("interrupts")
+            traps += r.number("traps")
             results.append(r)
             if not r.ok:
                 r.note = f"timing {name}: {r.note}"
                 return r
         last = results[-1]
-        last.text = f"records={total}"
-        last.note = f"{len(results)} timings, {total} instructions"
+        last.text = f"records={total} traps={traps} interrupts={irqs}"
+        last.note = f"{len(results)} timings, {total} instructions, {traps} exceptions, {irqs} interrupts"
         for r in results:                       # keep the disk small; failures keep everything
             r.log.unlink()
         for f in out.glob(f"r{seed}.*"):
@@ -445,7 +520,7 @@ def pins(args):
         traces, r = [], None
         for rvfi in (True, False):
             trace = out / f"{src.stem}.{mode}.{'rvfi' if rvfi else 'plain'}.pins"
-            r = run("verilator", exes[(config, rvfi)], hexfile, trace.with_suffix(".log"), plus + [f"+pintrace={trace}"], 5)
+            r = run("verilator", exes[(config, rvfi)], hexfile, trace.with_suffix(".log"), plus + lockstep_args(src) + [f"+pintrace={trace}"], 5)
             if not r.ok:
                 return r
             traces.append(trace.read_text())
@@ -455,7 +530,8 @@ def pins(args):
         return r
 
     jobs = [(f"{c}/{s.stem}/{m}", lambda a=(c, s, m, p): one(*a)) for c in configs
-            for s in sorted((REPO / "sw/directed").glob("*.S")) if applies(s, c) for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
+            for s in sorted((REPO / "sw/directed").glob("*.S")) if applies(s, c) and device_for(s, c) == c
+            for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
     return summary("pins", run_all(jobs), what="cycles with identical pins")
 
 

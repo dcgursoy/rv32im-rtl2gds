@@ -7,7 +7,7 @@
 //
 // H24 is two situations; the abort of an operation by a commit flush is counted as row 27,
 // and a commit flush that follows a redirect by more than one cycle (part of H25) as row 28.
-// Rows that need units of later milestones are added with those units.
+// Row 18 is the first cycle of a request that follows a CSR instruction or MRET in WB.
 
 module hazard_cover (
   input logic            clk_i,
@@ -40,6 +40,7 @@ module hazard_cover (
 
   input logic            redirect,
   input logic            flush,
+  input logic            irq_req,
 
   input logic            dreq_valid,
   input logic            dreq_ready,
@@ -97,10 +98,24 @@ module hazard_cover (
   logic ex_fwd_seen_q;      // an earlier cycle in EX had a producer in MEM or WB
   logic ex_md_busy_q;       // the multiply or divide in EX was there in the last cycle too
   logic redir_prev_q;
+  logic wb_enabler_q;       // a CSR instruction or MRET was in WB in the last cycle
+  logic irq_req_q;
   logic redir_early_q;      // the transfer in EX redirected while the access ahead was waiting
   logic late_flush_q;       // that access got its response in the last cycle
   logic last_store_q;       // the last transferred data access was a store to this word
   logic [31:2] last_word_q;
+
+  // The CSR instruction in EX, MEM or WB; the hold allows only one.
+  logic       csr_busy;
+  logic [4:0] csr_rd;
+  always_comb begin
+    csr_busy = 1'b1;
+    csr_rd   = 5'd0;
+    if (ex_valid && (ex_cls == rvp_pkg::CLS_CSR))        csr_rd = ex_rd;
+    else if (mem_valid && (mem_cls == rvp_pkg::CLS_CSR)) csr_rd = mem_rd;
+    else if (wb_valid && (wb_cls == rvp_pkg::CLS_CSR))   csr_rd = wb_rd;
+    else                                                 csr_busy = 1'b0;
+  end
 
   always_comb begin
     now = 32'd0;
@@ -121,6 +136,10 @@ module hazard_cover (
     now[12] = ex_valid && is_mem(ex_cls) && !ex_misaligned &&
               ((mem_valid && is_flush(mem_cls)) || (wb_valid && is_flush(wb_cls)) ||
                (mem_valid && is_mem(mem_cls) && drsp_valid && drsp_err));
+    now[13] = id_valid && csr_busy;
+    now[17] = id_valid && csr_busy && (csr_rd != 0) && ((csr_rd == id_rs1) || (csr_rd == id_rs2));
+    now[16] = wb_valid && (wb_cls == rvp_pkg::CLS_IRQ);
+    now[18] = irq_req && !irq_req_q && wb_enabler_q;
     now[14] = wb_valid && ((wb_cls == rvp_pkg::CLS_FENCEI) || (wb_cls == rvp_pkg::CLS_MRET));
     now[15] = wb_valid && (wb_cls == rvp_pkg::CLS_EXC);
     now[19] = dreq_valid && dreq_ready && !dreq_we && last_store_q && (dreq_word == last_word_q);
@@ -144,6 +163,8 @@ module hazard_cover (
       ex_fwd_seen_q  <= 1'b0;
       ex_md_busy_q   <= 1'b0;
       redir_prev_q   <= 1'b0;
+      wb_enabler_q   <= 1'b0;
+      irq_req_q      <= 1'b0;
       redir_early_q  <= 1'b0;
       late_flush_q   <= 1'b0;
       last_store_q   <= 1'b0;
@@ -154,6 +175,8 @@ module hazard_cover (
       else if (ex_uses_mem || ex_uses_wb) ex_fwd_seen_q <= 1'b1;
       ex_md_busy_q <= ex_valid && ex_md && !ex_adv && !flush;
       redir_prev_q <= redirect;
+      wb_enabler_q <= wb_valid && ((wb_cls == rvp_pkg::CLS_CSR) || (wb_cls == rvp_pkg::CLS_MRET));
+      irq_req_q    <= irq_req;
       redir_early_q <= mem_wait && (redirect || redir_early_q);
       late_flush_q  <= !mem_wait && redir_early_q;
       if (dreq_valid && dreq_ready) begin

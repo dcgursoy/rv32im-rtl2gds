@@ -2,7 +2,7 @@
 //      answered with an error in this cycle, makes no bus request (rule S1).
 // The testbench checks that every bus transfer belongs to a retired instruction; this test
 // checks memory as well.
-#include "test_m1.h"
+#include "test.h"
 #define BAD 0x40000000
 TEST_BEGIN
   ROW(12)

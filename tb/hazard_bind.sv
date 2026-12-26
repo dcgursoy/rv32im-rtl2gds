@@ -1,4 +1,4 @@
-// Attaches hazard_cover to every rvp_core. Verilator only: the names on the right are internal
+// Attaches hazard_cover and irq_latency to every rvp_core. Verilator only: the names on the right are internal
 // signals of rvp_core and rvp_fetch (docs/spec.md section 7, rule 4).
 bind rvp_core hazard_cover u_cover (
   .clk_i, .rst_ni,
@@ -25,6 +25,7 @@ bind rvp_core hazard_cover u_cover (
   .wb_rd        (memwb_q.rd),
   .redirect     (redirect),
   .flush        (flush),
+  .irq_req      (irq_req),
   .dreq_valid   (dmem_req_valid_o),
   .dreq_ready   (dmem_req_ready_i),
   .dreq_we      (dmem_req_we_o),
@@ -38,4 +39,20 @@ bind rvp_core hazard_cover u_cover (
   .wb_insn      (u_rvfi.wb_q.insn),
   .ireq_held    (u_fetch.held_q),
   .fetch_out    (2'(u_fetch.out_q))
+);
+
+bind rvp_core irq_latency u_latency (
+  .clk_i, .rst_ni,
+  .irq_req   (irq_req),
+  .id_valid  (id_valid),
+  .load_use  (idex_q.valid && (idex_q.ctrl.cls == rvp_pkg::CLS_LOAD) && (idex_q.rd != 5'd0) &&
+              ((idex_q.rd == id_rs1) || (idex_q.rd == id_rs2))),
+  .redirect  (redirect),
+  .ex_valid  (idex_q.valid),
+  .ex_cls    (idex_q.ctrl.cls),
+  .ex_md_wait(idex_q.valid && idex_q.ctrl.md && !md_done),
+  .mem_valid (exmem_q.valid),
+  .mem_cls   (exmem_q.cls),
+  .wb_valid  (memwb_q.valid),
+  .wb_cls    (memwb_q.cls)
 );

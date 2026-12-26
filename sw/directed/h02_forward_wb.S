@@ -1,6 +1,6 @@
 // H2: EX needs a register written by the instruction in WB (two instructions ahead).
 // H3: MEM and WB both write it, and the younger producer (MEM) wins.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(2)
   ROW(3)

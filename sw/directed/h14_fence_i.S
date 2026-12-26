@@ -1,6 +1,6 @@
 // H14 (FENCE.I half): commit flush, 4 cycles; the instructions behind it are fetched again, so
 // code written before it is executed as written.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(14)
   la   x9, patch

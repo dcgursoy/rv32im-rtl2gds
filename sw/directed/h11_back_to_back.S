@@ -1,7 +1,7 @@
 // H11: load or store in EX directly behind another memory instruction: the request is presented
 //      in the cycle the older response arrives, at no cost.
 // H19: load from an address written by a store just ahead: the new data, no hazard logic.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(11)
   ROW(19)

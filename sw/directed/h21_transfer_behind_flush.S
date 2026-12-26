@@ -3,7 +3,7 @@
 // H25: a commit flush one cycle after a redirect (the access directly ahead of a taken transfer
 //      faults) or later (row 28: that access waits for its response), and redirects while fetch
 //      responses are outstanding.
-#include "test_m1.h"
+#include "test.h"
 #define BAD 0x40000000
 TEST_BEGIN
   ROW(21)

@@ -1,5 +1,5 @@
 // H1: EX needs a register written by the instruction in MEM. Forwarding from EX/MEM, no cost.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(1)
   li   x1, 100

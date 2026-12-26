@@ -1,6 +1,6 @@
 // H7: taken branch, JAL or JALR in EX. Two cycles, nothing of the wrong path is executed.
 // H22: the transfer is held in EX by a load that waits in MEM; it redirects once.
-#include "test_m1.h"
+#include "test.h"
 
 // One conditional branch, taken and not taken, forwards.
 .macro BR op, a, b, taken

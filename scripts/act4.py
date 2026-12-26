@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""RISC-V architecture tests (ACT4) on rvp_core.
+"""RISC-V architecture tests (ACT4) on rvp_full_top.
 
-  act4.py full   the suites the framework selects for sw/act4/m1 (I, M, Zmmul, Zifencei), on FULL
+  act4.py full   every test the framework selects for sw/act4/full: I, M, Zmmul, Zicsr, Zifencei
+                 and the machine-mode groups Sm, Exceptions_Sm and Interrupts_Sm
   act4.py tiny   group E, on both TINY configurations
 
-FULL uses the framework's own build. Its configuration database has no RV32E, so for TINY this
+FULL uses the framework's own build. The checkout does not contain the privileged tests; the
+framework's generator writes them first. The configuration database has no RV32E, so for TINY this
 script carries out the framework's build steps for each group E test itself
 (gen_compile_tasks in framework/src/act/build_plan.py at the pinned commit):
 
@@ -31,29 +33,37 @@ import sim
 
 ACT = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-arch-test"
 OUT = pathlib.Path(os.environ["RVP_WORK"]) / "act4"
-CONFIG = sim.REPO / "sw/act4/m1"
+CONFIG = sim.REPO / "sw/act4/full"
+UNPRIVILEGED = ["I", "M", "Zmmul", "Zicsr", "Zifencei"]     # what docs/spec.md section 3 claims
+PRIVILEGED = "Sm,Exceptions,Interrupts"                     # the generator's names of the suites
+# These write values for which Spike differs from this core by design (reconciliation table of
+# docs/spec.md section 8.1). They run without Spike; the comparison with Sail is the test.
+ALONE = {"Sm_mcsr_access-00": "mtvec mode bits", "Sm_mcsr_walk-01": "mtvec mode bits",
+         "Sm_mcsr_walk-10": "mcountinhibit", "Sm_mcsr_cntr-00": "mcountinhibit", "Sm_misa-00": "misa writes"}
 MODES = (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7))
 
 
-def sail_config(rv32e, ext_m, ram_base):
-    """Sail's default configuration reduced to rvp_core without CSRs. The model still needs its
-    own CLINT and interrupt generator for the framework's macros; no test here uses them."""
+def sail_config(rv32e, ext_m, csrs, ram_base):
+    """Sail's default configuration reduced to this core as docs/spec.md section 3 describes it.
+    Without csrs it describes what the group E tests need: no CSR they could depend on."""
     text = subprocess.run(["sail_riscv_sim", "--print-default-config"], capture_output=True, text=True, check=True).stdout
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
     c = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
     b = c["base"]
     b["xlen"], b["E"] = 32, rv32e
-    b["misa"]["implemented"] = False
-    b["privileged_isa_version"] = "Privileged_ISA_1_11"
+    b["misa"]["implemented"] = csrs
+    b["privileged_isa_version"] = "Privileged_ISA_1_13" if csrs else "Privileged_ISA_1_11"
     b["hpmevent_width_bits"] = 32
-    b["mcountinhibit"] = {"supported": False, "writable_bits": {"len": 32, "value": "0x0"}}
+    b["mcountinhibit"] = {"supported": csrs, "writable_bits": {"len": 32, "value": "0x5" if csrs else "0x0"}}
+    b["mtvec"]["vectored"]["supported"] = not csrs
     b["mstatus"].update(fs_legal_states="ExtContext_Off", vs_legal_states="ExtContext_Off")
     for name in ("scounteren_writable_bits", "mcounteren_writable_bits", "hcounteren_writable_bits", "writable_hpm_counters"):
         b[name]["value"] = "0x0"
     b["medeleg"]["delegatable_bits"]["value"] = b["mideleg"]["delegatable_bits"]["value"] = "0x0"
     for name in ("stvec", "vstvec"):
         b[name]["direct"]["supported"] = b[name]["vectored"]["supported"] = False
-    b["xtval_nonzero"] = {k: False for k in b["xtval_nonzero"]}
+    b["xtval_nonzero"] = {k: csrs for k in b["xtval_nonzero"]}
+    b["xtval_nonzero"]["reserved_exceptions"] = False
 
     def off(node):                    # every extension off, whatever it is
         if isinstance(node, dict):
@@ -72,6 +82,7 @@ def sail_config(rv32e, ext_m, ram_base):
     for name in ("hgatp_modes", "vsatp_modes"):
         ext["H"][name] = {k: k.startswith("Sv32") for k in ext["H"][name]}
     ext["Zifencei"]["supported"] = True
+    ext["Zicsr"]["supported"] = csrs
     ext["M"]["supported"] = ext["Zmmul"]["supported"] = ext_m
 
     m = c["memory"]
@@ -86,6 +97,7 @@ def sail_config(rv32e, ext_m, ram_base):
     dev["base"]["value"], dev["size"]["value"] = "0x2000000", "0xe000000"
     m["regions"] = sorted([ram, dev], key=lambda r: int(r["base"]["value"], 16))
     c["platform"]["event_selectors"] = []
+    c["platform"]["impid"] = 1 if csrs else 0
     return c
 
 
@@ -95,13 +107,19 @@ def sh(cmd, log, **kw):
 
 
 def build_full(jobs):
-    """The framework's build; returns its ELF files."""
-    work, cfg = OUT / "full", OUT / "full/config"
+    """The framework's generator for the privileged tests, then its build; returns the ELF files."""
+    work, cfg, tests = OUT / "full", OUT / "full/config", OUT / "full/tests"
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(CONFIG, cfg)
-    (cfg / "sail.json").write_text(json.dumps(sail_config(False, True, 0x80000000), indent=1))
-    # "make" would also regenerate the tests, which the pinned checkout already contains.
-    cmd = ["uv", "run", "--frozen", "act", cfg / "test_config.yaml", "--workdir", work / "act", "--jobs", str(jobs)]
+    (cfg / "sail.json").write_text(json.dumps(sail_config(False, True, True, 0x80000000), indent=1))
+    cmd = ["uv", "run", "--frozen", "testgen", "testplans", "-o", tests, "--jobs", str(jobs), "--extensions", PRIVILEGED]
+    if not sh(cmd, work / "testgen.log", cwd=ACT):
+        raise SystemExit(f"act4.py: the framework's generator failed, see {work}/testgen.log")
+    (tests / "rv32i").mkdir(exist_ok=True)
+    for name in UNPRIVILEGED:                 # from the pinned checkout, which contains them
+        shutil.copytree(ACT / "tests/rv32i" / name, tests / "rv32i" / name)
+    shutil.copytree(ACT / "tests/env", tests / "env")
+    cmd = ["uv", "run", "--frozen", "act", cfg / "test_config.yaml", "--test-dir", tests, "--workdir", work / "act", "--jobs", str(jobs)]
     if not sh(cmd, work / "build.log", cwd=ACT):
         raise SystemExit(f"act4.py: the framework's build failed, see {work}/build.log")
     return sorted((work / "act").glob("*/elfs/**/*.elf"))
@@ -155,7 +173,8 @@ def run_elfs(suite, elfs, configs, not_built=()):
 
     def one(elf, config, mode, plus, seed):
         log = OUT / "run" / config / f"{elf.stem}-{mode}.log"
-        r = sim.run("verilator", sims[("verilator", config)], elf.with_suffix(".hex"), log, plus + ["+timeout=3000000"], seed)
+        plus = plus + ["+timeout=3000000"] + (["+nolockstep"] if elf.stem in ALONE else [])
+        r = sim.run("verilator", sims[("verilator", config)], elf.with_suffix(".hex"), log, plus, seed)
         if r.ok and not re.search(r"RVCP-SUMMARY.*PASS", r.text):
             r.ok, r.note = False, "no RVCP-SUMMARY line with a pass"
         return r
@@ -168,6 +187,9 @@ def run_elfs(suite, elfs, configs, not_built=()):
     for e in elfs:
         groups.setdefault(e.stem.rsplit("-", 2)[0], []).append(e)
     print(f"{suite}: {len(elfs)} tests: " + ", ".join(f"{k} {len(v)}" for k, v in sorted(groups.items())))
+    alone = [f"{e.stem} ({ALONE[e.stem]})" for e in elfs if e.stem in ALONE]
+    if alone:
+        print(f"{suite}: without Spike: " + ", ".join(alone))
     return code if elfs else 1
 
 
@@ -180,8 +202,9 @@ def main():
 
     work = OUT / "tiny"
     shutil.rmtree(work, ignore_errors=True)
-    shutil.copytree(CONFIG, work / "config")
-    (work / "config/sail.json").write_text(json.dumps(sail_config(True, False, 0), indent=1))
+    (work / "config").mkdir(parents=True)
+    shutil.copy(CONFIG / "link.ld", work / "config")
+    (work / "config/sail.json").write_text(json.dumps(sail_config(True, False, False, 0), indent=1))
     env = work / "env"
     shutil.copytree(sim.REPO / "sw/act4/tiny", env)
     tests = sorted((ACT / "tests/rv32e/E").glob("*.S"))

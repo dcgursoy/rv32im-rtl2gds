@@ -7,8 +7,9 @@
 // same file as the testbench memory, with the same address map, so an access that gets an
 // error response in the testbench faults in the reference without being told.
 //
-// Every difference is a failure. Differences that the reconciliation table of section 8.1
-// allows are handled where they arise and counted (none exists before the CSRs do).
+// Every difference is a failure. The values that the reconciliation table of section 8.1 lets
+// the reference take over from the core are taken over in ls_record, one place each, and
+// counted: reads of mip, mcycle and mtime.
 
 #include <cstdarg>
 #include <cstdint>
@@ -35,7 +36,13 @@
 namespace {
 
 const uint32_t BANK_BYTES = 1u << 22;
-const uint32_t CONSOLE    = 0x10000000u;
+const uint32_t TIMER_BASE = 0x02000000u;
+
+// The write-only words of the testbench: the console and the interrupt stimulus
+inline bool is_tbdev(uint32_t a) {
+  a &= ~3u;
+  return a == 0x10000000u || a == 0x10000004u || a == 0x10000008u || a == 0x10000010u || a == 0x10000014u;
+}
 
 inline uint32_t lo(reg_t v) { return (uint32_t)v; }   // Spike keeps RV32 values sign-extended
 
@@ -47,7 +54,25 @@ class sim_t_ : public simif_t {
   std::map<size_t, processor_t*> harts;
   std::vector<uint8_t> ram;          // both banks, low bank first
   std::vector<access_t> accesses;    // data accesses of the current step
-  bool console_echo = false;
+  // The timer block of rvp_full_top. msip and mtimecmp are modelled; mtime counts cycles, which
+  // the reference does not have, so a read of it returns what the core read.
+  bool has_timer = false;
+  uint32_t msip = 0, mtimecmp[2] = {0xffffffffu, 0xffffffffu};
+  uint32_t dut_word = 0;             // the word the core's load returned
+  uint64_t copied_mtime = 0;
+
+  // The register at a timer offset; null for an offset without one (error response).
+  uint32_t* timer_reg(uint32_t addr, bool* is_time) {
+    *is_time = false;
+    if (!has_timer || (addr >> 16) != (TIMER_BASE >> 16)) return nullptr;
+    switch (addr & 0xfffcu) {
+      case 0x0000: return &msip;
+      case 0x4000: return &mtimecmp[0];
+      case 0x4004: return &mtimecmp[1];
+      case 0xbff8: case 0xbffc: *is_time = true; return &dut_word;
+      default: return nullptr;
+    }
+  }
 
   sim_t_() : ram(2 * (size_t)BANK_BYTES, 0) {}
 
@@ -69,6 +94,11 @@ class sim_t_ : public simif_t {
   }
   bool mmio_load(reg_t paddr, size_t len, uint8_t* bytes) override {
     uint8_t* p = ram_at(paddr);
+    bool is_time;
+    if (uint32_t* t = timer_reg(lo(paddr), &is_time)) {
+      p = (uint8_t*)t + (paddr & 3);
+      if (is_time) copied_mtime++;
+    }
     if (!p) return false;
     memcpy(bytes, p, len);
     uint32_t v = 0; memcpy(&v, bytes, len);
@@ -77,8 +107,12 @@ class sim_t_ : public simif_t {
   }
   bool mmio_store(reg_t paddr, size_t len, const uint8_t* bytes) override {
     uint8_t* p = ram_at(paddr);
-    if (!p && (lo(paddr) & ~3u) != CONSOLE) return false;
+    bool is_time;
+    uint32_t* t = timer_reg(lo(paddr), &is_time);
+    if (!p && !t && !is_tbdev(lo(paddr))) return false;
     if (p) memcpy(p, bytes, len);
+    if (t && !is_time) memcpy((uint8_t*)t + (paddr & 3), bytes, len);
+    msip &= 1;
     uint32_t v = 0; memcpy(&v, bytes, len);
     accesses.push_back({true, lo(paddr), len, v});
     return true;
@@ -108,10 +142,48 @@ struct model_t {
   sim_t_ sim;
   std::unique_ptr<processor_t> p;
   FILE* logf = nullptr;
-  uint64_t records = 0, traps = 0, loads = 0, stores = 0, copied = 0;
+  uint64_t records = 0, traps = 0, loads = 0, stores = 0, interrupts = 0;
+  uint64_t copied_mip = 0, copied_mcycle = 0;
+  uint32_t csr_old[13], csr_new[13];  // the CSR groups of the current record (tb_top.sv, send_csrs)
 };
 
 std::unique_ptr<model_t> m;
+
+typedef std::vector<std::string> diffs_t;
+
+void diff(diffs_t& d, const char* what, uint32_t dut, uint32_t ref) {
+  if (dut == ref) return;
+  char b[128];
+  snprintf(b, sizeof b, "  %-14s dut %08x  reference %08x", what, dut, ref);
+  d.push_back(b);
+}
+
+const struct { const char* name; int number; } CSRS[] = {
+  {"mstatus", CSR_MSTATUS}, {"misa", CSR_MISA}, {"mie", CSR_MIE}, {"mtvec", CSR_MTVEC},
+  {"mscratch", CSR_MSCRATCH}, {"mepc", CSR_MEPC}, {"mcause", CSR_MCAUSE}, {"mtval", CSR_MTVAL}};
+
+// The CSR groups that both sides define alike, with the reference's current values.
+void compare_csrs(diffs_t& d, const uint32_t* dut, const char* when) {
+  for (int i = 0; i < 8; i++) {
+    char what[32];
+    snprintf(what, sizeof what, "%s %s", CSRS[i].name, when);
+    diff(d, what, dut[i], lo(m->p->get_state()->csrmap.at(CSRS[i].number)->read()));
+  }
+}
+
+// Instructions the reference has counted as retired. Its mcycle counts them as well, so an
+// instruction that writes one of the two counters is still seen in the other.
+bool retired_since(uint64_t instret, uint64_t cycles) {
+  state_t* s = m->p->get_state();
+  return s->minstret->read() != instret || s->mcycle->read() != cycles;
+}
+
+int report(const diffs_t& d, const char* head) {
+  if (d.empty()) return 0;
+  printf("LOCKSTEP MISMATCH at %s\n", head);
+  for (auto& x : d) printf("%s\n", x.c_str());
+  return 1;
+}
 
 uint32_t lane_mask(uint32_t strb) {
   uint32_t v = 0;
@@ -121,7 +193,7 @@ uint32_t lane_mask(uint32_t strb) {
 
 }  // namespace
 
-extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc) {
+extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc, svBit has_timer) {
   m.reset(new model_t);
   m->isa = isa;
   cfg_t& c = m->sim.cfg;
@@ -131,6 +203,7 @@ extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc) {
   c.trigger_count = 0;
   c.wfi_as_nop = true;
   c.hartids = {0};
+  m->sim.has_timer = has_timer;
   m->sim.load_hex(hexfile);
   // Spike writes a line per instruction to this file while commit logging is on, and logging
   // is what records register writes.
@@ -145,37 +218,72 @@ extern "C" void ls_set_reg(int idx, int value) {
   m->p->get_state()->XPR.write(idx, (reg_t)(sreg_t)(int32_t)value);
 }
 
+extern "C" void ls_csrs(int idx, int old_val, int new_val) {
+  m->csr_old[idx] = (uint32_t)old_val;
+  m->csr_new[idx] = (uint32_t)new_val;
+}
+
+// The core took an interrupt. The reference gets the mip value on which the core decided, and
+// has to make the same decision: trap at the same PC with the same cause, and retire nothing.
+extern "C" int ls_interrupt(int cyc, int cause, int mip) {
+  processor_t& p = *m->p;
+  state_t* s = p.get_state();
+  diffs_t d;
+  compare_csrs(d, m->csr_old, "before");
+  const uint64_t instret = s->minstret->read(), cycles = s->mcycle->read();
+  s->mip->backdoor_write_with_mask((reg_t)(uint32_t)-1, (reg_t)(uint32_t)mip);
+  p.step(1);
+  s->mip->backdoor_write_with_mask((reg_t)(uint32_t)-1, 0);
+  if (retired_since(instret, cycles)) d.push_back("  the reference did not take the interrupt");
+  diff(d, "mcause", 0x80000000u | (uint32_t)cause, lo(s->mcause->read()));
+  diff(d, "handler pc", m->csr_old[3], lo(s->pc));
+  compare_csrs(d, m->csr_new, "after");
+  m->interrupts++;
+  char head[128];
+  snprintf(head, sizeof head, "cycle %d, interrupt, cause %d, mip %08x", cyc, cause, mip);
+  return report(d, head);
+}
+
 extern "C" int ls_record(int cyc, long long order, int insn, svBit trap, svBit intr, int pc, int next_pc,
                          int rs1, int rs1_val, int rs2, int rs2_val, int rd, int rd_val, int maddr,
                          int rmask, int wmask, int rdata, int wdata, svBit fault, int frmask, int fwmask) {
   processor_t& p = *m->p;
   state_t* s = p.get_state();
-  std::vector<std::string> diffs;
-  auto diff = [&](const char* what, uint32_t dut, uint32_t ref) {
-    if (dut == ref) return;
-    char b[128];
-    snprintf(b, sizeof b, "  %-14s dut %08x  reference %08x", what, dut, ref);
-    diffs.push_back(b);
-  };
+  diffs_t d;
 
-  // Before the step: PC, the instruction word, and the operands the instruction reads.
+  // Before the step: PC, the instruction word, the operands the instruction reads, the CSRs.
   const uint32_t ref_pc = lo(s->pc);
   uint32_t ref_insn = 0;
   const uint8_t* ip = (ref_pc & 3) ? nullptr : m->sim.ram_at(ref_pc);
   if (ip) memcpy(&ref_insn, ip, 4);
-  diff("pc", pc, ref_pc);
-  diff("instruction", insn, ref_insn);
-  if (rs1) diff("rs1 value", rs1_val, lo(s->XPR[rs1]));
-  if (rs2) diff("rs2 value", rs2_val, lo(s->XPR[rs2]));
+  diff(d, "pc", pc, ref_pc);
+  diff(d, "instruction", insn, ref_insn);
+  if (rs1) diff(d, "rs1 value", rs1_val, lo(s->XPR[rs1]));
+  if (rs2) diff(d, "rs2 value", rs2_val, lo(s->XPR[rs2]));
+  compare_csrs(d, m->csr_old, "before");
+  diff(d, "minstret", m->csr_old[11], (uint32_t)s->minstret->read());
+  diff(d, "minstreth", m->csr_old[12], (uint32_t)(s->minstret->read() >> 32));
 
-  const uint64_t before = s->minstret->read();
+  // A CSR instruction on mcycle starts from the core's cycle count. bump(0) ends the write, so
+  // that the instruction may write the counter itself.
+  const bool is_csr = (insn & 0x7f) == 0x73 && ((insn >> 12) & 3) != 0;
+  const uint32_t csr = (uint32_t)insn >> 20;
+  const bool on_mcycle = is_csr && (csr == CSR_MCYCLE || csr == CSR_MCYCLEH);
+  if (on_mcycle) {
+    s->mcycle->write(((uint64_t)m->csr_old[10] << 32) | m->csr_old[9]);
+    s->mcycle->bump(0);
+    m->copied_mcycle++;
+  }
+
+  const uint64_t instret = s->minstret->read(), cycles = s->mcycle->read();
   m->sim.accesses.clear();
+  m->sim.dut_word = (uint32_t)rdata;
   s->log_reg_write.clear();
   p.step(1);
-  const bool ref_trap = (s->minstret->read() == before);
+  const bool ref_trap = !retired_since(instret, cycles);
 
-  diff("trap", trap, ref_trap);
-  diff("next pc", next_pc, lo(s->pc));
+  diff(d, "trap", trap, ref_trap);
+  diff(d, "next pc", next_pc, lo(s->pc));
 
   // Destination register. Spike logs writes to x0; they do not count.
   uint32_t ref_rd = 0, ref_rd_val = 0;
@@ -185,40 +293,55 @@ extern "C" int ls_record(int cyc, long long order, int insn, svBit trap, svBit i
       ref_rd_val = lo(kv.second.v[0]);
     }
   }
-  diff("rd", rd, ref_rd);
-  diff("rd value", rd_val, ref_rd_val);
+  // A read of mip returns the interrupt inputs, which the reference does not see. It takes the
+  // value from the core's CSR group, so the register still has to agree with the group.
+  if (is_csr && csr == CSR_MIP && !ref_trap && ref_rd) {
+    ref_rd_val = m->csr_old[8];
+    s->XPR.write(ref_rd, (reg_t)(sreg_t)(int32_t)ref_rd_val);
+    m->copied_mip++;
+  }
+  diff(d, "rd", rd, ref_rd);
+  diff(d, "rd value", rd_val, ref_rd_val);
+
+  compare_csrs(d, m->csr_new, "after");
+  if (on_mcycle && !ref_trap && (m->csr_new[9] != m->csr_old[9] || m->csr_new[10] != m->csr_old[10])) {
+    diff(d, "mcycle after", m->csr_new[9], (uint32_t)s->mcycle->read());
+    diff(d, "mcycleh after", m->csr_new[10], (uint32_t)(s->mcycle->read() >> 32));
+  }
 
   // Memory. A record with a fault reports the lanes it asked for; the reference then made no
   // successful access.
-  if (m->sim.accesses.size() > 1) diffs.push_back("  reference made more than one data access");
+  if (m->sim.accesses.size() > 1) d.push_back("  reference made more than one data access");
   uint32_t ref_rmask = 0, ref_wmask = 0;
   if (!m->sim.accesses.empty()) {
     const access_t& a = m->sim.accesses[0];
     const uint32_t strb = ((1u << a.len) - 1) << (a.addr & 3);
     const uint32_t data = a.data << (8 * (a.addr & 3));
-    diff("memory address", maddr, a.addr & ~3u);
-    if (a.store) { ref_wmask = strb; diff("store data", wdata & lane_mask(strb), data); }
-    else         { ref_rmask = strb; diff("load data",  rdata & lane_mask(strb), data); }
+    diff(d, "memory address", maddr, a.addr & ~3u);
+    if (a.store) { ref_wmask = strb; diff(d, "store data", wdata & lane_mask(strb), data); }
+    else         { ref_rmask = strb; diff(d, "load data",  rdata & lane_mask(strb), data); }
   }
-  diff("load lanes", rmask, ref_rmask);
-  diff("store lanes", wmask, ref_wmask);
-  if (fault && !ref_trap) diffs.push_back("  the core reports a bus fault, the reference none");
-  if (!trap && (fault || frmask || fwmask)) diffs.push_back("  fault reported without a trap");
+  diff(d, "load lanes", rmask, ref_rmask);
+  diff(d, "store lanes", wmask, ref_wmask);
+  if (fault && !ref_trap) d.push_back("  the core reports a bus fault, the reference none");
+  if (!trap && (fault || frmask || fwmask)) d.push_back("  fault reported without a trap");
 
   m->records++;
   if (ref_trap) m->traps++;
   if (ref_rmask) m->loads++;
   if (ref_wmask) m->stores++;
 
-  if (diffs.empty()) return 0;
-  printf("LOCKSTEP MISMATCH at cycle %d, record %lld, pc %08x, insn %08x  %s%s\n", cyc, order, pc, insn,
-         p.get_disassembler()->disassemble(insn_t((insn_bits_t)(uint32_t)insn)).c_str(), intr ? "  (first after a trap)" : "");
-  for (auto& d : diffs) printf("%s\n", d.c_str());
-  return 1;
+  if (d.empty()) return 0;
+  char head[256];
+  snprintf(head, sizeof head, "cycle %d, record %lld, pc %08x, insn %08x  %s%s", cyc, order, pc, insn,
+           p.get_disassembler()->disassemble(insn_t((insn_bits_t)(uint32_t)insn)).c_str(), intr ? "  (first after a trap)" : "");
+  return report(d, head);
 }
 
 extern "C" void ls_finish() {
-  printf("LOCKSTEP records=%llu traps=%llu loads=%llu stores=%llu copied=%llu\n",
-         (unsigned long long)m->records, (unsigned long long)m->traps, (unsigned long long)m->loads,
-         (unsigned long long)m->stores, (unsigned long long)m->copied);
+  printf("LOCKSTEP records=%llu traps=%llu interrupts=%llu loads=%llu stores=%llu "
+         "copied_mip=%llu copied_mcycle=%llu copied_mtime=%llu\n",
+         (unsigned long long)m->records, (unsigned long long)m->traps, (unsigned long long)m->interrupts,
+         (unsigned long long)m->loads, (unsigned long long)m->stores, (unsigned long long)m->copied_mip,
+         (unsigned long long)m->copied_mcycle, (unsigned long long)m->sim.copied_mtime);
 }

@@ -16,15 +16,53 @@ package rvp_pkg;
   parameter logic [6:0] OPC_BRANCH   = 7'b1100011;
   parameter logic [6:0] OPC_JALR     = 7'b1100111;
   parameter logic [6:0] OPC_JAL      = 7'b1101111;
+  parameter logic [6:0] OPC_SYSTEM   = 7'b1110011;
+
+  // SYSTEM instructions that are one single word
+  parameter logic [31:0] INSN_ECALL  = 32'h0000_0073;
+  parameter logic [31:0] INSN_EBREAK = 32'h0010_0073;
+  parameter logic [31:0] INSN_MRET   = 32'h3020_0073;
+  parameter logic [31:0] INSN_WFI    = 32'h1050_0073;
+
+  // --- CSR addresses (section 3.2) ------------------------------------------------------------
+  // The hardware performance monitors, which read 0, have address ranges of their own; the
+  // decoder knows them.
+  parameter logic [11:0] CSR_MSTATUS       = 12'h300;
+  parameter logic [11:0] CSR_MISA          = 12'h301;
+  parameter logic [11:0] CSR_MIE           = 12'h304;
+  parameter logic [11:0] CSR_MTVEC         = 12'h305;
+  parameter logic [11:0] CSR_MSTATUSH      = 12'h310;
+  parameter logic [11:0] CSR_MCOUNTINHIBIT = 12'h320;
+  parameter logic [11:0] CSR_MSCRATCH      = 12'h340;
+  parameter logic [11:0] CSR_MEPC          = 12'h341;
+  parameter logic [11:0] CSR_MCAUSE        = 12'h342;
+  parameter logic [11:0] CSR_MTVAL         = 12'h343;
+  parameter logic [11:0] CSR_MIP           = 12'h344;
+  parameter logic [11:0] CSR_MCYCLE        = 12'hB00;
+  parameter logic [11:0] CSR_MINSTRET      = 12'hB02;
+  parameter logic [11:0] CSR_MCYCLEH       = 12'hB80;
+  parameter logic [11:0] CSR_MINSTRETH     = 12'hB82;
+  parameter logic [11:0] CSR_MVENDORID     = 12'hF11;
+  parameter logic [11:0] CSR_MARCHID       = 12'hF12;
+  parameter logic [11:0] CSR_MIMPID        = 12'hF13;
+  parameter logic [11:0] CSR_MHARTID       = 12'hF14;
+  parameter logic [11:0] CSR_MCONFIGPTR    = 12'hF15;
 
   // --- Synchronous exception causes (section 3.3) ---------------------------------------------
   parameter logic [4:0] CAUSE_INSN_MISALIGNED  = 5'd0;
   parameter logic [4:0] CAUSE_INSN_FAULT       = 5'd1;
   parameter logic [4:0] CAUSE_ILLEGAL          = 5'd2;
+  parameter logic [4:0] CAUSE_BREAKPOINT       = 5'd3;
   parameter logic [4:0] CAUSE_LOAD_MISALIGNED  = 5'd4;
   parameter logic [4:0] CAUSE_LOAD_FAULT       = 5'd5;
   parameter logic [4:0] CAUSE_STORE_MISALIGNED = 5'd6;
   parameter logic [4:0] CAUSE_STORE_FAULT      = 5'd7;
+  parameter logic [4:0] CAUSE_ECALL_M          = 5'd11;
+
+  // --- Interrupt causes (section 3.4) ---------------------------------------------------------
+  parameter logic [4:0] CAUSE_IRQ_SOFT  = 5'd3;
+  parameter logic [4:0] CAUSE_IRQ_TIMER = 5'd7;
+  parameter logic [4:0] CAUSE_IRQ_EXT   = 5'd11;
 
   // --- Instruction class (section 5.1) --------------------------------------------------------
   // Flush-class instructions (section 5.2) commit alone and restart fetch from WB; the
@@ -93,6 +131,21 @@ package rvp_pkg;
   parameter logic [1:0] SZ_HALF = 2'b01;
   parameter logic [1:0] SZ_WORD = 2'b10;
 
+  // --- CSR access -----------------------------------------------------------------------------
+  // What a CSR instruction does to the register. READ is a set or clear without a write
+  // (section 3.2): it changes nothing and is legal on a read-only register.
+  typedef enum logic [1:0] {
+    CSR_READ  = 2'd0,
+    CSR_WRITE = 2'd1,
+    CSR_SET   = 2'd2,
+    CSR_CLEAR = 2'd3
+  } csr_op_e;
+
+  typedef struct packed {
+    csr_op_e     op;
+    logic [11:0] addr;
+  } csr_acc_t;
+
   // --- Decoder output: what EX has to do ------------------------------------------------------
   // For a carrier every field except cls and funct3 is at its inactive value, and the operand
   // selection (x0 + immediate) passes the immediate, which holds the instruction word, to the
@@ -107,5 +160,22 @@ package rvp_pkg;
     logic [2:0] funct3;       // branch condition, access size and sign, mul/div operation
     logic       md;           // multiply or divide (an ordinary instruction that waits in EX)
   } ctrl_t;
+
+  // --- Trace: the CSRs that have a group on the trace port (section 4.7) ----------------------
+  // Used only where RVP_RVFI is defined.
+  typedef struct packed {
+    logic [31:0] mstatus;
+    logic [31:0] misa;
+    logic [31:0] mie;
+    logic [31:0] mip;
+    logic [31:0] mtvec;
+    logic [31:0] mscratch;
+    logic [31:0] mepc;
+    logic [31:0] mcause;
+    logic [31:0] mtval;
+    logic [31:0] mcountinhibit;
+    logic [63:0] mcycle;
+    logic [63:0] minstret;
+  } csr_trace_t;
 
 endpackage

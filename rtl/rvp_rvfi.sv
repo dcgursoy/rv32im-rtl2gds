@@ -43,6 +43,8 @@ module rvp_rvfi (
   input  logic [31:0]     wb_rf_wdata_i,
   input  logic            wb_flush_i,       // commit flush and its restart address
   input  logic [31:2]     wb_target_i,
+  input  rvp_pkg::csr_trace_t csr_old_i,    // CSR values before and after the instruction
+  input  rvp_pkg::csr_trace_t csr_new_i,
 
   output logic            rvfi_valid,
   output logic [63:0]     rvfi_order,
@@ -67,7 +69,61 @@ module rvp_rvfi (
   output logic [31:0]     rvfi_mem_wdata,
   output logic            rvfi_mem_fault,
   output logic [3:0]      rvfi_mem_fault_rmask,
-  output logic [3:0]      rvfi_mem_fault_wmask
+  output logic [3:0]      rvfi_mem_fault_wmask,
+
+  output logic [31:0] rvfi_csr_mstatus_rmask,
+  output logic [31:0] rvfi_csr_mstatus_wmask,
+  output logic [31:0] rvfi_csr_mstatus_rdata,
+  output logic [31:0] rvfi_csr_mstatus_wdata,
+  output logic [31:0] rvfi_csr_misa_rmask,
+  output logic [31:0] rvfi_csr_misa_wmask,
+  output logic [31:0] rvfi_csr_misa_rdata,
+  output logic [31:0] rvfi_csr_misa_wdata,
+  output logic [31:0] rvfi_csr_mie_rmask,
+  output logic [31:0] rvfi_csr_mie_wmask,
+  output logic [31:0] rvfi_csr_mie_rdata,
+  output logic [31:0] rvfi_csr_mie_wdata,
+  output logic [31:0] rvfi_csr_mip_rmask,
+  output logic [31:0] rvfi_csr_mip_wmask,
+  output logic [31:0] rvfi_csr_mip_rdata,
+  output logic [31:0] rvfi_csr_mip_wdata,
+  output logic [31:0] rvfi_csr_mtvec_rmask,
+  output logic [31:0] rvfi_csr_mtvec_wmask,
+  output logic [31:0] rvfi_csr_mtvec_rdata,
+  output logic [31:0] rvfi_csr_mtvec_wdata,
+  output logic [31:0] rvfi_csr_mscratch_rmask,
+  output logic [31:0] rvfi_csr_mscratch_wmask,
+  output logic [31:0] rvfi_csr_mscratch_rdata,
+  output logic [31:0] rvfi_csr_mscratch_wdata,
+  output logic [31:0] rvfi_csr_mepc_rmask,
+  output logic [31:0] rvfi_csr_mepc_wmask,
+  output logic [31:0] rvfi_csr_mepc_rdata,
+  output logic [31:0] rvfi_csr_mepc_wdata,
+  output logic [31:0] rvfi_csr_mcause_rmask,
+  output logic [31:0] rvfi_csr_mcause_wmask,
+  output logic [31:0] rvfi_csr_mcause_rdata,
+  output logic [31:0] rvfi_csr_mcause_wdata,
+  output logic [31:0] rvfi_csr_mtval_rmask,
+  output logic [31:0] rvfi_csr_mtval_wmask,
+  output logic [31:0] rvfi_csr_mtval_rdata,
+  output logic [31:0] rvfi_csr_mtval_wdata,
+  output logic [31:0] rvfi_csr_mcountinhibit_rmask,
+  output logic [31:0] rvfi_csr_mcountinhibit_wmask,
+  output logic [31:0] rvfi_csr_mcountinhibit_rdata,
+  output logic [31:0] rvfi_csr_mcountinhibit_wdata,
+  output logic [63:0] rvfi_csr_mcycle_rmask,
+  output logic [63:0] rvfi_csr_mcycle_wmask,
+  output logic [63:0] rvfi_csr_mcycle_rdata,
+  output logic [63:0] rvfi_csr_mcycle_wdata,
+  output logic [63:0] rvfi_csr_minstret_rmask,
+  output logic [63:0] rvfi_csr_minstret_wmask,
+  output logic [63:0] rvfi_csr_minstret_rdata,
+  output logic [63:0] rvfi_csr_minstret_wdata,
+
+  output logic        rvfi_ext_irq_valid,
+  output logic [4:0]  rvfi_ext_irq_cause,
+  output logic [31:0] rvfi_ext_irq_mip,
+  output logic [31:0] rvfi_ext_mip
 );
 
   // --- Shadow pipeline ------------------------------------------------------------------------
@@ -86,6 +142,7 @@ module rvp_rvfi (
   } shadow_t;
 
   logic [31:0] ex_insn_q;
+  logic [31:0] ex_mip_q, mem_mip_q, wb_mip_q;  // mip in the cycle the instruction left ID
   shadow_t     mem_q, wb_q;
   logic [31:0] wb_rdata_q;
 
@@ -96,12 +153,19 @@ module rvp_rvfi (
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       ex_insn_q  <= '0;
+      ex_mip_q   <= '0;
+      mem_mip_q  <= '0;
+      wb_mip_q   <= '0;
       mem_q      <= '0;
       wb_q       <= '0;
       wb_rdata_q <= '0;
     end else begin
-      if (id_adv_i) ex_insn_q <= id_insn_i;
+      if (id_adv_i) begin
+        ex_insn_q <= id_insn_i;
+        ex_mip_q  <= csr_old_i.mip;
+      end
       if (ex_adv_i) begin
+        mem_mip_q     <= ex_mip_q;
         mem_q.insn    <= ex_insn_q;
         mem_q.rs1     <= ex_rs1_i;
         mem_q.rs2     <= ex_rs2_i;
@@ -114,6 +178,7 @@ module rvp_rvfi (
         mem_q.wdata   <= (ex_req_i &&  dmem_req_we_i) ? dmem_req_wdata_i : '0;
       end
       if (mem_adv_i) begin
+        wb_mip_q   <= mem_mip_q;
         wb_q       <= mem_q;
         wb_rdata_q <= lanes(mem_q.rmask, dmem_rsp_rdata_i);
       end
@@ -178,5 +243,61 @@ module rvp_rvfi (
   assign rvfi_mem_fault       = access_fault || fetch_fault;
   assign rvfi_mem_fault_rmask = access_fault ? wb_q.rmask : 4'b0;
   assign rvfi_mem_fault_wmask = access_fault ? wb_q.wmask : 4'b0;
+
+  // --- CSR groups: every bit of every group is valid in every record ---------------------------
+  assign rvfi_csr_mstatus_rmask = '1;
+  assign rvfi_csr_mstatus_wmask = '1;
+  assign rvfi_csr_mstatus_rdata = csr_old_i.mstatus;
+  assign rvfi_csr_mstatus_wdata = csr_new_i.mstatus;
+  assign rvfi_csr_misa_rmask = '1;
+  assign rvfi_csr_misa_wmask = '1;
+  assign rvfi_csr_misa_rdata = csr_old_i.misa;
+  assign rvfi_csr_misa_wdata = csr_new_i.misa;
+  assign rvfi_csr_mie_rmask = '1;
+  assign rvfi_csr_mie_wmask = '1;
+  assign rvfi_csr_mie_rdata = csr_old_i.mie;
+  assign rvfi_csr_mie_wdata = csr_new_i.mie;
+  assign rvfi_csr_mip_rmask = '1;
+  assign rvfi_csr_mip_wmask = '1;
+  assign rvfi_csr_mip_rdata = csr_old_i.mip;
+  assign rvfi_csr_mip_wdata = csr_new_i.mip;
+  assign rvfi_csr_mtvec_rmask = '1;
+  assign rvfi_csr_mtvec_wmask = '1;
+  assign rvfi_csr_mtvec_rdata = csr_old_i.mtvec;
+  assign rvfi_csr_mtvec_wdata = csr_new_i.mtvec;
+  assign rvfi_csr_mscratch_rmask = '1;
+  assign rvfi_csr_mscratch_wmask = '1;
+  assign rvfi_csr_mscratch_rdata = csr_old_i.mscratch;
+  assign rvfi_csr_mscratch_wdata = csr_new_i.mscratch;
+  assign rvfi_csr_mepc_rmask = '1;
+  assign rvfi_csr_mepc_wmask = '1;
+  assign rvfi_csr_mepc_rdata = csr_old_i.mepc;
+  assign rvfi_csr_mepc_wdata = csr_new_i.mepc;
+  assign rvfi_csr_mcause_rmask = '1;
+  assign rvfi_csr_mcause_wmask = '1;
+  assign rvfi_csr_mcause_rdata = csr_old_i.mcause;
+  assign rvfi_csr_mcause_wdata = csr_new_i.mcause;
+  assign rvfi_csr_mtval_rmask = '1;
+  assign rvfi_csr_mtval_wmask = '1;
+  assign rvfi_csr_mtval_rdata = csr_old_i.mtval;
+  assign rvfi_csr_mtval_wdata = csr_new_i.mtval;
+  assign rvfi_csr_mcountinhibit_rmask = '1;
+  assign rvfi_csr_mcountinhibit_wmask = '1;
+  assign rvfi_csr_mcountinhibit_rdata = csr_old_i.mcountinhibit;
+  assign rvfi_csr_mcountinhibit_wdata = csr_new_i.mcountinhibit;
+  assign rvfi_csr_mcycle_rmask = '1;
+  assign rvfi_csr_mcycle_wmask = '1;
+  assign rvfi_csr_mcycle_rdata = csr_old_i.mcycle;
+  assign rvfi_csr_mcycle_wdata = csr_new_i.mcycle;
+  assign rvfi_csr_minstret_rmask = '1;
+  assign rvfi_csr_minstret_wmask = '1;
+  assign rvfi_csr_minstret_rdata = csr_old_i.minstret;
+  assign rvfi_csr_minstret_wdata = csr_new_i.minstret;
+
+  // --- Extension signals: interrupts, for the lockstep checker --------------------------------
+  assign rvfi_ext_irq_valid = wb_valid_i && (wb_cls_i == rvp_pkg::CLS_IRQ);
+  assign rvfi_ext_irq_cause = wb_cause_i;
+  assign rvfi_ext_irq_mip   = wb_mip_q;
+  assign rvfi_ext_mip       = csr_old_i.mip;
 
 endmodule

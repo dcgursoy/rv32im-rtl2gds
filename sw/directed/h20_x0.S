@@ -1,5 +1,5 @@
 // H20: x0 is never forwarded and never written, and always reads 0.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(20)
   la   x9, buf

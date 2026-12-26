@@ -87,14 +87,15 @@ module rvp_muldiv #(
 
   // --- Divide: one iteration ------------------------------------------------------------------
   // The remainder takes in the next dividend bit; if the divisor fits, it is subtracted and the
-  // quotient bit is 1. The remainder stays below the divisor, or, when that is 0, holds the
-  // dividend bits taken in so far; either way it fits in MD_WIDTH bits.
-  logic [MD_WIDTH:0] div_rem, div_sub;
-  logic              div_fits;
+  // quotient bit is 1. The remainder is never larger than the dividend bits taken in so far, and
+  // before the last iteration these are MD_WIDTH-1 bits, so the shift loses nothing.
+  logic [MD_WIDTH-1:0] div_rem;
+  logic [MD_WIDTH:0]   div_sub;
+  logic                div_fits;
 
-  assign div_rem  = {hi_q[MD_WIDTH-1:0], lo_q[MD_WIDTH-1]};
-  assign div_sub  = {1'b0, div_rem[MD_WIDTH-1:0]} - {1'b0, opb_q[MD_WIDTH-1:0]};
-  assign div_fits = div_rem[MD_WIDTH] || !div_sub[MD_WIDTH];
+  assign div_rem  = {hi_q[MD_WIDTH-2:0], lo_q[MD_WIDTH-1]};
+  assign div_sub  = {1'b0, div_rem} - {1'b0, opb_q[MD_WIDTH-1:0]};
+  assign div_fits = !div_sub[MD_WIDTH];
 
   // --- Divide: signs --------------------------------------------------------------------------
   logic                neg_a, neg_b, neg_res;

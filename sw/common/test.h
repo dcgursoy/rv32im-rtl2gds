@@ -1,8 +1,10 @@
-// Start-up code and macros for the directed tests of milestones M1 and M2.
+// Start-up code and macros for the directed tests.
 //
-// There are no CSRs yet: a trap restarts at address 0 and records nothing (docs/spec.md
-// section 12). So the word at address 0 is the trap handler, and for TINY, whose RESET_PC is
-// also 0, the reset entry as well; the memory word `armed` tells the two apart.
+// mtvec is 0 after reset, so without further preparation a trap goes to address 0. The word
+// there is the trap handler, and for TINY, whose RESET_PC is also 0, the reset entry as well;
+// the memory word `armed` tells the two apart. This handler uses no CSR: it is what the tests
+// of milestones M1 and M2 were written for. Tests that look at the trap CSRs or take interrupts
+// add a handler of their own from trap.h.
 //
 // Register use (x0 to x15 only, so that the same source runs on RV32E):
 //   x3  number of the current check, reported on failure
@@ -13,8 +15,8 @@
 //
 // The build defines DEPTH (FETCH_DEPTH of the configuration).
 
-#ifndef TEST_M1_H
-#define TEST_M1_H
+#ifndef TEST_H
+#define TEST_H
 
 // --- Markers read by the testbench (tb/tb_top.sv) ---------------------------------------------
 // ROW n: the run counts only if hazard row n occurred. The runner knows which rows cannot occur

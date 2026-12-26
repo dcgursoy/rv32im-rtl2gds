@@ -1,6 +1,6 @@
 // H15: synchronous exceptions, every cause of milestone M1 (no SYSTEM opcode yet): commit flush
 // to the trap vector, 4 cycles. The trapping instruction changes nothing.
-#include "test_m1.h"
+#include "test.h"
 #define BAD 0x40000000
 
 .macro ILLEGAL word

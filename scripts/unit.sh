@@ -9,6 +9,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/env.sh"
+ulimit -v 6000000     # kB per process: a compiler that runs away must not take the machine down
 
 RTL="$RVP_REPO/rtl"
 TB="$RVP_REPO/tb/unit"
@@ -41,6 +42,7 @@ TESTS=(
   "muldiv_w32_s8|muldiv_tb|MD_WIDTH=32 MUL_STEP=8|rvp_muldiv.sv"
   "muldiv_w32_s16|muldiv_tb|MD_WIDTH=32 MUL_STEP=16|rvp_muldiv.sv"
   "muldiv_w32_s32|muldiv_tb|MD_WIDTH=32 MUL_STEP=32|rvp_muldiv.sv"
+  "timer|timer_tb||rvp_timer.sv"
 )
 
 run_one() {  # run_one SIM SPEC

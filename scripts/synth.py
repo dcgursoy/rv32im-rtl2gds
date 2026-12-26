@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Synthesis-only run of rvp_core through LibreLane: a sanity check, not a result.
+"""Synthesis-only run through LibreLane: a sanity check, not a result.
 
 It answers three questions early: does the flow's own front end read the RTL without a
-warning, are there latches or unmapped cells, and roughly how large is the core. The timing is
+warning, are there latches or unmapped cells, and roughly how large is the design. The timing is
 from before placement, with no wires, and is shown only to notice a gross problem.
 
-  synth.py [--save]     --save writes results/synth/rvp_core.txt
+  synth.py [--save]     --save writes results/synth/rvp.txt
 
-FULL is mapped to sky130_fd_sc_hd and TINY to the IHP library of the open shuttle, both with
-the parameters of the final configurations as far as the milestone has them. Run it through
-scripts/synth.sh.
+FULL is the macro rvp_full_top on sky130_fd_sc_hd. TINY is rvp_core with the parameters of the
+TINY configuration on the IHP library of the open shuttle. Run it through scripts/synth.sh.
 """
 import argparse
 import concurrent.futures as cf
@@ -25,35 +24,37 @@ import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 OUT = pathlib.Path(os.environ["RVP_WORK"]) / "synth"
-SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_core"]
-RUNS = {
-    "full": ("sky130A", 10.0, {"EXT_M": 1, "RV32E": 0, "FETCH_DEPTH": 3, "RF_RESET": 0, "RESET_PC": "32'h80000000"}),
-    "tiny2": ("ihp-sg13cmos5l", 20.0, {"EXT_M": 0, "RV32E": 1, "FETCH_DEPTH": 2, "RF_RESET": 1, "RESET_PC": "32'h00000000"}),
+SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+           "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
+RUNS = {                              # name: (module, PDK, clock period in ns, its parameters)
+    "full": ("rvp_full_top", "sky130A", 10.0, {}),
+    "tiny2": ("rvp_core", "ihp-sg13cmos5l", 20.0, {"EXT_M": 0, "RV32E": 1, "FETCH_DEPTH": 2, "RF_RESET": 1, "RESET_PC": "32'h00000000"}),
 }
 
 
-def wrapper(params):
+def wrapper(module, params):
     """A module that only fixes the parameters. The flow's lint step elaborates a top module with
     its default parameters whatever SYNTH_PARAMETERS says, and would look at the wrong core."""
-    text = (REPO / "rtl/rvp_core.sv").read_text()
+    text = (REPO / f"rtl/{module}.sv").read_text()
     ports = text[text.index(") (") + 3:text.index("`ifdef RVP_RVFI")]
     names = re.findall(r"(?:input|output)\s+logic\s+(?:\[.*?\]\s*)?(\w+)", ports)
     assert len(names) == 20 and "clk_i" in names
-    return ("module rvp_core_synth (" + ports + ");\n  rvp_core #(\n"
+    return ("module rvp_synth (" + ports + ");\n  " + module + " #(\n"
             + ",\n".join(f"    .{k}({v})" for k, v in params.items()) + "\n  ) u_core (\n"
             + ",\n".join(f"    .{n}({n})" for n in names) + "\n  );\nendmodule\n")
 
 
 def run(name):
-    pdk, period, params = RUNS[name]
+    module, pdk, period, params = RUNS[name]
     d = OUT / name
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    (d / "wrapper.sv").write_text(wrapper(params))
+    if params:
+        (d / "wrapper.sv").write_text(wrapper(module, params))
     config = {
         "meta": {"version": 3, "flow": "Classic"},
-        "DESIGN_NAME": "rvp_core_synth",
-        "VERILOG_FILES": [str(REPO / f"rtl/{s}.sv") for s in SOURCES] + [str(d / "wrapper.sv")],
+        "DESIGN_NAME": "rvp_synth" if params else module,
+        "VERILOG_FILES": [str(REPO / f"rtl/{s}.sv") for s in SOURCES] + ([str(d / "wrapper.sv")] if params else []),
         "CLOCK_PORT": "clk_i",
         "CLOCK_PERIOD": period,
     }
@@ -76,8 +77,8 @@ def main():
         results = dict(zip(RUNS, pool.map(run, RUNS)))
     lines, bad = [], 0
     for name, (rc, m, last) in results.items():
-        pdk, period, params = RUNS[name]
-        lines.append(f"{name}: rvp_core on {pdk}, " + ", ".join(f"{k}={v}" for k, v in params.items()))
+        module, pdk, period, params = RUNS[name]
+        lines.append(", ".join([f"{name}: {module} on {pdk}"] + [f"{k}={v}" for k, v in params.items()]))
         ok = rc == 0 and last.endswith("staprepnr")
         for key, want in (("design__lint_error__count", 0), ("design__lint_warning__count", 0),
                           ("design__inferred_latch__count", 0), ("design__instance_unmapped__count", 0),
@@ -95,7 +96,7 @@ def main():
     text = "\n".join(lines) + "\n"
     print(text, end="")
     if args.save:
-        f = REPO / "results/synth/rvp_core.txt"
+        f = REPO / "results/synth/rvp.txt"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("# Written by scripts/synth.py. Synthesis only: a sanity check, not a physical\n"
                      "# result. Areas are cell areas before placement, in um^2.\n"

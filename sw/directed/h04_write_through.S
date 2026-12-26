@@ -1,5 +1,5 @@
 // H4: ID reads a register that WB writes in the same cycle (three instructions ahead).
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(4)
   la   x9, buf

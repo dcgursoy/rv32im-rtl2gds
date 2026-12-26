@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Constrained-random programs for lockstep simulation (docs/spec.md section 8.3).
 
-  gen_random.py SEED OUT.S [--rv32e] [--m] [--blocks N] [--no-traps]
+  gen_random.py SEED OUT.S [--rv32e] [--m] [--timer] [--blocks N] [--no-traps]
 
 The output is assembly text for sw/common/link.ld. The same seed and options always give the
 same program. Nothing is predicted here: every instruction is checked against Spike while the
@@ -11,20 +11,25 @@ own memory.
 How that is guaranteed
   - The program is a list of blocks. Branches and jumps go forward, except for the back edge of
     a loop, whose counter no instruction of the body may write.
-  - x5 always holds the address of the end of the current block. The trap handler continues
-    there, so a trap can happen anywhere and the program still moves forward.
+  - x5 always holds the address of the end of the current block. After an exception the handler
+    continues there, so a trap can happen anywhere and the program still moves forward. After an
+    interrupt it returns to where the program was, with every register as before.
   - Loads and stores use a register only while it is known to hold an address inside the data
     region ("pointer"), or one that was made to fault on purpose. What is known is dropped
     where control flow joins.
 
 Registers
   x2, x3   pointers into the data region, never written
-  x4       handler scratch; may be written by the program
   x5, x6   resume address and trap count, never written, may be read
   others   free
+The handlers keep every register but x6. They save what they need in low memory, which x0
+reaches, so mscratch belongs to the program.
 
-This is the profile of milestones M1 and M2: RV32I and FENCE.I, with --m also the M extension;
-no SYSTEM opcode.
+CSR instructions come from the table of docs/spec.md section 3.2, less what the reconciliation
+table of section 8.1 keeps out of lockstep. mtvec only ever points at one of three copies of the
+handler. A program enables interrupts or not as it likes; the testbench raises them. With --timer
+the program also uses the timer block and msip of rvp_full_top. MRET appears in the handlers and
+in a sequence that sets mepc first, with interrupts off, since an interrupt would overwrite mepc.
 """
 import argparse
 import random
@@ -45,16 +50,27 @@ STORES = {"sb": 1, "sh": 2, "sw": 4}
 
 # Category weights. Every seed scales each of them by its own random factor, so that some
 # programs are full of memory accesses, others of branches, and so on.
-WEIGHTS = {"alu": 30, "alui": 20, "value": 6, "load": 16, "store": 13, "pointer": 5, "branch": 12,
+# CSRs the programs read and write, and how a written value is made: "any", or a name handled in
+# csr_operand(). Left out on purpose (section 8.1): misa writes, mcountinhibit, marchid, mimpid.
+CSRS = {"mstatus": "any", "mie": "any", "mscratch": "any", "mepc": "any", "mtval": "any", "mip": "any",
+        "mstatush": "any", "mcause": "cause", "mtvec": "vector", "minstret": "any", "minstreth": "any",
+        "mcycle": "any", "mcycleh": "any", "mhpmcounter3": "any", "mhpmcounter30h": "any", "mhpmevent7": "any"}
+CSRS_READ = ["misa", "mvendorid", "mhartid", "mconfigptr"]
+CAUSES = [0, 1, 2, 3, 4, 5, 6, 7, 11, 0x80000003, 0x80000007, 0x8000000B]
+CSR_ABSENT = [0x000, 0x001, 0x100, 0x180, 0x302, 0x303, 0x306, 0x30A, 0x312, 0x321, 0x322, 0x3A0, 0x3B0,
+              0x7B0, 0x7C0, 0xB01, 0xB20, 0xB81, 0xBC0, 0xC00, 0xC01, 0xC02, 0xC80, 0xC82, 0xF10, 0xF16]
+
+WEIGHTS = {"csr": 7, "irqen": 1.5, "mret": 1, "wfi": 0.7, "device": 1.5, "alu": 30, "alui": 20, "value": 6, "load": 16, "store": 13, "pointer": 5, "branch": 12,
            "jump": 4, "jalr": 3, "loop": 2, "fence": 1, "fencei": 1, "patch": 1, "trap": 1.5, "chase": 2, "muldiv": 9}
 
 
 class Gen:
-    def __init__(self, seed, rv32e, ext_m, blocks, traps):
+    def __init__(self, seed, rv32e, ext_m, timer, blocks, traps):
         self.r = random.Random(seed)
         self.nreg = 16 if rv32e else 32
         self.rv32e = rv32e
         self.ext_m = ext_m
+        self.timer = timer
         self.blocks = blocks
         self.lines = []
         self.data = []
@@ -67,7 +83,7 @@ class Gen:
         self.pending = []                   # forward labels: [distance, label, known pointers]
         self.depth = 0
         self.weights = {k: w * self.r.choice([0.3, 1, 1, 3]) for k, w in WEIGHTS.items()
-                        if ext_m or k != "muldiv"}
+                        if (ext_m or k != "muldiv") and (timer or k != "device")}
         if not traps:
             self.weights["trap"] = 0
         self.hot = [self.r.randrange(0, REGION, 4) for _ in range(6)]     # words used often
@@ -316,6 +332,98 @@ class Gen:
     def do_fencei(self):
         self.emit("fence.i")
 
+    def csr_operand(self, kind):
+        """A register with a value that may be written to a CSR of this kind."""
+        if kind == "any":
+            if self.r.random() < 0.6:
+                return self.src()
+            rs = self.dest(x0=0)
+            self.emit(f"li x{rs}, {self.value():#x}")
+        elif kind == "cause":
+            rs = self.dest(x0=0)
+            self.emit(f"li x{rs}, {self.r.choice(CAUSES):#x}")
+        else:
+            rs = self.dest(x0=0)
+            self.emit(f"la x{rs}, handler{self.r.randrange(3)}")
+        self.wrote(rs)
+        return rs
+
+    def do_csr(self):
+        """One to three CSR instructions, often on the same register."""
+        name = None
+        for _ in range(self.r.choice([1, 1, 1, 2, 3])):
+            if name is None or self.r.random() < 0.5:
+                name = self.r.choice(list(CSRS) + CSRS_READ + ["mscratch", "mstatus", "mepc", "mip"])
+            rd, x = self.dest(x0=0.15), self.r.random()
+            kind = CSRS.get(name)
+            if kind is None or x < 0.3:                              # read only
+                self.emit(self.r.choice([f"csrr x{rd}, {name}", f"csrrc x{rd}, {name}, x0", f"csrrsi x{rd}, {name}, 0"]))
+            elif kind == "any" and x < 0.5:
+                self.emit(f"{self.r.choice(['csrrwi', 'csrrsi', 'csrrci'])} x{rd}, {name}, {self.r.randrange(32)}")
+            else:
+                rs = self.csr_operand(kind)
+                op = self.r.choice(["csrrw", "csrrs", "csrrc"]) if kind == "any" else "csrrw"
+                self.emit(f"{op} x{rd}, {name}, x{rs}")
+            self.wrote(rd)
+
+    def do_irqen(self):
+        """Switches interrupts on or off, all or single ones."""
+        x = self.r.random()
+        if x < 0.4:
+            self.emit(f"{self.r.choice(['csrsi', 'csrsi', 'csrci'])} mstatus, 8")
+        else:
+            rt = self.dest(x0=0)
+            self.emit(f"li x{rt}, {self.r.choice([0x888, 0x888, 0x808, 0x880, 0x088, 0x800, 0x080, 0x008, 0]):#x}")
+            self.wrote(rt)
+            self.emit(f"{self.r.choice(['csrw', 'csrs', 'csrs', 'csrc'])} mie, x{rt}")
+
+    def do_mret(self):
+        """MRET to a label ahead. Interrupts are off until it executes; MPIE decides what then."""
+        lab = self.label()
+        rt = self.dest(x0=0)
+        self.emit("csrci mstatus, 8")
+        self.emit(f"li x{rt}, 0x80")
+        self.emit(f"{self.r.choice(['csrs', 'csrs', 'csrc'])} mstatus, x{rt}")
+        self.emit(f"la x{rt}, {lab}")
+        self.emit(f"csrw mepc, x{rt}")
+        self.wrote(rt)
+        for _ in range(self.r.choice([0, 0, 0, 1, 2])):
+            self.simple()
+        self.emit("mret")
+        known = dict(self.ptrs)
+        for _ in range(self.r.randrange(0, 4)):
+            self.simple()
+        self.lines.append(f"{lab}:")
+        self.join(known)
+
+    def do_wfi(self):
+        self.emit("wfi")
+
+    def do_device(self):
+        """The timer block: reads, a software interrupt, a compare value a little ahead of now."""
+        rt, x = self.dest(x0=0), self.r.random()
+        self.wrote(rt)
+        self.locked.add(rt)
+        ra = self.dest(x0=0)
+        self.wrote(ra)
+        self.locked.discard(rt)
+        if x < 0.35:
+            off = self.r.choice([0x0000, 0x4000, 0x4004, 0xBFF8, 0xBFFC])
+            self.emit(f"li x{rt}, {0x02000000 + off:#x}")
+            op = self.r.choice(["lw", "lw", "lhu", "lb"])
+            self.emit(f"{op} x{ra}, {self.r.choice([0, 0, 2]) if op != 'lw' else 0}(x{rt})")
+        elif x < 0.65:
+            self.emit(f"li x{rt}, 0x02000000")
+            self.emit(f"li x{ra}, {self.r.choice([1, 1, 0xFFFFFFFF, 0])}")
+            self.emit(f"sw x{ra}, 0(x{rt})")
+        else:
+            self.emit(f"li x{rt}, 0x02004000")
+            self.emit(f"sw x0, 4(x{rt})")
+            self.emit(f"li x{ra}, 0x0200BFF8")
+            self.emit(f"lw x{ra}, 0(x{ra})")
+            self.emit(f"addi x{ra}, x{ra}, {self.r.randrange(0, 200)}")
+            self.emit(f"sw x{ra}, 0(x{rt})")
+
     def do_patch(self):
         """Overwrites an instruction ahead and runs it after FENCE.I."""
         slot, src = self.label("slot"), self.label("patch")
@@ -341,9 +449,20 @@ class Gen:
 
     def do_trap(self):
         """An instruction that traps; control goes to the end of the block."""
-        kind = self.r.choice(["illegal", "misload", "misstore", "badload", "badstore", "misjump", "badfetch"])
+        kind = self.r.choice(["illegal", "misload", "misstore", "badload", "badstore", "misjump", "badfetch",
+                              "env", "badcsr"])
         if kind == "illegal":
             self.emit(f".word {self.illegal():#010x}")
+        elif kind == "env":
+            self.emit(self.r.choice(["ecall", "ebreak"]))
+        elif kind == "badcsr":
+            rd, a = self.r.randrange(16), self.r.randrange(16)
+            f3 = self.r.choice([1, 2, 3, 5, 6, 7])
+            if self.r.random() < 0.7:
+                addr = self.r.choice(CSR_ABSENT)
+            else:                                                    # a write to a read-only one
+                addr, a = self.r.choice([0xF11, 0xF12, 0xF13, 0xF14, 0xF15]), max(a, 1)
+            self.emit(f".word {(addr << 20) | (a << 15) | (f3 << 12) | (rd << 7) | 0x73:#010x}")
         elif kind in ("misload", "misstore"):
             op = self.r.choice(["lw", "lh", "lhu"] if kind == "misload" else ["sw", "sh"])
             base, off = self.address({**LOADS, **STORES}[op], aligned=False)
@@ -390,6 +509,9 @@ class Gen:
             (b << 20) | (a << 15) | (r.choice([2, 3]) << 12) | 0x63,
             (a << 15) | (r.randrange(1, 8) << 12) | (rd << 7) | 0x67,
             (r.choice([2, 3, 4, 5, 6, 7]) << 12) | 0x0F,
+            (r.getrandbits(12) << 20) | (a << 15) | (4 << 12) | (rd << 7) | 0x73,   # SYSTEM, funct3 4
+            r.choice([0x00200073, 0x10200073, 0x7B200073, 0x12000073, 0x00008073, 0x00100073 | (r.randrange(1, 16) << 7),
+                      0x30200073 | (r.randrange(1, 16) << 15), 0x10500073 | (r.randrange(1, 16) << 7)]),
         ]
         if not self.ext_m:
             forms.append((0x01 << 25) | (b << 20) | (a << 15) | (r.randrange(8) << 12) | (rd << 7) | 0x33)
@@ -421,17 +543,55 @@ class Gen:
         init = "\n".join(f"  li x{r}, {self.value():#x}" for r in regs)
         words = "\n".join("  .word " + ", ".join(f"{self.value():#x}" for _ in range(8)) for _ in range(REGION // 32))
         body, data = "\n".join(self.lines), "\n".join(self.data)
+        # The handler: exceptions continue at x5, interrupts return. Both leave with MRET, so MIE
+        # comes back. The request is removed at its source; a timer interrupt sets the next one.
+        gap = self.r.choice([400, 700, 1500])
+        if self.timer:
+            ack = f"""\
+  andi x7, x4, 0x80
+  beqz x7, 1f
+  li   x7, 0x02004000
+  sw   x7, 4(x7)
+  li   x4, 0x0200BFF8
+  lw   x4, 0(x4)
+  addi x4, x4, {gap}
+  sw   x4, 0(x7)
+  sw   x0, 4(x7)
+  j    2f
+1:li   x7, 0x02000000
+  sw   x0, 0(x7)
+  li   x7, 0x10000000
+  li   x4, 0x800
+  sw   x4, 8(x7)
+2:"""
+        else:
+            ack = """\
+  li   x7, 0x10000000
+  sw   x4, 8(x7)"""
+        handlers = "".join(f"""
+  .balign 4
+handler{i}:
+  sw   x4, 0x80(x0)
+  csrr x4, mcause
+  bltz x4, 3f
+  addi x6, x6, 1
+  csrw mepc, x5
+  lw   x4, 0x80(x0)
+  mret
+3:sw   x7, 0x84(x0)
+  andi x4, x4, 31
+  li   x7, 1
+  sll  x4, x7, x4
+{ack}
+  lw   x7, 0x84(x0)
+  lw   x4, 0x80(x0)
+  mret
+""" for i in range(3))
+        enable = "  li   x4, 0x888\n  csrw mie, x4\n  csrsi mstatus, 8\n" if self.r.random() < 0.7 else ""
         return f"""\
 // Generated by scripts/gen_random.py. Do not edit.
   .section .vec0, "ax"
-  la   x4, armed
-  lw   x4, 0(x4)
-  bnez x4, handler
   la   x4, _start
-  jr   x4
-handler:
-  mv   x4, x5
-  addi x6, x6, 1
   jr   x4
 
   .section .text.init, "ax"
@@ -442,18 +602,18 @@ _start:
   la   x3, region + {X3_OFF}
   li   x6, 0
   la   x5, block0
-  la   x1, armed
-  sw   x5, 0(x1)
-{body}
+  la   x4, handler{self.r.randrange(3)}
+  csrw mtvec, x4
+{enable}{body}
+  csrw mie, x0
   li   x1, 1
   la   x4, tohost
   sw   x1, 0(x4)
 done:
   j    done
-
+{handlers}
   .data
   .balign 4
-armed: .word 0
   .globl tohost
 tohost: .word 0
 {data}
@@ -469,11 +629,12 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--rv32e", action="store_true")
     ap.add_argument("--m", action="store_true")
+    ap.add_argument("--timer", action="store_true")
     ap.add_argument("--blocks", type=int, default=40)
     ap.add_argument("--no-traps", action="store_true")
     a = ap.parse_args()
     with open(a.out, "w") as f:
-        f.write(Gen(a.seed, a.rv32e, a.m, a.blocks, not a.no_traps).program())
+        f.write(Gen(a.seed, a.rv32e, a.m, a.timer, a.blocks, not a.no_traps).program())
 
 
 if __name__ == "__main__":

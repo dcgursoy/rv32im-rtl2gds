@@ -3,8 +3,12 @@
 //
 // Everything section 3.1 does not list as legal leaves here as an exception carrier with
 // cause 2, whose immediate is the instruction word (it becomes mtval). An instruction whose
-// fetch failed becomes a carrier with cause 1. A carrier names no register and has no action.
-// Until milestone M3 the SYSTEM opcode is not listed as legal either (section 12, M1).
+// fetch failed becomes a carrier with cause 1, ECALL one with cause 11 and EBREAK one with
+// cause 3. A carrier names no register and has no action.
+//
+// A CSR instruction passes its write operand, rs1 or the zero-extended immediate, through the
+// ALU as x0 + immediate or rs1 + 0. The access itself happens in WB (rvp_csr.sv), but whether
+// the address exists and may be written is decided here.
 //
 // rs1_o and rs2_o are 0 when the instruction does not read that operand, so the hazard logic
 // and the trace port need no separate "used" flags: x0 never causes a hazard and reads 0.
@@ -16,6 +20,7 @@ module rvp_decode #(
   input  logic [31:0]    insn_i,
   input  logic           fetch_err_i,
   output rvp_pkg::ctrl_t ctrl_o,
+  output rvp_pkg::csr_acc_t csr_o,    // meaningful for a CSR instruction only
   output logic [31:0]    imm_o,
   output logic [4:0]     rd_o,        // 0 when no register is written
   output logic [4:0]     rs1_o,
@@ -39,9 +44,45 @@ module rvp_decode #(
   assign imm_u = {insn_i[31:12], 12'b0};
   assign imm_j = {{11{insn_i[31]}}, insn_i[31], insn_i[19:12], insn_i[20], insn_i[30:21], 1'b0};
 
+  // --- CSR access (section 3.2) ---------------------------------------------------------------
+  logic csr_exists, csr_writes, csr_legal;
+
+  always_comb begin
+    case (insn_i[31:20])
+      rvp_pkg::CSR_MSTATUS, rvp_pkg::CSR_MISA, rvp_pkg::CSR_MIE, rvp_pkg::CSR_MTVEC,
+      rvp_pkg::CSR_MSTATUSH, rvp_pkg::CSR_MCOUNTINHIBIT, rvp_pkg::CSR_MSCRATCH,
+      rvp_pkg::CSR_MEPC, rvp_pkg::CSR_MCAUSE, rvp_pkg::CSR_MTVAL, rvp_pkg::CSR_MIP,
+      rvp_pkg::CSR_MCYCLE, rvp_pkg::CSR_MCYCLEH, rvp_pkg::CSR_MINSTRET,
+      rvp_pkg::CSR_MINSTRETH, rvp_pkg::CSR_MVENDORID, rvp_pkg::CSR_MARCHID,
+      rvp_pkg::CSR_MIMPID, rvp_pkg::CSR_MHARTID, rvp_pkg::CSR_MCONFIGPTR: csr_exists = 1'b1;
+      default:
+        // mhpmevent3 to 31 (0x323), mhpmcounter3 to 31 (0xB03) and their high halves (0xB83)
+        csr_exists = ((insn_i[31:25] == 7'b0011_001) || (insn_i[31:25] == 7'b1011_000) ||
+                      (insn_i[31:25] == 7'b1011_100)) && (insn_i[24:20] >= 5'd3);
+    endcase
+  end
+
+  // CSRRW and CSRRWI always write; the others only if rs1 is not x0 or the immediate not 0.
+  assign csr_writes = (funct3[1:0] == 2'b01) || (insn_i[19:15] != 5'd0);
+  assign csr_legal  = csr_exists && !(csr_writes && (insn_i[31:30] == 2'b11));
+
+  always_comb begin
+    csr_o.addr = insn_i[31:20];
+    if (!csr_writes) begin
+      csr_o.op = rvp_pkg::CSR_READ;
+    end else begin
+      case (funct3[1:0])
+        2'b10:   csr_o.op = rvp_pkg::CSR_SET;
+        2'b11:   csr_o.op = rvp_pkg::CSR_CLEAR;
+        default: csr_o.op = rvp_pkg::CSR_WRITE;
+      endcase
+    end
+  end
+
   // --- Decode ---------------------------------------------------------------------------------
   // legal, and which register fields the format uses, before the RV32E and fetch-error checks
   logic           legal, use_rd, use_rs1, use_rs2;
+  logic           env_call, env_break;      // ECALL, EBREAK: legal, but they always trap
   rvp_pkg::ctrl_t ctrl;
   logic [31:0]    imm;
 
@@ -68,6 +109,8 @@ module rvp_decode #(
     use_rd       = 1'b0;
     use_rs1      = 1'b0;
     use_rs2      = 1'b0;
+    env_call     = 1'b0;
+    env_break    = 1'b0;
     ctrl.cls     = rvp_pkg::CLS_ORDINARY;
     ctrl.alu_op  = rvp_pkg::ALU_ADD;
     ctrl.opa_sel = rvp_pkg::OPA_RS1;
@@ -176,6 +219,28 @@ module rvp_decode #(
         if (funct3 == 3'b001) ctrl.cls = rvp_pkg::CLS_FENCEI;
       end
 
+      // funct3 = 000 holds four instructions that are single words; 100 is not used. WFI is a
+      // no-op: x0 + immediate, with no destination.
+      rvp_pkg::OPC_SYSTEM: begin
+        case (funct3)
+          3'b000: begin
+            env_call  = (insn_i == rvp_pkg::INSN_ECALL);
+            env_break = (insn_i == rvp_pkg::INSN_EBREAK);
+            legal     = env_call || env_break || (insn_i == rvp_pkg::INSN_MRET) ||
+                        (insn_i == rvp_pkg::INSN_WFI);
+            if (insn_i == rvp_pkg::INSN_MRET) ctrl.cls = rvp_pkg::CLS_MRET;
+          end
+          3'b100: legal = 1'b0;
+          default: begin
+            legal    = csr_legal;
+            use_rd   = 1'b1;
+            use_rs1  = !funct3[2];
+            ctrl.cls = rvp_pkg::CLS_CSR;
+            imm      = funct3[2] ? {27'd0, insn_i[19:15]} : 32'd0;
+          end
+        endcase
+      end
+
       default: legal = 1'b0;
     endcase
   end
@@ -188,7 +253,7 @@ module rvp_decode #(
 
   // --- Result, or an exception carrier --------------------------------------------------------
   logic carrier;
-  assign carrier = fetch_err_i || !legal || bad_reg;
+  assign carrier = fetch_err_i || !legal || bad_reg || env_call || env_break;
 
   always_comb begin
     ctrl_o = ctrl;
@@ -204,7 +269,17 @@ module rvp_decode #(
     end
   end
 
-  assign cause_o = fetch_err_i ? rvp_pkg::CAUSE_INSN_FAULT : rvp_pkg::CAUSE_ILLEGAL;
+  always_comb begin
+    if (fetch_err_i) begin
+      cause_o = rvp_pkg::CAUSE_INSN_FAULT;
+    end else if (env_call) begin
+      cause_o = rvp_pkg::CAUSE_ECALL_M;
+    end else if (env_break) begin
+      cause_o = rvp_pkg::CAUSE_BREAKPOINT;
+    end else begin
+      cause_o = rvp_pkg::CAUSE_ILLEGAL;
+    end
+  end
 
   assign rd_o  = (use_rd  && !carrier) ? insn_i[11:7]  : 5'd0;
   assign rs1_o = (use_rs1 && !carrier) ? insn_i[19:15] : 5'd0;

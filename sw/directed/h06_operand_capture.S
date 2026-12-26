@@ -3,7 +3,7 @@
 // H9: a data request is not accepted at once. H10: a data response is late.
 // All three need wait states, except that a multiply or divide also holds its operands in EX:
 // this test runs with fixed delays and in the random mode as well.
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(6)
   ROW(9)

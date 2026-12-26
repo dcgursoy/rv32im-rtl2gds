@@ -1,5 +1,4 @@
-// What the architecture tests need to know about the testbench of rvp_core (tb/tb_top.sv),
-// for a core without CSRs (milestones M1 and M2).
+// What the group E architecture tests need to know about the testbench (tb/tb_top.sv).
 #ifndef _RVMODEL_MACROS_H
 #define _RVMODEL_MACROS_H
 
@@ -8,8 +7,8 @@
   .balign 16; .global tohost; tohost: .fill 4,4,0  ;\
   .popsection
 
-// STANDARD_SM_SUPPORTED is left undefined on purpose: there are no CSRs, so the tests must
-// not emit boot code or a trap handler.
+// STANDARD_SM_SUPPORTED is left undefined on purpose: the framework's boot code and trap handler
+// use x16 to x31. The tests of group E need neither.
 
 // A word written to tohost ends the simulation: 1 is a pass, any other odd value a failure.
 #define RVMODEL_HALT_PASS   \

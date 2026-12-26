@@ -77,7 +77,61 @@ module rvp_core #(
   output logic [31:0] rvfi_mem_wdata,
   output logic        rvfi_mem_fault,
   output logic [3:0]  rvfi_mem_fault_rmask,
-  output logic [3:0]  rvfi_mem_fault_wmask
+  output logic [3:0]  rvfi_mem_fault_wmask,
+
+  output logic [31:0] rvfi_csr_mstatus_rmask,
+  output logic [31:0] rvfi_csr_mstatus_wmask,
+  output logic [31:0] rvfi_csr_mstatus_rdata,
+  output logic [31:0] rvfi_csr_mstatus_wdata,
+  output logic [31:0] rvfi_csr_misa_rmask,
+  output logic [31:0] rvfi_csr_misa_wmask,
+  output logic [31:0] rvfi_csr_misa_rdata,
+  output logic [31:0] rvfi_csr_misa_wdata,
+  output logic [31:0] rvfi_csr_mie_rmask,
+  output logic [31:0] rvfi_csr_mie_wmask,
+  output logic [31:0] rvfi_csr_mie_rdata,
+  output logic [31:0] rvfi_csr_mie_wdata,
+  output logic [31:0] rvfi_csr_mip_rmask,
+  output logic [31:0] rvfi_csr_mip_wmask,
+  output logic [31:0] rvfi_csr_mip_rdata,
+  output logic [31:0] rvfi_csr_mip_wdata,
+  output logic [31:0] rvfi_csr_mtvec_rmask,
+  output logic [31:0] rvfi_csr_mtvec_wmask,
+  output logic [31:0] rvfi_csr_mtvec_rdata,
+  output logic [31:0] rvfi_csr_mtvec_wdata,
+  output logic [31:0] rvfi_csr_mscratch_rmask,
+  output logic [31:0] rvfi_csr_mscratch_wmask,
+  output logic [31:0] rvfi_csr_mscratch_rdata,
+  output logic [31:0] rvfi_csr_mscratch_wdata,
+  output logic [31:0] rvfi_csr_mepc_rmask,
+  output logic [31:0] rvfi_csr_mepc_wmask,
+  output logic [31:0] rvfi_csr_mepc_rdata,
+  output logic [31:0] rvfi_csr_mepc_wdata,
+  output logic [31:0] rvfi_csr_mcause_rmask,
+  output logic [31:0] rvfi_csr_mcause_wmask,
+  output logic [31:0] rvfi_csr_mcause_rdata,
+  output logic [31:0] rvfi_csr_mcause_wdata,
+  output logic [31:0] rvfi_csr_mtval_rmask,
+  output logic [31:0] rvfi_csr_mtval_wmask,
+  output logic [31:0] rvfi_csr_mtval_rdata,
+  output logic [31:0] rvfi_csr_mtval_wdata,
+  output logic [31:0] rvfi_csr_mcountinhibit_rmask,
+  output logic [31:0] rvfi_csr_mcountinhibit_wmask,
+  output logic [31:0] rvfi_csr_mcountinhibit_rdata,
+  output logic [31:0] rvfi_csr_mcountinhibit_wdata,
+  output logic [63:0] rvfi_csr_mcycle_rmask,
+  output logic [63:0] rvfi_csr_mcycle_wmask,
+  output logic [63:0] rvfi_csr_mcycle_rdata,
+  output logic [63:0] rvfi_csr_mcycle_wdata,
+  output logic [63:0] rvfi_csr_minstret_rmask,
+  output logic [63:0] rvfi_csr_minstret_wmask,
+  output logic [63:0] rvfi_csr_minstret_rdata,
+  output logic [63:0] rvfi_csr_minstret_wdata,
+
+  output logic        rvfi_ext_irq_valid,
+  output logic [4:0]  rvfi_ext_irq_cause,
+  output logic [31:0] rvfi_ext_irq_mip,
+  output logic [31:0] rvfi_ext_mip
 `endif
 );
 
@@ -117,6 +171,7 @@ module rvp_core #(
     logic [31:0]     op2;
     logic [31:0]     imm;         // for a cause 2 carrier, the instruction word
     logic [4:0]      cause;       // carriers only
+    rvp_pkg::csr_acc_t csr;       // CSR instructions only
   } idex_t;
 
   typedef struct packed {
@@ -127,6 +182,7 @@ module rvp_core #(
     logic [31:0]     result;      // ALU, mul/div or link value; data address; mtval of a carrier
     logic [4:0]      cause;
     logic [2:0]      funct3;      // loads: size and sign; address bits 1:0 are result[1:0]
+    rvp_pkg::csr_acc_t csr;
   } exmem_t;
 
   typedef struct packed {
@@ -136,6 +192,7 @@ module rvp_core #(
     logic [4:0]      rd;
     logic [31:0]     result;      // as in EX/MEM, with the load data for a load
     logic [4:0]      cause;
+    rvp_pkg::csr_acc_t csr;
   } memwb_t;
 
   idex_t  idex_q,  idex_d;
@@ -153,26 +210,42 @@ module rvp_core #(
     is_mem_class = (cls == rvp_pkg::CLS_LOAD) || (cls == rvp_pkg::CLS_STORE);
   endfunction
 
-  // --- What the CSR unit provides and consumes (arrives with milestone M3) ---------------------
-  // Until then there are no CSRs: no interrupt is ever requested, and a trap restarts at
-  // address 0 and records nothing (section 12, M1). The control in this file already handles
-  // the classes CSR, MRET and IRQ; besides this block, M3 adds the SYSTEM opcode to the
-  // decoder and the CSR address and operation to the stage registers and the trace port.
+  // --- CSR unit, traps and interrupt request (sections 3.2 to 3.4 and 5.12) --------------------
   logic        irq_req;         // an interrupt is requested (section 5.12, step 1)
   logic [4:0]  irq_cause;       // its cause, taken along by the carrier
   logic [31:2] csr_mtvec;       // trap vector, mtvec.BASE
   logic [31:2] csr_mepc;        // MRET target
   logic [31:0] csr_rdata;       // old value of the CSR that the instruction in WB reads
+`ifdef RVP_RVFI
+  rvp_pkg::csr_trace_t csr_trace_old, csr_trace_new;
+`endif
 
-  assign irq_req   = 1'b0;
-  assign irq_cause = 5'd0;
-  assign csr_mtvec = 30'd0;
-  assign csr_mepc  = 30'd0;
-  assign csr_rdata = 32'd0;
-
-  // The interrupt inputs and the cause of the instruction in WB go to the CSR unit only.
-  logic unused_csr;
-  assign unused_csr = ^{irq_ext_i, irq_soft_i, irq_timer_i, memwb_q.cause};
+  rvp_csr #(
+    .RV32E(RV32E == 1),
+    .EXT_M(EXT_M == 1)
+  ) u_csr (
+    .clk_i,
+    .rst_ni,
+    .irq_ext_i,
+    .irq_soft_i,
+    .irq_timer_i,
+    .wb_valid_i (memwb_q.valid),
+    .wb_cls_i   (memwb_q.cls),
+    .wb_pc_i    (memwb_q.pc),
+    .wb_result_i(memwb_q.result),
+    .wb_cause_i (memwb_q.cause),
+    .wb_csr_i   (memwb_q.csr),
+    .csr_rdata_o(csr_rdata),
+    .mtvec_o    (csr_mtvec),
+    .mepc_o     (csr_mepc),
+    .irq_req_o  (irq_req),
+    .irq_cause_o(irq_cause)
+`ifdef RVP_RVFI
+    ,
+    .trace_old_o(csr_trace_old),
+    .trace_new_o(csr_trace_new)
+`endif
+  );
 
   // --- WB: commit (section 5.7) ---------------------------------------------------------------
   // WB never stalls. A flush-class instruction squashes everything younger in the cycle it is
@@ -237,6 +310,7 @@ module rvp_core #(
     memwb_d.rd     = exmem_q.rd;
     memwb_d.result = exmem_q.result;
     memwb_d.cause  = exmem_q.cause;
+    memwb_d.csr    = exmem_q.csr;
 
     if (mem_fault) begin
       // Access fault: the instruction becomes a carrier; the result keeps the data address.
@@ -473,6 +547,7 @@ module rvp_core #(
         exmem_d.rd     = idex_q.rd;
         exmem_d.cause  = idex_q.cause;
         exmem_d.funct3 = idex_q.ctrl.funct3;
+        exmem_d.csr    = idex_q.csr;
         if (idex_q.ctrl.md) begin
           exmem_d.result = md_result;
         end else begin
@@ -504,6 +579,7 @@ module rvp_core #(
   logic [31:2]    id_pc;
   logic [31:0]    id_insn;
   rvp_pkg::ctrl_t id_ctrl;
+  rvp_pkg::csr_acc_t id_csr;
   logic [31:0]    id_imm;
   logic [4:0]     id_rd, id_rs1, id_rs2, id_cause;
 
@@ -514,6 +590,7 @@ module rvp_core #(
     .insn_i     (id_insn),
     .fetch_err_i(id_err),
     .ctrl_o     (id_ctrl),
+    .csr_o      (id_csr),
     .imm_o      (id_imm),
     .rd_o       (id_rd),
     .rs1_o      (id_rs1),
@@ -578,6 +655,7 @@ module rvp_core #(
       idex_d.op2   = rf_rdata2;
       idex_d.imm   = id_imm;
       idex_d.cause = id_cause;
+      idex_d.csr   = id_csr;
 
       // While an interrupt is requested, whatever leaves ID does so as an interrupt carrier:
       // it keeps its PC and loses every action (section 5.12). The immediate is left as it
@@ -675,6 +753,8 @@ module rvp_core #(
     .wb_rf_wdata_i   (rf_wdata),
     .wb_flush_i      (flush),
     .wb_target_i     (flush_target),
+    .csr_old_i       (csr_trace_old),
+    .csr_new_i       (csr_trace_new),
     .rvfi_valid,
     .rvfi_order,
     .rvfi_insn,
@@ -698,7 +778,59 @@ module rvp_core #(
     .rvfi_mem_wdata,
     .rvfi_mem_fault,
     .rvfi_mem_fault_rmask,
-    .rvfi_mem_fault_wmask
+    .rvfi_mem_fault_wmask,
+    .rvfi_csr_mstatus_rmask,
+    .rvfi_csr_mstatus_wmask,
+    .rvfi_csr_mstatus_rdata,
+    .rvfi_csr_mstatus_wdata,
+    .rvfi_csr_misa_rmask,
+    .rvfi_csr_misa_wmask,
+    .rvfi_csr_misa_rdata,
+    .rvfi_csr_misa_wdata,
+    .rvfi_csr_mie_rmask,
+    .rvfi_csr_mie_wmask,
+    .rvfi_csr_mie_rdata,
+    .rvfi_csr_mie_wdata,
+    .rvfi_csr_mip_rmask,
+    .rvfi_csr_mip_wmask,
+    .rvfi_csr_mip_rdata,
+    .rvfi_csr_mip_wdata,
+    .rvfi_csr_mtvec_rmask,
+    .rvfi_csr_mtvec_wmask,
+    .rvfi_csr_mtvec_rdata,
+    .rvfi_csr_mtvec_wdata,
+    .rvfi_csr_mscratch_rmask,
+    .rvfi_csr_mscratch_wmask,
+    .rvfi_csr_mscratch_rdata,
+    .rvfi_csr_mscratch_wdata,
+    .rvfi_csr_mepc_rmask,
+    .rvfi_csr_mepc_wmask,
+    .rvfi_csr_mepc_rdata,
+    .rvfi_csr_mepc_wdata,
+    .rvfi_csr_mcause_rmask,
+    .rvfi_csr_mcause_wmask,
+    .rvfi_csr_mcause_rdata,
+    .rvfi_csr_mcause_wdata,
+    .rvfi_csr_mtval_rmask,
+    .rvfi_csr_mtval_wmask,
+    .rvfi_csr_mtval_rdata,
+    .rvfi_csr_mtval_wdata,
+    .rvfi_csr_mcountinhibit_rmask,
+    .rvfi_csr_mcountinhibit_wmask,
+    .rvfi_csr_mcountinhibit_rdata,
+    .rvfi_csr_mcountinhibit_wdata,
+    .rvfi_csr_mcycle_rmask,
+    .rvfi_csr_mcycle_wmask,
+    .rvfi_csr_mcycle_rdata,
+    .rvfi_csr_mcycle_wdata,
+    .rvfi_csr_minstret_rmask,
+    .rvfi_csr_minstret_wmask,
+    .rvfi_csr_minstret_rdata,
+    .rvfi_csr_minstret_wdata,
+    .rvfi_ext_irq_valid,
+    .rvfi_ext_irq_cause,
+    .rvfi_ext_irq_mip,
+    .rvfi_ext_mip
   );
 `endif
 

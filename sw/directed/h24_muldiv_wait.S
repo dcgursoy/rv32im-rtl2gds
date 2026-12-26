@@ -1,7 +1,7 @@
 // H24, first half: a multiply or divide is done while an older access still waits in MEM. The
 // unit holds the result until the instruction leaves EX, and the next operation starts clean.
 // needs: M
-#include "test_m1.h"
+#include "test.h"
 TEST_BEGIN
   ROW(24)
   la   x9, buf
