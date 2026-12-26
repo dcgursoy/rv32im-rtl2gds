@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.13 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.14 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1931,9 +1931,9 @@ decap and diode cells in their own columns (the plain instance count and area in
 worst setup and hold slack per corner; both Fmax quantities; power from the per-corner power
 report with the corner in the column name; violation counts; run time and peak memory. A row
 that comes from a run stopped before DRC and LVS is labelled "post-route timing only". The measured
-cost of a run is 35 to 45 minutes on a hosted runner with four cores and up to 3 GB; the plan is about
-60 runs up to the post-route timing (40 for the clusters, 20 for the sweeps) and the full flow for the
-candidates of the reported run.
+cost of a run is 30 to 90 minutes on a hosted runner with four cores and up to 3 GB. The runs behind the
+tables are listed in `flow/full/runs.txt`: more than a hundred up to the post-route timing, and the full
+flow for the candidates of the reported run.
 
 Expectation, from other people's results and not a promise: published open-flow numbers for
 small RV32 cores on this library are almost all typical-corner, around 80 to 125 MHz, and the
@@ -1953,9 +1953,9 @@ range. An improvement is claimed only when the two ranges do not overlap and the
 report shows a structural reason: a different worst path with fewer logic levels. The best of
 several runs is never quoted as the result.
 
-The clusters are run twice. At 20 ns every version from the first change on meets the constraint, and
+The clusters are run at three clocks. At 20 ns every version from the first change on meets the constraint, and
 the flow stops repairing at that point, so the later changes cannot be told apart. The comparison that
-counts is therefore made at 17 ns, which none of them meets. There the setup repair may not insert
+decides whether a change counts is therefore made at 17 ns, which none of them meets. There the setup repair may not insert
 buffers (`PL_RESIZER_SETUP_BUFFERING` off, for every version): in the baseline layouts at 20 ns this
 move had put a chain of 38 small buffers into the worst path, 8 ns of delay that say nothing about the
 RTL. Two of the three variants of the first clusters turned out to be the same layout with other names,
@@ -1963,7 +1963,10 @@ which the hash of the netlist had not shown because it covered the names. The sc
 their neighbourhoods without names, and refuses a cluster in which two members differ in less than 5 % of them.
 The clusters at 17 ns have five members: file order and instance prefix shuffled as before, and small
 steps of the utilisation (44 to 45.5 %) in place of the period steps, the same five for every version.
-Both sets of runs are in the tables.
+The third set has the same members at 16 ns with the settings of the reported layout
+(`flow/full/timing.json`), to see whether the order of the versions holds there. It does not in every
+case: a change that counts at 17 ns is reported together with its result at the other two clocks and with
+the net effect of all changes since the last one that lasted. All three sets are in the tables.
 
 **Critical-path-driven RTL changes.** At least three.
 
@@ -2363,6 +2366,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.11 | 2026-12-26 | During M6. No change to the design. Section 9.1: the routed netlist is proven equivalent to the RTL by a script of the project instead of by the optional step of the flow. |
 | 1.12 | 2026-12-26 | During M6, a sixth change to the RTL for the same reason as in 1.9, with no effect on any cycle count or output. Section 5.4: the adder for `pc + imm` in ID no longer waits for the check for illegal instructions. The comparison layouts at 17 ns had shown that the change of 1.9 that put the adder there made the longest path of the synthesised logic deeper. |
 | 1.13 | 2026-12-26 | During M6, a seventh change to the RTL, without an effect on any cycle count. Sections 5.4, 5.8, 5.9: the fields of ID/EX and EX/MEM load whenever their stage can take something, and only the valid bit depends on the holds, the redirect, the flush and the wait of EX. Before, the enable of about 270 flops waited for all of these, and that was the slowest path from a pin into a register. While its valid is 0, the payload of a data request and the record of the trace port can differ from before. Section 6: in a four-state simulation two more valid bits can be unknown in the cases described there. An independent review of this change and the one before proved the old and the new RTL equal. |
+| 1.14 | 2026-12-26 | During M6. No change to the design. Section 9.1: a third set of clusters at 16 ns with the settings of the reported layout, how a change is reported whose gain does not hold at every clock, and the real number of layout runs. |
 
 ## 17. References
 
