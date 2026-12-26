@@ -51,6 +51,7 @@ reading the conversation that produced the work so far.
 | 2026-12-26 | The formal properties and equivalence proofs run in `make test` but not in CI | The hosted runner has only the simulators; the results are in `results/formal/` with the id of the RTL they belong to |
 | 2026-12-26 | The wire capacitance the flow estimates with is fitted from an extracted layout, for both PDKs, instead of taken from the LEF | The LEF's values are half of the extracted ones, so the repair steps saw no slew violation where the finished layout had thousands (`scripts/wire_rc.py`) |
 | 2026-12-26 | Independent long jobs (comparison layouts, seeded faults, riscv-formal) also run on the hosted runners of this public repository, by a workflow that is started by hand | One layout takes 40 to 90 minutes and a comparison needs fifteen; the same scripts with the same pinned tools run there, free of charge. One layout is built in both places to see that the result is the same |
+| 2026-12-26 | The routed netlist is proven against the RTL with a script of the project (`scripts/equiv.sh`) | The step of the flow is experimental and has no script for this design. With the registers matched by name the proof takes half a minute, so it can also be tried on netlists with seeded faults |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 

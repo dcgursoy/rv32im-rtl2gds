@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.10 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.11 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1995,8 +1995,15 @@ simulation. A delay-annotated run may be added and would be described as delay-a
 without timing checks, because the open-source simulators do not perform setup and hold
 checks from SDF.
 
-**Equivalence.** The flow's optional RTL-to-netlist equivalence step is enabled on the final
-run if it completes, and reported with its real scope.
+**Equivalence.** `scripts/equiv.sh RUN` proves that the routed netlist does the same as the RTL. The
+flow's own step for this is experimental and expects a script written for the design, so the project
+has one. Both sides are cut at the registers, which correspond by name, and ABC compares the logic
+between them: outputs, next values, clocks and resets, with no assumption on the environment.
+Together with equal reset values this is an induction over time, so it is a proof without a bound. What
+synthesis changed in the registers (three constant bits, one duplicate, the state encoding of the
+multiply/divide unit) is written down in the script and is part of the proof. The cells are taken as
+their liberty functions; LVS relates those cells to the layout. `--faults N` changes N cells of the
+netlist one at a time and requires a counterexample for each.
 
 ### 9.2 TINY
 
@@ -2344,6 +2351,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
 | 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. After an independent review of the five changes, sections 4.8, 5.9, 5.13 and 8.4 say what the macro expects of `dmem_req_ready_i` and which instructions the forwarding rules hold for. |
 | 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; members of a cluster are told apart without their names, and small steps of the utilisation replace the period steps. |
+| 1.11 | 2026-12-26 | During M6. No change to the design. Section 9.1: the routed netlist is proven equivalent to the RTL by a script of the project instead of by the optional step of the flow. |
 
 ## 17. References
 
