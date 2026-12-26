@@ -22,7 +22,7 @@ start-up: high selects a read sample point one clock period later, for boards wi
 trip.
 
 After reset the chip waits 150 us, resets both RAMs, reads the flash's quad-enable bit and uses
-quad reads if it is set, single-bit reads if not. An instruction then costs about 19 clock cycles in
+quad reads if it is set, single-bit reads if not. An instruction then costs about 17 clock cycles in
 straight-line code and about 58 after a jump; a load or store about 100 to 120.
 
 The clock must be between 7.2 MHz (the RAM's limit on its chip-select time) and the frequency
@@ -31,7 +31,11 @@ in the project information.
 ## How to test
 
 Put the QSPI Pmod on the bidirectional pins and program the flash while the chip is in reset: all
-eight pins are released then. The self-test firmware (`test/selftest.hex`, source in the core's
+eight pins are released then. The chip does not reset the flash. If another project may have left it in QPI mode,
+in continuous dual read, in power-down or with burst wrap on (`77h`), cycle the power of the
+board before the chip leaves reset. Otherwise the core can execute wrong words.
+
+The self-test firmware (`test/selftest.hex`, source in the core's
 repository) checks memory accesses of every kind, the error responses, both interrupts, calls
 with a stack in the RAM and a sort. It shows on `uo_out`:
 

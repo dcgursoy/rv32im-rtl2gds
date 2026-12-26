@@ -2132,7 +2132,7 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
   to both RAMs at once, first in quad framing and then in SPI framing, so that a RAM left in quad mode
   by another project is reset as well. One more frame ends the continuous mode of a quad read in the
   flash. A flash left in QPI mode, in the continuous mode of the dual read, in power-down or with burst wrap
-  switched on is not recovered: it needs a power cycle or a reset from the board first.
+  switched on is not recovered: it needs a power cycle of the board first.
 - Flash reads use four data lines if the flash's quad-enable bit, read at start-up, is set, and one
   if it is clear. The bridge never writes the flash.
 - SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the 150 us, selects whether a

@@ -160,10 +160,10 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Root cause:** the start-up frames end the states that the author had listed from the data sheet, and this one was
   not on the list. `docs/bridge.md` claimed that no transaction depends on a mode left behind, apart from the listed ones.
 - **Fix:** none in the RTL. The document and the specification now name the state, together with three others that the start-up
-  does not end either (QPI mode, continuous dual read, power-down). All four need the same thing, a power cycle or a flash reset from the
-  board before TINY starts. One more start-up frame (`77h` with W4 = 1) would end this one, but the requirement on the
+  does not end either (QPI mode, continuous dual read, power-down). All four end with a power cycle of the board before TINY
+  starts. One more start-up frame (`77h` with W4 = 1) would end this one, but the requirement on the
   board would remain, and every result would have to be recorded again for the changed RTL. It belongs in a next revision, with
-  a reset of the flash that covers all four.
+  a start-up that ends all four.
 - **Caught by:** the independent review of the bridge, in a simulation with the reviewer's own flash model. The unit test
   `limit_wrap` shows it with this project's model. It is expected to fail, and `scripts/unit.sh` reports an error when it no longer does.
 - **Why it escaped:** the flash model knows `77h` and even has a parameter to start with wrap on, but no board of the bridge's

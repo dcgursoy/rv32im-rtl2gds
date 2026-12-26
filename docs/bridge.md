@@ -299,7 +299,8 @@ After reset, before any request is served (requests presented earlier simply wai
 - **Not covered:** a flash left in QPI mode (`38h`, only the IM and JM variants have it), in the
   continuous mode of the dual read (`BBh`), in power-down (`B9h`) or with burst wrap switched on (`77h` with W4 = 0).
   Step 6 ends none of them. The bridge never uses them; if another project on the chip does, the flash needs a power
-  cycle or a reset (`66h`, `99h`) from the demo board before this one starts.
+  cycle before this one starts, or the demo board has to bring it back itself: `ABh` out of power-down, then the reset `66h`, `99h`, in
+  quad framing if it was in QPI mode.
 - Burst wrap is the least visible of the four: with it a quad read goes back to the start of its 8, 16, 32 or 64 bytes while the
   bridge counts on, so the core gets wrong instructions and no error. It was found by the review of the bridge and is not fixed
   (`docs/bugs.md`, entry 12). The unit test `limit_wrap` shows it. The single-bit read `03h` is not affected.
