@@ -3,6 +3,7 @@
 
   bench.py score [--save]   CoreMark and Dhrystone on FULL with zero-wait memories, in lockstep with
                             Spike; --save writes results/bench/scores.txt
+  bench.py mulstep [--save] CoreMark on FULL for every width of the multiplier; results/bench/mul_step.txt
   bench.py lockstep         CoreMark, Dhrystone and small programs from riscv-tests on FULL and on
                             both TINY configurations, zero-wait and random memory timing, in lockstep
 
@@ -137,6 +138,38 @@ def score(args):
     return 1 if bad else 0
 
 
+def mulstep(args):
+    """CoreMark for each width of the multiplier, for the comparison in docs/physical.md."""
+    head, steps, iterations = provenance.rtl_tree(), (2, 4, 8, 16, 32), 30
+    for s in steps:
+        sim.CONFIGS[f"full_s{s}"] = dict(sim.CONFIGS["full"], MUL_STEP=s)
+    sims = sim.build_sims([("verilator", f"full_s{s}") for s in steps])
+    jobs, lines, bad = [], [], 0
+    for key, flags in FLAG_SETS.items():
+        hexfile = compile_program("coremark", "full", flags, iterations)
+        for s in steps:
+            jobs.append((f"{s}/{key}", lambda e=sims[("verilator", f"full_s{s}")], h=hexfile, s=s, k=key:
+                         simulate(e, h, WORK / f"mulstep_{s}_{k}.log", ["+mode=0"])))
+    runs = {r.name: r for r in sim.run_all(jobs)}
+    for key, flags in FLAG_SETS.items():
+        lines.append(f"CoreMark 1.0, {iterations} iterations, 2000 bytes, {flags}")
+        for s in steps:
+            r = runs[f"{s}/{key}"]
+            ticks = re.search(r"Total ticks\s*: (\d+)", r.text)
+            ok = r.ok and coremark_ok(r.text) and ticks is not None
+            bad += not ok
+            per = int(ticks.group(1)) / iterations if ticks else float("nan")
+            lines.append(f"  MUL_STEP {s:2d}: {per:.0f} cycles per iteration, {1e6 / per:.3f} CoreMark/MHz{'' if ok else '  NOT VALID'}")
+    text = "\n".join(lines) + "\n"
+    print(text, end="")
+    if args.save:
+        f = REPO / "results/bench/mul_step.txt"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("# Written by scripts/bench.py. FULL (rvp_full_top) with other widths of the multiplier, in Verilator, one-cycle\n"
+                     f"# memories, in lockstep with Spike. The reported score is the one in scores.txt, from a longer run.\n# git tree of rtl/: {head}\n" + text)
+    return 1 if bad else 0
+
+
 def lockstep(args):
     sims = sim.build_sims([("verilator", c) for c in LOCKSTEP_CONFIGS])
     jobs = []
@@ -159,10 +192,10 @@ def lockstep(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["score", "lockstep"])
+    ap.add_argument("what", choices=["score", "lockstep", "mulstep"])
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
-    return {"score": score, "lockstep": lockstep}[args.what](args)
+    return {"score": score, "lockstep": lockstep, "mulstep": mulstep}[args.what](args)
 
 
 if __name__ == "__main__":

@@ -121,6 +121,7 @@ regression:
 bench:
 	bash scripts/bench.sh score --save
 	bash scripts/cpi.sh --save
+	bash scripts/bench.sh mulstep --save
 
 # Code and functional coverage of the directed, random and riscv-tests runs on all three
 # configurations; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
