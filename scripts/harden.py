@@ -7,6 +7,9 @@
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
+  harden.py compare LABEL=NAME,NAME... ...
+                                    results/full/clusters.txt: noise clusters side by side, in the order
+                                    of the changes, and which differences the ranges support
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics and summary of the reported run
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
@@ -29,7 +32,7 @@ which shows how much of a difference between two designs is luck.
 
 "Signoff clean" is the definition of section 9.1; everything that is missing or wrong is listed. The
 exit status is 0 only for a clean run (with --timing-only: only if the timing part is clean).
-Only record and save write into the repository. Run through scripts/harden.sh.
+Only compare, record and save write into the repository. Run through scripts/harden.sh.
 """
 import argparse
 import hashlib
@@ -313,11 +316,15 @@ def show(r):
     return "\n".join(out)
 
 
-def paths(d, corner, step=None):
-    """The worst setup path of each class. Register names are those of the synthesised netlist, where
-    every flop still has the name of its RTL signal."""
+def registers(d):
+    """{instance: register}. In the synthesised netlist every flop still has the name of its RTL signal."""
     synth = next((d / "runs/run").glob("*-yosys-synthesis/*.nl.v")).read_text()
-    names = {i: q.strip().lstrip("\\") for i, q in re.findall(r"^\s*sky130_fd_sc_hd__\w*df\w+ (\S+) \(.*?\.Q\((.*?)\)", synth, re.M | re.S)}
+    return {i: q.strip().lstrip("\\") for i, q in re.findall(r"^\s*sky130_fd_sc_hd__\w*df\w+ (\S+) \(.*?\.Q\((.*?)\)", synth, re.M | re.S)}
+
+
+def paths(d, corner, step=None):
+    """The worst setup path of each class."""
+    names = registers(d)
     sta = step or step_dirs(d, "openroad-stapostpnr")[-1] / corner
     for part in (sta / "classes.rpt").read_text().split("=== class ")[1:]:
         name, delay = part.split("\n", 1)[0].split()
@@ -510,6 +517,52 @@ def cluster(names):
         print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells and {p['buffers']} buffers, {p['from']} -> {p['to']}")
 
 
+def compare(groups):
+    """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
+    keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
+    data, out = [], []
+    for g in groups:
+        label, names = g.split("=")
+        runs = [summarise(WORK / n, json.loads((WORK / n / "info.json").read_text())) for n in names.split(",")]
+        if len({r["rtl_tree"] for r in runs}) != 1 or len({r["netlist"] for r in runs}) != len(runs):
+            raise SystemExit(f"harden.py: {label}: the members have to be different netlists of one RTL")
+        v = {"r2r": [r["period_limits"]["r2r"] for r in runs],
+             "ports": [max(x for k, x in r["period_limits"].items() if k != "r2r") for r in runs]}
+        v["headline"] = [max(a, b) for a, b in zip(v["r2r"], v["ports"])]
+        v["area"] = [r["cells"].get("design__instance__area__stdcell", 0) for r in runs]
+        data.append((label, runs, v))
+    settings = {(r["period"], r["util"], " ".join(r["settings"])) for _, runs, _ in data for r in runs}
+    variants = {tuple(r["variant"] for r in runs) for _, runs, _ in data}
+    if len(settings) != 1 or len(variants) != 1:
+        raise SystemExit(f"harden.py: not comparable, settings {settings}, variants {variants}")
+    period, util, more = settings.pop()
+    out.append(f"clock {period} ns, utilisation {util:.0f} %{', ' + more if more else ''}, slow corner, variants {variants.pop()} in every cluster")
+    for key, text in keys.items():
+        out += ["", f"period needed, {text} (ns)", f"  {'rtl':22s}{'median':>8s}{'lowest':>8s}{'highest':>8s}{'MHz':>7s}   against the row before    against the first row"]
+        for i, (label, runs, v) in enumerate(data):
+            row = f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{statistics.median(v[key]):8.2f}{min(v[key]):8.2f}{max(v[key]):8.2f}{1000 / statistics.median(v[key]):7.1f}"
+            for other in ((data[i - 1][2], data[0][2]) if i else ()):
+                gain = 100 * (statistics.median(other[key]) / statistics.median(v[key]) - 1)
+                apart = max(v[key]) < min(other[key]) or min(v[key]) > max(other[key])
+                row += f"   {gain:+6.1f} % {'ranges apart' if apart else 'overlap':>13s}"
+            out.append(row)
+    out += ["", "standard cell area (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]
+    out += ["", "slowest path of every member at the slow corner"]
+    for label, runs, _ in data:
+        for r in runs:
+            names = registers(WORK / r["name"])
+            for w in ("r2r", max((k for k in r["period_limits"] if k != "r2r"), key=r["period_limits"].get)):
+                p = r["worst"][f"{w} max"]
+                out.append(f"  {r['name']:9s} {w:7s}{r['period_limits'][w]:6.2f} ns {p['cells']:3d} cells {p['buffers']:3d} buffers  "
+                           f"{names.get(p['from'], p['from'])} -> {names.get(p['to'], p['to'])}")
+    text = "\n".join(out) + "\n"
+    print(text, end="")
+    f = REPO / "results/full/clusters.txt"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).\n"
+                 "# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.\n" + text)
+
+
 def power(name):
     """Activity-based power of a finished run. The window comes from scripts/gls.py."""
     d = WORK / name
@@ -565,6 +618,7 @@ def main():
     p.add_argument("--variant", type=int, default=0)
     for name in ("show", "table", "cluster", "record"):
         sub.add_parser(name).add_argument("names", nargs="+")
+    sub.add_parser("compare").add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
     p = sub.add_parser("path")
     p.add_argument("name")
     p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
@@ -583,6 +637,8 @@ def main():
         return 0
     if args.command == "resume":
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
+    if args.command == "compare":
+        return compare(args.groups)
     if args.command == "record":
         return record(args.names)
     if args.command == "save":
