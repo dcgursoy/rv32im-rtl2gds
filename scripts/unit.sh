@@ -29,6 +29,18 @@ TESTS=(
   "fetch_d1|fetch_tb|FETCH_DEPTH=1|rvp_fetch.sv ../tb/bus_checker.sv"
   "fetch_d2|fetch_tb|FETCH_DEPTH=2|rvp_fetch.sv ../tb/bus_checker.sv"
   "fetch_d3|fetch_tb|FETCH_DEPTH=3|rvp_fetch.sv ../tb/bus_checker.sv"
+  "muldiv_w8_s1|muldiv_tb|MD_WIDTH=8 MUL_STEP=1|rvp_muldiv.sv"
+  "muldiv_w8_s2|muldiv_tb|MD_WIDTH=8 MUL_STEP=2|rvp_muldiv.sv"
+  "muldiv_w8_s4|muldiv_tb|MD_WIDTH=8 MUL_STEP=4|rvp_muldiv.sv"
+  "muldiv_w8_s8|muldiv_tb|MD_WIDTH=8 MUL_STEP=8|rvp_muldiv.sv"
+  "muldiv_w16_s4|muldiv_tb|MD_WIDTH=16 MUL_STEP=4|rvp_muldiv.sv"
+  "muldiv_w16_s8|muldiv_tb|MD_WIDTH=16 MUL_STEP=8|rvp_muldiv.sv"
+  "muldiv_w32_s1|muldiv_tb|MD_WIDTH=32 MUL_STEP=1|rvp_muldiv.sv"
+  "muldiv_w32_s2|muldiv_tb|MD_WIDTH=32 MUL_STEP=2|rvp_muldiv.sv"
+  "muldiv_w32_s4|muldiv_tb|MD_WIDTH=32 MUL_STEP=4|rvp_muldiv.sv"
+  "muldiv_w32_s8|muldiv_tb|MD_WIDTH=32 MUL_STEP=8|rvp_muldiv.sv"
+  "muldiv_w32_s16|muldiv_tb|MD_WIDTH=32 MUL_STEP=16|rvp_muldiv.sv"
+  "muldiv_w32_s32|muldiv_tb|MD_WIDTH=32 MUL_STEP=32|rvp_muldiv.sv"
 )
 
 run_one() {  # run_one SIM SPEC
