@@ -53,13 +53,17 @@ GROUPS = {                            # group: (k, macro)
     "vcov":  (32, "PROPS_COVER_LIVE -DPROPS_LIVE"),
     "timer": (2, "PROPS_TIMER"),
     "top":   (3, "PROPS_TOP"),
+    "bridge": (2, "PROPS_BRIDGE"),
+    "bcov":  (170, "FV_COVER"),
 }
 # Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
 OTHER = {
     "timer": ("timer_props", ["rvp_timer"], "full"),
     "top":   ("top_props", ["rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"], "full"),
+    "bridge": ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
+    "bcov":  ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
 }
-COVERS = ("cover", "ccov", "lcov", "scov", "vcov")
+COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov")
 # Group "live": the most cycles without a commit, outside a multiply or divide, when a request waits
 # at most two cycles and a response takes at most three. Group "vcov" reaches each of them.
 LIVE_MAX = {"full": 17, "tiny1": 17, "tiny2": 14}
@@ -119,10 +123,18 @@ MUTANTS = {
     "merge_source":   ("rvp_full_top", "assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;", "assign core_rsp_err   = tmr_rsp_err || dmem_rsp_err_i;", "top"),
     "error_hangs":    ("rvp_core", "assign mem_wait    = mem_pending && !dmem_rsp_valid_i;", "assign mem_wait    = mem_pending && !(dmem_rsp_valid_i && !dmem_rsp_err_i);", "live"),
     "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
+    # The serial-memory bridge
+    "ram_cut_read":   ("rvp_qspi_bridge", "sck_d = op_ram_rd;", "sck_d = 1'b0;", "bridge"),
+    "ram_left_open":  ("rvp_qspi_bridge", "S_CLOSE: st_d = S_GAP;", "S_CLOSE: st_d = i_req_valid_i ? S_GAP : S_CLOSE;", "bridge"),
+    "fetch_first":    ("rvp_qspi_bridge", "end else if (d_req_valid_i) begin", "end else if (d_req_valid_i && !i_req_valid_i) begin", "bridge"),
+    "no_gap":         ("rvp_qspi_bridge", "S_GAP: st_d = S_IDLE;", "S_GAP: st_d = init ? S_IDLE : S_CMD;", "bridge"),
+    "answer_unasked": ("rvp_qspi_bridge", "d_rsp_valid_q <= d_done && d_req_valid_i;", "d_rsp_valid_q <= d_done || (i_done && d_req_valid_i);", "bridge"),
+    "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
 }
 TIMEOUT = 900
 TIMEOUTS = {"scov": 3600, "live": 3600}   # a divide needs 42 cycles from reset
 MUTANT_DEPTH = 24
+BRIDGE_DEPTH = 400                        # the start-up frames alone take some 110 cycles
 
 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
@@ -131,7 +143,7 @@ COUNTS = {(c, g): n for c, row in {
     "full":  (67, 109, 75, 86, 77, 92, 155, 71, 123, 73, 17, 18, 5, 49, 1, 8, 19),
     "tiny1": (59, 85, 67, 76, 69, 84, 147, 63, 113, 65, 17, 18, 5, 41, 1),
     "tiny2": (61, 87, 69, 79, 71, 86, 149, 65, 115, 67, 17, 18, 5, 41, 1),
-}.items() for g, n in zip(GROUPS, row)}
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}
 
 
 def put(path, data):
@@ -182,7 +194,8 @@ def run(config, group, mutant=None, reuse=False):
     d.mkdir(parents=True, exist_ok=True)
     name = f"{group}"
     top, rtl, _ = OTHER.get(group, ("core_props", RTL, None))
-    files = [REPO / "rtl" / f"{m}.sv" for m in rtl] + [REPO / "tb/bus_checker.sv", REPO / f"formal/props/{top}.sv"]
+    files = [REPO / "rtl" / f"{m}.sv" for m in rtl] + [REPO / "tb/bus_checker.sv"]
+    files += [REPO / "tb/bridge_pin_props.sv", REPO / "formal/bridge/bridge_props.sv"] if top == "bridge_props" else [REPO / f"formal/props/{top}.sv"]
     src = d / "src"
     src.mkdir(exist_ok=True)
     for f in files:
@@ -202,17 +215,18 @@ def run(config, group, mutant=None, reuse=False):
         if text.count(old) != 1:
             raise SystemExit(f"props.py: mutant {mutant}: the text to replace occurs {text.count(old)} times")
         (src / f"{module}.sv").write_text(text.replace(old, new))
-        k = MUTANT_DEPTH
+        k = BRIDGE_DEPTH if group == "bridge" else MUTANT_DEPTH
         # An interrupt needs two CSR writes first, so its faults show late. With one-cycle memories
         # the search is quick, and a counterexample found there is one all the same.
         if mutant.startswith("irq_") and group != "lat":
             macro += " -DPROPS_ZERO_WAIT"
     cover = group in COVERS
     mode = "bmc" if mutant else "cover" if cover else "prove"
+    engine = "abc bmc3" if mutant and group == "bridge" else "smtbmc boolector"
     # "check -assert" stops on a wire without a driver, which is what a misspelt
     # hierarchical name would be.
     (d / f"{name}.sby").write_text(
-        f"[options]\nmode {mode}\ndepth {k}\n\n[engines]\nsmtbmc boolector\n\n[script]\n"
+        f"[options]\nmode {mode}\ndepth {k}\n\n[engines]\n{engine}\n\n[script]\n"
         "read_verilog -formal -sv " + ("" if group in OTHER else "-DRVP_RVFI ") + f"-DRVP_ASSERT -D{macro} {CONFIGS[config]} "
         + " ".join(files)
         # Yosys makes a ROM of a case table. In the induction step the contents of a ROM would be
@@ -282,7 +296,7 @@ def main():
                 print(f"   {c}/{g}: {n} statements in the design, {COUNTS.get((c, g))} expected")
             lines.append(f"  {c:6s} {g:6s} {k:3d} {n:>10s} {verdict:8s} {secs:7.0f}")
             if g in COVERS:
-                steps = {m.group(2): int(m.group(1)) for m in re.finditer(r" Reached cover statement in step (\d+) at core_props: ([\w.\[\]\\]*c_\w+)", log)}
+                steps = {m.group(2): int(m.group(1)) for m in re.finditer(r" Reached cover statement in step (\d+) at \w+_props: ([\w.\[\]\\]*c_\w+)", log)}
                 lines.append("#   first step: " + ", ".join(f"{k} {v}" for k, v in sorted(steps.items(), key=lambda t: t[1])))
         if not ok:
             bad += 1
@@ -294,8 +308,8 @@ def main():
         out = REPO / "results/formal" / ("props_mutants.txt" if args.mutants else "props.txt")
         out.parent.mkdir(parents=True, exist_ok=True)
         what = ("Faults put into copies of the RTL; each has to be found by the group named, with a\n"
-                f"# counterexample from reset within {MUTANT_DEPTH} cycles.\n" if args.mutants else
-                "Project-owned properties (formal/props/core_props.sv). PASS in a group other than cover means proven\n"
+                f"# counterexample from reset within {MUTANT_DEPTH} cycles ({BRIDGE_DEPTH} for the bridge).\n" if args.mutants else
+                "Project-owned properties (formal/props, formal/bridge). PASS in a group other than cover means proven\n"
                 "# by k-induction (SBY prove mode, smtbmc boolector) for the stated k, without a depth limit.\n")
         out.write_text(f"# {what}# git tree of rtl/: {head}\n" + "\n".join(lines) + "\n", newline="\n")
     return 1 if bad or not rows else 0

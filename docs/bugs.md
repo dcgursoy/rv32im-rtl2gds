@@ -77,5 +77,22 @@ Each entry has the same five parts:
 - **Why it escaped:** the seeded fault for this rule removed the term from the redirect equation,
   which the assertion does see, and not the flag behind the term. No seeded fault touched `x0`.
 
+## 6. The bridge ended a RAM read inside the last byte (2026-12-26, M7)
+
+- **Symptom:** the RAM model reports "CE# rose inside a byte that is being read" for every RAM read.
+  The data were right and the programs passed.
+- **Root cause:** a quad read needs 28 clocks: 8 for the command, 6 for the address, 6 wait cycles and 8
+  for the data. The bridge samples the last four bits at the falling edge before the 28th rising edge,
+  gave the response and raised the chip select there, after 27. The data sheet asks for whole bytes
+  and for a hold time of the chip select after the last clock.
+- **Fix:** the read gives its last clock pulse after the response, in two states of its own
+  (`S_LAST`, `S_CLOSE`). The response is as early as before; a transaction right behind a RAM read
+  starts two cycles later.
+- **Caught by:** the independent RAM model in every program that loads from RAM; now also by the
+  assertion `a_ram_clocks` in `tb/bridge_pin_props.sv`, which is proven, and by the seeded fault
+  `ram_cut_read`.
+- **Why it escaped:** the bridge's first unit test used a memory model written along with the bridge. It
+  had the same reading of the data sheet.
+
 Problems found in the specification before any RTL existed are not bugs in this sense. They
 are recorded in the changelog at the end of `docs/spec.md`.

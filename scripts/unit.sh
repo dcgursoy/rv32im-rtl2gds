@@ -17,6 +17,9 @@ TB="$RVP_REPO/tb/unit"
 OUT="$RVP_WORK/unit"
 JOBS="${JOBS:-4}"
 
+# The bridge's test needs the pin rules and the two memory models.
+BRIDGE="../tb/bridge_pin_props.sv ../tb/models/spi_flash_model.sv ../tb/models/spi_psram_model.sv"
+
 # name | top module | parameter settings | sources besides the package and the testbench
 TESTS=(
   "alu|alu_tb||rvp_alu.sv"
@@ -45,6 +48,10 @@ TESTS=(
   "muldiv_w32_s32|muldiv_tb|MD_WIDTH=32 MUL_STEP=32|rvp_muldiv.sv"
   "timer|timer_tb||rvp_timer.sv"
   "models|models_tb||../tb/models/spi_flash_model.sv ../tb/models/spi_psram_model.sv"
+  "bridge_quad|bridge_tb||rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_late|bridge_tb|LATE=1 DELAY_NS=22|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_single|bridge_tb|QUAD=0 REQUESTS=1500|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_found|bridge_tb|FLASH_START=3 RAM_START=2 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
 )
 
 run_one() {  # run_one SIM SPEC
