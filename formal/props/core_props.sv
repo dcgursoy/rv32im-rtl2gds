@@ -12,7 +12,7 @@
 // P5, a reset in the first cycle only, and what a group says about its symbolic memory word.
 //
 // Groups, chosen by macro: PROPS_RTL (the assertions in the RTL and the protocol checker),
-// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT.
+// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM.
 
 `ifndef RVP_FORMAL_DEPTH
 `define RVP_FORMAL_DEPTH 3
@@ -271,6 +271,12 @@ module core_props (
       i_f_next:      assert (\dut.u_fetch.fetch_pc_q == f_head_pc + 30'(f_count) + 30'(f_out - f_disc));
       // A held request, kept or stale, was granted a place in the FIFO.
       i_f_held_room: assert (!\dut.u_fetch.held_q || (8'(f_count) + 8'(f_out) < 8'(FETCH_DEPTH)));
+    end
+  end
+  // A fetch that failed enters the FIFO as the word 0, which is not an instruction.
+  for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_err_word
+    always @(posedge clk_i) begin
+      if (rst_ni) i_err_word: assert (!\dut.u_fetch.err_q [i] || (\dut.u_fetch.word_q [32*i +: 32] == 32'd0));
     end
   end
   // The outstanding requests that are not discarded are for consecutive addresses.
@@ -607,12 +613,6 @@ module core_props (
     if (RV32E && ((reads2 && i[24]) || (reads1 && i[19]) || (writes && i[11]))) supported = 1'b0;
   endfunction
 
-  // A fetch that failed enters the FIFO as the word 0, which is not a supported instruction.
-  for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_err_word
-    always @(posedge clk_i) begin
-      if (rst_ni) i_err_word: assert (!\dut.u_fetch.err_q [i] || (\dut.u_fetch.word_q [32*i +: 32] == 32'd0));
-    end
-  end
   always @(posedge clk_i) begin
     if (rst_ni) begin
       p_complete:  assert (!rvfi_valid || rvfi_trap || supported(rvfi_insn));
@@ -1089,6 +1089,158 @@ module core_props (
   // Every latency of the table occurs, so 7 is not only a bound but the maximum.
   for (genvar i = 3; i <= 7; i++) begin : g_lat
     always @(posedge clk_i) if (rst_ni) c_lat: cover (rvfi_ext_irq_valid && (32'(l_age) == i));
+  end
+`endif
+`endif
+
+`ifdef PROPS_LIVE
+  // --- The core does not hang -----------------------------------------------------------------
+  // Assumed, as in riscv-formal's liveness check: a request waits at most two cycles for ready
+  // and a response comes at most three cycles after its request, or after the response before it
+  // if that is later. Then something commits, an
+  // instruction or a trap entry, at least every LIVE_MAX cycles, not counting the cycles in
+  // which the multiply/divide unit works. That the unit always finishes, after at most 35
+  // cycles, is proven on the unit alone (formal/muldiv/muldiv_hs.sv).
+  localparam int unsigned LIVE_MAX = `PROPS_LIVE_MAX;
+  (* hierconn *) wire \dut.md_done ;
+  (* hierconn *) wire \dut.u_fetch.held_q ;
+  (* hierconn *) wire \dut.u_fetch.stale_q ;
+  logic [1:0] v_iwait, v_dwait, v_iage, v_dage;
+  logic [5:0] v_idle;              // cycles since the last commit, or since the unit last worked
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      {v_iwait, v_dwait, v_iage, v_dage} <= '0;
+      v_idle <= '0;
+    end else begin
+      v_iwait <= (imem_req_valid && !imem_req_ready) ? v_iwait + 2'd1 : 2'd0;
+      v_dwait <= (dmem_req_valid && !dmem_req_ready) ? v_dwait + 2'd1 : 2'd0;
+      v_iage  <= ((i_out != 8'd0) && !imem_rsp_valid) ? v_iage + 2'd1 : 2'd0;
+      v_dage  <= ((d_out != 8'd0) && !dmem_rsp_valid) ? v_dage + 2'd1 : 2'd0;
+      v_idle  <= (w.valid || (e.valid && e.ctrl.md && !\dut.md_done )) ? 6'd0 : v_idle + 6'(v_idle != 6'd63);
+    end
+  end
+  always @* if (rst_ni) m_fair: assume ((v_iwait <= 2'd2) && (v_dwait <= 2'd2) && (v_iage <= 2'd2) && (v_dage <= 2'd2));
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_live_held:  assert (\dut.u_fetch.held_q == (v_iwait != 2'd0));
+      i_live_stale: assert (!\dut.u_fetch.stale_q || (v_iwait >= 2'd2));
+      // The last request that is allowed can only have gone out while an older one was waiting.
+      i_live_full:  assert ((FETCH_DEPTH == 1) || (i_out != 8'(FETCH_DEPTH)) || (v_iage != 2'd0));
+      // While a request waits, no other goes out. So when all but one of the allowed ones are
+      // outstanding, no response has come since it was presented.
+      i_live_wait:  assert ((FETCH_DEPTH == 1) || (v_iwait == 2'd0) || (i_out != 8'(FETCH_DEPTH - 1)) || (v_iage >= v_iwait));
+      // As many responses to discard as fetches are allowed: the last of these requests was accepted,
+      // or had been outstanding, for a cycle before the redirect. The oldest response is due now.
+      i_live_disc:  assert ((FETCH_DEPTH == 1) || (32'(f_disc) != FETCH_DEPTH) || (v_iage == 2'd2));
+      p_progress:   assert (32'(v_idle) <= LIVE_MAX);
+    end
+  end
+`ifdef PROPS_COVER_LIVE
+  always @(posedge clk_i) if (rst_ni) c_progress: cover (32'(v_idle) == LIVE_MAX);
+`endif
+`endif
+
+`ifdef PROPS_SEM
+  // --- What the instructions compute ----------------------------------------------------------
+  // riscv-formal's own check of an instruction (rvfi_insn_check, unmodified) on every record of
+  // an instruction its model knows: registers, result, next PC, memory access and trap. Its
+  // "insn" checks say this for one cycle at a given depth; here it is an invariant. For TINY
+  // the instruction names x0 to x15 only; group trap covers the others.
+  // The three instances of the model get the instruction in MEM, the one in WB, and the record.
+  logic        xw_valid, xm_valid, xm_trap, xm_regs, xw_regs;
+  logic [4:0]  xm_rs1, xm_rs2, xm_rd, xw_rs1, xw_rs2, xw_rd;
+  logic [31:0] xm_result, xm_next, xm_addr, xm_wdata;
+  logic [3:0]  xm_rmask, xm_wmask;
+
+  `PROPS_ISA_MODEL u_xw (
+    .rvfi_valid(rvfi_valid), .rvfi_insn, .rvfi_pc_rdata, .rvfi_rs1_rdata, .rvfi_rs2_rdata, .rvfi_mem_rdata,
+    .spec_valid(xw_valid), .spec_trap(), .spec_rs1_addr(xw_rs1), .spec_rs2_addr(xw_rs2), .spec_rd_addr(xw_rd),
+    .spec_rd_wdata(), .spec_pc_wdata(), .spec_mem_addr(), .spec_mem_rmask(), .spec_mem_wmask(), .spec_mem_wdata());
+  `PROPS_ISA_MODEL u_xm (
+    .rvfi_valid(m.valid), .rvfi_insn(mr.insn), .rvfi_pc_rdata({m.pc, 2'b00}),
+    .rvfi_rs1_rdata(mr.rs1_val), .rvfi_rs2_rdata(mr.rs2_val), .rvfi_mem_rdata(32'd0),
+    .spec_valid(xm_valid), .spec_trap(xm_trap), .spec_rs1_addr(xm_rs1), .spec_rs2_addr(xm_rs2),
+    .spec_rd_addr(xm_rd), .spec_rd_wdata(xm_result), .spec_pc_wdata(xm_next), .spec_mem_addr(xm_addr),
+    .spec_mem_rmask(xm_rmask), .spec_mem_wmask(xm_wmask), .spec_mem_wdata(xm_wdata));
+  assign xw_regs = !RV32E || !(xw_rs1[4] || xw_rs2[4] || xw_rd[4]);
+  assign xm_regs = !RV32E || !(xm_rs1[4] || xm_rs2[4] || xm_rd[4]);
+
+  // The check is asked to look exactly when its model knows the instruction. The assumption in it
+  // that the model does is therefore not needed, and scripts/props.py removes it.
+  rvfi_insn_check u_check (
+    .clock(clk_i), .reset(!rst_ni), .check(rvfi_valid && xw_valid && xw_regs),
+    .rvfi_valid, .rvfi_order, .rvfi_insn, .rvfi_trap, .rvfi_halt, .rvfi_intr, .rvfi_mode, .rvfi_ixl,
+    .rvfi_rs1_addr, .rvfi_rs2_addr, .rvfi_rs1_rdata, .rvfi_rs2_rdata, .rvfi_rd_addr, .rvfi_rd_wdata,
+    .rvfi_pc_rdata, .rvfi_pc_wdata, .rvfi_mem_addr, .rvfi_mem_rmask, .rvfi_mem_wmask, .rvfi_mem_rdata,
+    .rvfi_mem_wdata, .rvfi_mem_fault, .rvfi_mem_fault_rmask, .rvfi_mem_fault_wmask);
+
+  // ID/EX holds what the decoder makes of the instruction word.
+  rvp_pkg::ctrl_t    x_ctrl;
+  rvp_pkg::csr_acc_t x_csr;
+  logic [31:0]       x_imm;
+  logic [4:0]        x_rd, x_rs1, x_rs2, x_cause;
+  logic              e_word, m_word;      // an instruction, not an interrupt or a failed fetch
+
+  rvp_decode #(.RV32E(RV32E), .EXT_M(EXT_M)) u_x_decode (
+    .insn_i(er_insn), .fetch_err_i(1'b0), .ctrl_o(x_ctrl), .csr_o(x_csr), .imm_o(x_imm), .rd_o(x_rd),
+    .rs1_o(x_rs1), .rs2_o(x_rs2), .cause_o(x_cause));
+  assign e_word = e.valid && !e_irq && !((e.ctrl.cls == rvp_pkg::CLS_EXC) && (e.cause == rvp_pkg::CAUSE_INSN_FAULT));
+  assign m_word = m.valid && !m_irq && !((m.cls == rvp_pkg::CLS_EXC) && (m.cause == rvp_pkg::CAUSE_INSN_FAULT));
+
+  function automatic logic same_lanes(input logic [3:0] mask, input logic [31:0] a, input logic [31:0] b);
+    same_lanes = (!mask[0] || (a[7:0] == b[7:0])) && (!mask[1] || (a[15:8] == b[15:8])) &&
+                 (!mask[2] || (a[23:16] == b[23:16])) && (!mask[3] || (a[31:24] == b[31:24]));
+  endfunction
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_x_decode:  assert (!e_word || ({e.ctrl, e.imm, e.rd, e.rs1, e.rs2} == {x_ctrl, x_imm, x_rd, x_rs1, x_rs2}));
+      i_x_cause:   assert (!(e_word && e_fl) || (e.cause == x_cause));
+      // A failed fetch shows the word 0, which no model knows.
+      i_x_e_fault: assert (!(e.valid && !e_word && !e_irq) || (er_insn == 32'd0));
+      i_x_m_fault: assert (!(m.valid && !m_word && !m_irq) || (mr.insn == 32'd0));
+      i_x_zero:    assert (!m.valid || (((mr.rs1 != 5'd0) || (mr.rs1_val == 32'd0)) &&
+                                        ((mr.rs2 != 5'd0) || (mr.rs2_val == 32'd0))));
+      // EX/MEM holds what the model says, before the memory has answered.
+      if (m_word && xm_valid && xm_regs) begin
+        i_x_trap:  assert (xm_trap == (m.cls == rvp_pkg::CLS_EXC));
+        i_x_regs:  assert ((mr.rs1 == xm_rs1) && (mr.rs2 == xm_rs2));
+        i_x_none:  assert (!xm_trap || ((mr.rmask == 4'd0) && (mr.wmask == 4'd0)));
+        if (!xm_trap) begin
+          i_x_cls:    assert (m.cls == ((xm_rmask != 4'd0) ? rvp_pkg::CLS_LOAD :
+                                        (xm_wmask != 4'd0) ? rvp_pkg::CLS_STORE : rvp_pkg::CLS_ORDINARY));
+          i_x_rd:     assert (m.rd == xm_rd);
+          i_x_next:   assert ({mr.next_pc, 2'b00} == xm_next);
+          i_x_lanes:  assert ((mr.rmask == xm_rmask) && (mr.wmask == xm_wmask));
+          i_x_addr:   assert (((xm_rmask | xm_wmask) == 4'd0) || ({mr.addr, 2'b00} == xm_addr));
+          i_x_wdata:  assert (same_lanes(xm_wmask, mr.wdata, xm_wdata));
+          i_x_result: assert ((m.cls != rvp_pkg::CLS_ORDINARY) || (xm_rd == 5'd0) || (m.result == xm_result));
+          i_x_load:   assert ((m.cls != rvp_pkg::CLS_LOAD) || ((m.funct3 == mr.insn[14:12]) &&
+                              (m.result == mr.rs1_val + {{20{mr.insn[31]}}, mr.insn[31:20]})));
+        end
+      end
+    end
+  end
+
+  // Each instruction of the model can reach the check without a trap; the list is generated.
+`ifdef PROPS_COVER_SEM
+`include "isa_covers.svh"
+`endif
+
+`ifndef RVP_FORMAL_TINY
+  // A multiply or divide: the operands do not change while the unit works on them, and are the
+  // ones it took. No load ahead of an instruction in EX writes a register that one reads.
+  (* hierconn *) wire [2:0]  \dut.g_muldiv.u_muldiv.state_q ;
+  (* hierconn *) wire [31:0] \dut.g_muldiv.u_muldiv.alt_a_q ;
+  (* hierconn *) wire [31:0] \dut.g_muldiv.u_muldiv.alt_b_q ;
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_x_md:       assert ((\dut.g_muldiv.u_muldiv.state_q == 3'd0) || (e.valid && e.ctrl.md &&
+                            (\dut.g_muldiv.u_muldiv.alt_a_q == \dut.ex_rs1_val ) &&
+                            (\dut.g_muldiv.u_muldiv.alt_b_q == \dut.ex_rs2_val )));
+      i_x_load_use: assert (!(e.valid && m.valid && (m.cls == rvp_pkg::CLS_LOAD) && (m.rd != 5'd0) &&
+                              ((e.rs1 == m.rd) || (e.rs2 == m.rd))));
+    end
   end
 `endif
 `endif

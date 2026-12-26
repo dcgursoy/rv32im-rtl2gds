@@ -133,7 +133,8 @@ module rvfi_wrapper (
 
 `ifdef RISCV_FORMAL_FAIRNESS
   // --- Bounded fairness, liveness and hang checks only ----------------------------------------
-  // A request waits at most two cycles and a response comes at most three cycles after it.
+  // A request waits at most two cycles; a response comes at most three cycles after its request, or
+  // after the response before it if that is later.
   reg [1:0] i_wait, d_wait;
   reg [1:0] i_age, d_age;
   always @(posedge clock) begin

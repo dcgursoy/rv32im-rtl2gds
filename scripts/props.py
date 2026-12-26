@@ -21,11 +21,13 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
+RF = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-formal"
 ROOT = pathlib.Path(os.environ["RVP_WORK"]) / "props"
 CONFIGS = {
     "full":  "-DRVP_FORMAL_DEPTH=3",
@@ -42,9 +44,13 @@ GROUPS = {                            # group: (k, macro)
     "trap":  (3, "PROPS_TRAP -DPROPS_BUS"),
     "csr":   (3, "PROPS_CSR -DPROPS_TRAP -DPROPS_BUS"),
     "lat":   (9, "PROPS_LAT"),
+    "sem":   (3, "PROPS_SEM"),
+    "live":  (0, "PROPS_LIVE"),       # k and the bound: see LIVE_MAX
     "cover": (26, "PROPS_COVER"),
     "ccov":  (26, "PROPS_COVER_CSR -DPROPS_CSR -DPROPS_TRAP -DPROPS_BUS"),
     "lcov":  (26, "PROPS_COVER_LAT -DPROPS_LAT"),
+    "scov":  (46, "PROPS_COVER_SEM -DPROPS_SEM"),
+    "vcov":  (32, "PROPS_COVER_LIVE -DPROPS_LIVE"),
     "timer": (2, "PROPS_TIMER"),
     "top":   (3, "PROPS_TOP"),
 }
@@ -53,7 +59,10 @@ OTHER = {
     "timer": ("timer_props", ["rvp_timer"], "full"),
     "top":   ("top_props", ["rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"], "full"),
 }
-COVERS = ("cover", "ccov", "lcov")
+COVERS = ("cover", "ccov", "lcov", "scov", "vcov")
+# Group "live": the most cycles without a commit, outside a multiply or divide, when a request waits
+# at most two cycles and a response takes at most three. Group "vcov" reaches each of them.
+LIVE_MAX = {"full": 17, "tiny1": 17, "tiny2": 14}
 # name: (file, original text, faulty text, group that has to find it)
 MUTANTS = {
     "fwd_priority":   ("rvp_core", "mem_fwd_src && (exmem_q.rd == idex_q.rs1)", "mem_fwd_src && (exmem_q.rd == idex_q.rs1) && !(wb_fwd_src && (memwb_q.rd == idex_q.rs1))", "reg"),
@@ -76,10 +85,21 @@ MUTANTS = {
     "flush_target":   ("rvp_core", "flush_target = memwb_q.pc + 30'd1;", "flush_target = memwb_q.pc + 30'd2;", "trap"),
     "shift_funct7":   ("rvp_decode", "3'b101:  legal = (funct7 == 7'b0000000) || (funct7 == 7'b0100000);", "3'b101:  legal = 1'b1;", "trap"),
     "e_register":     ("rvp_decode", "(use_rd  && insn_i[11])", "1'b0", "trap"),
+    # What an instruction computes
+    "sra_fill":       ("rvp_alu", "(op_i == rvp_pkg::ALU_SRA) && a_i[31]", "1'b0", "sem"),
+    "slt_overflow":   ("rvp_alu", "(a_i[31] == b_i[31]) ? sum[31] : a_i[31]", "sum[31]", "sem"),
+    "bgeu_signed":    ("rvp_core", "ex_cond = !ex_ltu;", "ex_cond = !ex_lt;", "sem"),
+    "lbu_signed":     ("rvp_core", "{24{!exmem_q.funct3[2] && load_byte[7]}}", "{24{load_byte[7]}}", "sem"),
+    "lh_half":        ("rvp_core", "load_half = exmem_q.result[1] ?", "load_half = exmem_q.result[0] ?", "sem"),
+    "sb_lane":        ("rvp_core", "ex_strb  = 4'b0001 << alu_result[1:0];", "ex_strb  = 4'b0001;", "sem"),
+    "jalr_misalign":  ("rvp_core", "assign ex_exc_target = ex_ct_taken && ex_target[1];", "assign ex_exc_target = ex_ct_taken && ex_target[1] && (idex_q.ctrl.ct != rvp_pkg::CT_JALR);", "sem"),
+    "md_operand":     ("rvp_core", ".b_i     (ex_rs2_val)", ".b_i     (idex_q.op2)", "sem"),
     # CSRs, traps and interrupts
+    "jalr_bit0":      ("rvp_core", "{ex_target_sum[31:1], 1'b0}", "ex_target_sum", "csr"),
     "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "csr"),
     "csr_ro_write":   ("rvp_decode", "legal    = csr_legal;", "legal    = 1'b1;", "trap"),
     "csr_no_hold":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = load_use_hold;", "csr"),
+    "csr_hold_short": ("rvp_core", "(memwb_q.valid && (memwb_q.cls     == rvp_pkg::CLS_CSR));", "1'b0;", "csr"),
     "csr_new_value":  ("rvp_core", "(memwb_q.cls == rvp_pkg::CLS_CSR) ? csr_rdata : memwb_q.result", "memwb_q.result", "csr"),
     "csr_clear":      ("rvp_csr", "csr_wdata = csr_rdata_o & ~wb_result_i;", "csr_wdata = ~wb_result_i;", "csr"),
     "trap_mpie":      ("rvp_csr", "mpie_d        = mie_q;", "mpie_d        = 1'b1;", "csr"),
@@ -97,22 +117,66 @@ MUTANTS = {
     "region_size":    ("rvp_full_top", "(dmem_req_addr_o[31:16] == TIMER_BASE[31:16]);", "(dmem_req_addr_o[31:17] == TIMER_BASE[31:17]);", "top"),
     "timer_ready":    ("rvp_full_top", "assign core_req_ready   = sel_timer || dmem_req_ready_i;", "assign core_req_ready   = dmem_req_ready_i;", "top"),
     "merge_source":   ("rvp_full_top", "assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;", "assign core_rsp_err   = tmr_rsp_err || dmem_rsp_err_i;", "top"),
+    "error_hangs":    ("rvp_core", "assign mem_wait    = mem_pending && !dmem_rsp_valid_i;", "assign mem_wait    = mem_pending && !(dmem_rsp_valid_i && !dmem_rsp_err_i);", "live"),
     "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
 }
 TIMEOUT = 900
+TIMEOUTS = {"scov": 3600, "live": 3600}   # a divide needs 42 cycles from reset
 MUTANT_DEPTH = 24
 
 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full": (64, 106, 72, 83, 74, 92, 155, 68, 17, 18, 5, 8, 19),
-    "tiny1": (58, 84, 66, 75, 68, 84, 147, 62, 17, 18, 5),
-    "tiny2": (59, 85, 67, 77, 69, 86, 149, 63, 17, 18, 5),
-}.items() for g, n in zip(("rtl", "reg", "pc", "insn", "bus", "trap", "csr", "lat", "cover", "ccov", "lcov", "timer", "top"), row)}
+    "full":  (67, 109, 75, 86, 77, 92, 155, 71, 123, 73, 17, 18, 5, 49, 1, 8, 19),
+    "tiny1": (59, 85, 67, 76, 69, 84, 147, 63, 113, 65, 17, 18, 5, 41, 1),
+    "tiny2": (61, 87, 69, 79, 71, 86, 149, 65, 115, 67, 17, 18, 5, 41, 1),
+}.items() for g, n in zip(GROUPS, row)}
 
 
-def run(config, group, mutant=None):
+def put(path, data):
+    """Writes a file that several groups share. SBY copies these files while other groups start, so
+    one that is already right is left alone, and a new one appears complete."""
+    if not path.exists() or path.read_bytes() != data:
+        part = path.with_name(f"{path.name}.{threading.get_ident()}")
+        part.write_bytes(data)
+        part.replace(path)
+
+
+def isa_model(src, isa):
+    """riscv-formal's instruction check and models, unmodified, as one file for the group "sem".
+    RISCV_FORMAL_ALTOPS puts its substitute functions for multiply and divide into the models,
+    and into rvp_muldiv."""
+    insns = (RF / f"insns/isa_{isa}.txt").read_text().split()
+    names = [f"insns/insn_{i}.v" for i in insns] + [f"insns/isa_{isa}.v", "checks/rvfi_insn_check.sv"]
+    for f in ["checks/rvfi_macros.vh"] + names:
+        put(src / pathlib.Path(f).name, (RF / f).read_bytes())
+    defines = ["RISCV_FORMAL", "RISCV_FORMAL_NRET 1", "RISCV_FORMAL_XLEN 32", "RISCV_FORMAL_ILEN 32",
+               "RISCV_FORMAL_CHANNEL_IDX 0", "RISCV_FORMAL_ALIGNED_MEM", "RISCV_FORMAL_MEM_FAULT",
+               "RISCV_FORMAL_ALTOPS", f"RISCV_FORMAL_INSN_MODEL rvfi_isa_{isa}"]
+    put(src / "isa_model.sv", ("".join(f"`define {d}\n" for d in defines) +
+                               "".join(f'`include "{pathlib.Path(f).name}"\n' for f in ["checks/rvfi_macros.vh"] + names)).encode())
+    put(src / "isa_covers.svh", "".join(
+        f"(* hierconn *) wire \\u_xw.spec_insn_{i}_valid ;\n"
+        f"always @(posedge clk_i) if (rst_ni) c_x_{i}: cover (\\u_xw.spec_insn_{i}_valid && xw_regs && !rvfi_trap);\n"
+        for i in insns).encode())
+    return [pathlib.Path(f).name for f in ["checks/rvfi_macros.vh"] + names] + ["isa_covers.svh"]
+
+
+def finished(d, name):
+    """The marker and the run time of an earlier run in d/name, if SBY's own copies of its
+    configuration and of every source file are identical to what would run now."""
+    old = d / name
+    marker = [m for m in ("PASS", "FAIL") if (old / m).exists()]
+    if len(marker) != 1 or (old / "config.sby").read_bytes() != (d / f"{name}.sby").read_bytes():
+        return None
+    files = (d / f"{name}.sby").read_text().split("[files]\n")[1].split()
+    if any((old / f).read_bytes() != (d / f).read_bytes() for f in files):
+        return None
+    return float((old / "status").read_text().split()[2])
+
+
+def run(config, group, mutant=None, reuse=False):
     k, macro = GROUPS[group]
     d = ROOT / (f"mutants/{mutant}" if mutant else config)
     d.mkdir(parents=True, exist_ok=True)
@@ -122,7 +186,16 @@ def run(config, group, mutant=None):
     src = d / "src"
     src.mkdir(exist_ok=True)
     for f in files:
-        shutil.copy(f, src / f.name)
+        put(src / f.name, f.read_bytes())
+    files, extra = [f.name for f in files], []
+    if group in ("sem", "scov"):
+        isa = "rv32im" if config == "full" else "rv32i"
+        extra = isa_model(src, isa)
+        files.insert(0, "isa_model.sv")
+        macro += f" -DRISCV_FORMAL_ALTOPS -DPROPS_ISA_MODEL=rvfi_isa_{isa}"
+    if group in ("live", "vcov"):
+        k = k or LIVE_MAX[config] + 2
+        macro += f" -DPROPS_LIVE_MAX={LIVE_MAX[config]}"
     if mutant:
         module, old, new, _ = MUTANTS[mutant]
         text = (src / f"{module}.sv").read_text()
@@ -141,24 +214,32 @@ def run(config, group, mutant=None):
     (d / f"{name}.sby").write_text(
         f"[options]\nmode {mode}\ndepth {k}\n\n[engines]\nsmtbmc boolector\n\n[script]\n"
         "read_verilog -formal -sv " + ("" if group in OTHER else "-DRVP_RVFI ") + f"-DRVP_ASSERT -D{macro} {CONFIGS[config]} "
-        + " ".join(f.name for f in files)
-        + f"\nprep -flatten -nordff -top {top}\ncheck -assert\n"
+        + " ".join(files)
+        # Yosys makes a ROM of a case table. In the induction step the contents of a ROM would be
+        # arbitrary, so it is turned back into logic.
+        + f"\nprep -flatten -nordff -top {top}\nmemory_map -rom-only\ncheck -assert\n"
         # Cover runs carry no assertion. A mutant has to be found by the properties themselves,
         # so the statements that only help the induction (names starting with i_) are removed.
+        # The assumption in riscv-formal's check, see core_props.sv.
+        + ("chformal -assume -remove c:*u_check*\n" if extra else "")
         + ("chformal -assert -remove\n" if cover else "chformal -assert -remove c:i_* c:*.i_*\n" if mutant else "")
+        + "tee -o assumes.txt select -count t:$check r:FLAVOR=assume %i\n"
         + f"tee -o count.txt select -count t:$check r:FLAVOR={'cover' if cover else 'assert'} %i\n\n[files]\n"
-        + "\n".join(f"src/{f.name}" for f in files) + "\n")
+        + "\n".join(f"src/{f}" for f in files + extra) + "\n")
     t = time.time()
-    shutil.rmtree(d / name, ignore_errors=True)
-    try:
-        subprocess.run(["sby", "-f", f"{name}.sby"], cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       stdin=subprocess.DEVNULL, timeout=TIMEOUT)
-    except subprocess.TimeoutExpired:
-        pass
+    secs = finished(d, name) if reuse else None
+    if secs is None:
+        shutil.rmtree(d / name, ignore_errors=True)
+        try:
+            subprocess.run(["sby", "-f", f"{name}.sby"], cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           stdin=subprocess.DEVNULL, timeout=TIMEOUTS.get(group, TIMEOUT))
+        except subprocess.TimeoutExpired:
+            pass
+        secs = time.time() - t
     marker = [m for m in ("PASS", "FAIL", "UNKNOWN", "TIMEOUT", "ERROR") if (d / name / m).exists()]
     verdict = marker[0] if len(marker) == 1 else "NO MARKER"
     count = re.search(r"(\d+)", (d / name / "src/count.txt").read_text()) if (d / name / "src/count.txt").exists() else None
-    return config, group, k, verdict, count.group(1) if count else "?", time.time() - t
+    return config, group, k, verdict, count.group(1) if count else "?", secs
 
 
 def main():
@@ -169,6 +250,8 @@ def main():
     ap.add_argument("--mutants", action="store_true")
     ap.add_argument("--only", nargs="*", default=list(MUTANTS), choices=list(MUTANTS), help="with --mutants: these faults only")
     ap.add_argument("--save", action="store_true")
+    ap.add_argument("--reuse", action="store_true",
+                    help="take over finished runs whose configuration and sources are identical")
     args = ap.parse_args()
     if args.save and not args.mutants and (len(args.configs) < len(CONFIGS) or len(args.groups) < len(GROUPS)):
         raise SystemExit("props.py: --save needs every group and configuration")
@@ -183,12 +266,14 @@ def main():
         jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c]
         lines.append(f"# {'config':6s} {'group':6s} {'k':>3s} {'statements':>10s} {'result':8s} {'seconds':>7s}")
     with cf.ThreadPoolExecutor(args.jobs) as pool:
-        rows = list(pool.map(lambda a: run(*a), jobs))
+        rows = list(pool.map(lambda a: run(*a, reuse=args.reuse), jobs))
     for (c, g, mutant), (_, _, k, verdict, n, secs) in zip(jobs, rows):
         logfile = (ROOT / f"mutants/{mutant}" if mutant else ROOT / c) / g / "logfile.txt"
         log = logfile.read_text() if logfile.exists() else ""
         if mutant:
-            hit = re.search(r"failed assertion \S*?([ap]_\w+) at .*? step (\d+)", log)
+            # A property of this project by its name, one of riscv-formal's check by its line.
+            hit = (re.search(r"failed assertion core_props\._witness_\S* at rvfi_(insn_check\.sv:\d+)\S* step (\d+)", log) or
+                   re.search(r"failed assertion \S*?([ap]_\w+) at .*? step (\d+)", log))
             ok = verdict == "FAIL" and hit is not None
             lines.append(f"  {mutant:16s} {g:6s} {verdict:8s} " + (f"{hit.group(1)} at step {hit.group(2)}" if hit else "none"))
         else:
