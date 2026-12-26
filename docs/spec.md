@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 0.2 (draft for the owner's review) |
+| Revision | 0.3 (draft for the owner's review) |
 | Date | 2026-12-25 |
 | Status | No RTL exists. RTL work starts when this document is approved. |
 
@@ -13,8 +13,9 @@ fix is logged either in `docs/bugs.md` (the RTL was wrong) or in the changelog i
 
 Sections 2 to 6 are normative. Sections 7 to 13 are plans. Section 14 lists the decisions most
 worth a second opinion and is the fastest way into a review; it moves out of this document at
-revision 1.0. Revision 0.1 was reviewed by eight independent reviewers, each finding checked
-by a second reviewer; section 16 lists what changed as a result.
+revision 1.0. Revisions 0.1 and 0.2 were each reviewed by independent reviewers who worked
+from the document alone, and their findings were checked by second reviewers (for 0.1, the
+findings of seven of the eight). Section 16 gives the numbers and what changed as a result.
 
 Module and file names use the prefix `rvp_` (RISC-V, pipelined). External facts are cited by
 number in square brackets; the references are in section 17.
@@ -45,7 +46,7 @@ number in square brackets; the references are in section 17.
 - No user or supervisor mode, no PMP, no debug or trigger module, no hardware performance
   counters beyond `mcycle` and `minstret`, no unprivileged counter CSRs (Zicntr).
 - No caches and no branch prediction in the baseline. Taken control transfers are resolved in
-  EX and cost two cycles. Section 15 lists what could be added later; anything added changes
+  EX and cost two cycles in FULL. Section 15 lists what could be added later; anything added changes
   this document first.
 - No bus-standard wrapper (AXI, Wishbone, OBI). The interface in section 4 is close enough to
   OBI that a bridge is a small exercise, but none is delivered.
@@ -62,14 +63,22 @@ which top-level wrapper is used.
 | `RV32E` | 0, 1 | 16 integer registers; register fields above 15 are illegal (section 3.1) | 0 | 1 |
 | `EXT_M` | 0, 1 | multiply/divide unit present; M opcodes legal. Legal with either value of `RV32E` | 1 | 0 |
 | `MUL_STEP` | 1, 2, 4, 8, 16, 32 | multiplier bits retired per cycle (section 5.11); ignored when `EXT_M` is 0 | 8 | not used |
-| `FETCH_DEPTH` | 1, 2, 3 | fetch FIFO entries and maximum outstanding fetch requests (section 5.3) | 3 | 1 or 2, measured in M7 |
+| `FETCH_DEPTH` | 1, 2, 3 | fetch FIFO entries and maximum outstanding fetch requests (section 5.3) | 3 | 1 and 2 are both run from M1; M7 chooses one |
 | `RF_RESET` | 0, 1 | register file flops have a reset (section 6) | 0 | 1 |
 | `RESET_PC` | bits 1:0 zero | PC after reset | `0x8000_0000` | `0x0000_0000` |
 | `TIMER_BASE` (top level only) | bits 15:0 zero | base address of the timer block (section 5.13) | `0x0200_0000` | `0x0200_0000` |
 
-An illegal value or combination stops elaboration with an error. `rvp_muldiv` has one more
-parameter, the operand width `MD_WIDTH`. It is 32 in both configurations; 8 and 16 are used
-only by the unit-level checks of section 8.4, and `MUL_STEP` must divide it.
+An illegal value or combination stops elaboration with an error: each module checks its
+parameters with an elaboration-time `$error` inside a generate-if (section 7, rule 1).
+`rvp_muldiv` has one more parameter, the operand width `MD_WIDTH`. It is 32 in both
+configurations; 8 and 16 are used only by the unit-level checks of section 8.4, and `MUL_STEP`
+must divide it.
+
+What is verified in this space: FULL and TINY as tabled, TINY with both values of
+`FETCH_DEPTH`, get the whole plan of section 8. The other legal values get the parameter sweep
+of section 8.2 and nothing more, and the write-up claims nothing more for them. A `MUL_STEP`
+other than the hardened one is covered by the reduced-width checks of section 8.4 only for the
+values listed there.
 
 Compile-time defines, none of which selects a configuration:
 
@@ -185,6 +194,8 @@ Rules:
 - If a CSR instruction writes `minstret` or `minstreth`, the written value replaces the
   increment for that instruction, so the next instruction reads exactly what was written.
   A write to `mcycle` or `mcycleh` replaces the increment in the cycle the write commits.
+  In both cases the 64-bit counter as a whole does not increment, and the half that is not
+  written keeps its value.
 - `mcycle` counts every clock cycle out of reset, including stall cycles, unless
   `mcountinhibit.CY` is set. `minstret` counts instructions that retire without a trap, unless
   `mcountinhibit.IR` is set. ECALL and EBREAK trap and so are not counted.
@@ -242,7 +253,9 @@ Rules:
   the input may drop. The trap is then still taken, and the handler may find the bit clear in
   `mip`. The privileged specification permits this: the conditions "must be evaluated in a
   bounded amount of time from when an interrupt becomes, or ceases to be, pending" [1]. A
-  source is expected to hold its request until software has serviced it.
+  source is expected to hold its request until software has serviced it. In the same way, a
+  higher-priority interrupt that becomes pending after the decision does not change the
+  cause; it is taken once the handler enables interrupts again or returns.
 - The specification also requires the conditions to be evaluated "immediately following the
   execution of an xRET instruction or an explicit write to a CSR on which these interrupt
   trap conditions expressly depend" [1]. The core meets this: no instruction leaves decode
@@ -250,32 +263,39 @@ Rules:
   (section 5.12). So after a write that enables a pending interrupt, or an MRET into a state
   with one pending, the next instruction does not execute before the trap is taken.
 - Latency. Let `c` be the first cycle in which a request is visible (`mip` holds the
-  registered input, `mstatus.MIE` and the enable bit are set). The fetch request for the
-  handler is presented in cycle `c + L`. With one-cycle memories and no multiply or divide
-  in EX:
+  registered input, `mstatus.MIE` and the enable bit are set). If the request stays visible
+  until an instruction has left decode as a carrier, the fetch request for the handler is
+  presented in cycle `c + L`. With one-cycle memories and no multiply or divide in EX:
 
   | Situation in cycle `c` | `L` |
   |---|---|
   | An instruction leaves decode | 3 |
   | Load-use hold in decode (section 5.10, H5) | 4 |
-  | CSR instruction in WB, MEM or EX | 4, 5, 6 |
+  | CSR instruction in WB, MEM or EX whose write leaves the interrupt enabled | 4, 5, 6 |
   | Taken branch or jump in its first EX cycle | 5 |
-  | MRET, FENCE.I or an exception in WB, MEM or EX that leaves the interrupt enabled | 5, 6, 7 |
+  | MRET that returns with `MPIE` = 1, or FENCE.I, in WB, MEM or EX | 5, 6, 7 |
   | Decode is empty | 3 after the cycle an instruction arrives |
 
-  The maximum of the table is 7. A multiply or divide in EX adds its remaining cycles (at most
-  34), and memory wait states add theirs.
+  If several rows apply, the largest `L` applies. The maximum of the table is 7. A multiply
+  or divide in EX adds its remaining cycles (at most 34), and memory wait states add theirs.
+  The table holds for every `FETCH_DEPTH`.
+- The request does not always stay visible. An instruction already past decode in cycle `c`
+  removes it when it commits if it is an exception (trap entry clears `MIE`), a CSR write
+  that clears `mstatus.MIE` or the enable bit, or an MRET with `MPIE` = 0. The same happens
+  if the source drops its input before an instruction leaves decode. Then no carrier is
+  created, no instruction is lost, and the interrupt waits until it is requested again.
 
 ### 3.5 State after reset
 
-- PC is `RESET_PC`. All CSRs hold the reset values in section 3.2. `mip` reflects its inputs
-  from the second clock edge after reset is released.
+- PC is `RESET_PC`. All CSRs hold the reset values in section 3.2.
+- Timing after reset is counted from cycle 0, the first full clock cycle in which the core's
+  `rst_ni` is high. `mip` and `fetch_en` load at the clock edge that ends cycle 0. So `mip`
+  shows the interrupt inputs from cycle 1 on, and the first fetch request, for `RESET_PC`,
+  is presented in cycle 1 (section 5.3).
 - The integer registers `x1` to `x31` hold unknown values after reset when `RF_RESET` is 0,
   and 0 when it is 1. Software must write a register before reading it in either case.
   (`x0` always reads 0.)
-- No bus request is made while reset is asserted. The first fetch request, for `RESET_PC`, is
-  presented in the cycle after the first rising clock edge at which reset is released
-  (section 5.3).
+- No bus request is made while reset is asserted.
 
 ### 3.6 Implementation-defined choices, collected
 
@@ -294,7 +314,7 @@ Rules:
 | PMP CSRs | Absent (illegal) | Zero PMP entries |
 | Reserved and unimplemented encodings, non-existent CSRs | Illegal-instruction exception | Behaviour is otherwise unspecified |
 | RV32E encodings naming `x16` to `x31` | Illegal-instruction exception | Reserved by the ISA |
-| Interrupt taken although its `mip` bit has dropped since the decision | Possible (section 3.4) | Privileged specification [1] |
+| Interrupt taken although its `mip` bit has dropped, or a higher-priority interrupt has become pending, since the decision | Possible; `mcause` reports the cause chosen in the decision cycle (section 3.4) | Privileged specification [1] |
 | `x1` to `x31` at reset | Unknown with `RF_RESET` = 0, zero with 1 | The ISA does not define them |
 
 ## 4. Interfaces
@@ -320,19 +340,21 @@ released synchronously to `clk_i`; the top-level wrappers contain the synchronis
 Both memory interfaces use the same two-channel protocol: a request channel with valid and
 ready, and a response channel with valid only. The owner column says who must keep each rule:
 the core (asserted on the core in simulation and formal) or the slave (assumed in formal,
-asserted against the testbench memory models in simulation).
+asserted against the testbench memory models in simulation). Two entries are marked
+structural: they are properties of the logic, not of a trace, and section 8.4 says how they
+are checked.
 
 | Rule | Owner | Statement |
 |---|---|---|
 | P1 | both | A request is transferred on a rising clock edge at which `req_valid` and `req_ready` are both 1. |
 | P2 | core | Once `req_valid` is 1 it stays 1, and the request payload stays unchanged, until the request is transferred. The core never withdraws or changes a request it has presented. |
-| P3 | core | `req_valid` never depends combinationally on `req_ready` of the same interface. The slave may make `req_ready` depend on `req_valid`. `req_ready` is unconstrained while `req_valid` is 0 and may fall again before a transfer. |
+| P3 | core (structural) | `req_valid` never depends combinationally on `req_ready` of the same interface. The slave may make `req_ready` depend on `req_valid`. `req_ready` is unconstrained while `req_valid` is 0 and may fall again before a transfer. |
 | P4 | slave | Every transferred request gets exactly one response: one cycle with `rsp_valid` = 1. Responses come in request order. `rsp_valid` is 1 only for a transferred request that has not been answered. |
 | P5 | slave | A response comes no earlier than the cycle after its request was transferred. There is no upper bound in the protocol; the verification environment assumes one (section 8). |
 | P6 | core | There is no response back-pressure. The core is always able to take a response to a request it has made. |
-| P7 | slave | `rsp_rdata` and `rsp_err` are meaningful only when `rsp_valid` is 1. When `rsp_err` is 1 the access failed and `rsp_rdata` is ignored. |
-| P8 | both | During reset the core drives `req_valid` to 0. A slave drops any outstanding request when it is reset and holds `req_ready` at 0 while it is in reset. A slave must be out of reset no later than the core. |
-| P9 | slave | The slave must not make `rsp_valid` or `rsp_err` depend combinationally on `req_valid` or the request payload. (A response belongs to an earlier request, so a correct slave has no reason to.) |
+| P7 | core | `rsp_rdata` and `rsp_err` are meaningful only when `rsp_valid` is 1, and when `rsp_err` is 1 the access failed. The core uses `rsp_rdata` and `rsp_err` only when `rsp_valid` is 1 and ignores `rsp_rdata` when `rsp_err` is 1; a slave may drive anything on them otherwise. |
+| P8 | both | During reset the core drives `req_valid` to 0. Whenever the core is reset, every slave is reset too, or guarantees by other means that no response to a request transferred before the reset is delivered after the core leaves reset. A slave drops every outstanding request when it is reset and holds `req_ready` and `rsp_valid` at 0 while it is in reset. A slave is never put into reset while the core is out of reset. It may leave reset later than the core; the core then waits for `req_ready`. |
+| P9 | slave (structural) | The slave must not make `rsp_valid` or `rsp_err` depend combinationally on `req_valid` or the request payload. (A response belongs to an earlier request, so a correct slave has no reason to.) |
 
 While `req_valid` is 0 the request payload is not meaningful.
 
@@ -374,9 +396,11 @@ accepted at once but its response takes two cycles.
 - Fetches are speculative. The core fetches from addresses it never executes and silently
   discards the responses; an error response to a discarded fetch has no effect. A fetch
   address is either sequential or the target of a control transfer that executes unless an
-  older data access faults. Sequential over-fetch reaches at most `FETCH_DEPTH` words beyond a
-  taken branch or jump and `FETCH_DEPTH` + 2 words beyond an instruction that traps, an MRET
-  or a FENCE.I. Whatever answers on the instruction interface must therefore be free of read
+  older data access faults. Sequential over-fetch reaches at most `FETCH_DEPTH` - 1 words
+  beyond a taken branch or jump (the branch itself holds one of the `FETCH_DEPTH` slots until
+  the edge before its redirect) and `FETCH_DEPTH` + 1 words beyond an instruction that traps,
+  an MRET or a FENCE.I (two younger instructions can sit in EX and MEM while it travels to
+  WB). Whatever answers on the instruction interface must therefore be free of read
   side effects, and must answer addresses with nothing behind them with an error, not with a
   hang.
 
@@ -430,6 +454,10 @@ intended to be two gates deep. Every other core output is a function of register
 particular the instruction request does not depend on any input in the same cycle, which is
 the reason for the third FIFO entry (section 5.3).
 
+Every output also depends asynchronously on `rst_ni`, through the reset pins of the flops
+that drive it. The structural check of section 8.4 leaves asynchronous reset arcs out of the
+comparison.
+
 If place and route shows this path limiting the clock, the fallback is to forbid the overlap,
 which costs one cycle for a memory instruction that directly follows another one. That would
 be a specification change, and its cost would be measured before it is adopted.
@@ -454,7 +482,10 @@ module. All of it is absent from the synthesised design.
 
 **CSR groups**, each with `_rmask`, `_wmask`, `_rdata` and `_wdata`: `mstatus`, `misa`, `mie`,
 `mip`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, `mcountinhibit` (32 bits each), and
-`mcycle` and `minstret` (64 bits each, as the framework requires).
+`mcycle` and `minstret` (64 bits each, as the framework requires). No other CSR has a group.
+The riscv-formal configuration names four of the twelve (section 8.4); the others are read by
+the project-owned properties and by the lockstep checker. A CSR without a group is checked
+through the value its read puts on `rvfi_rd_wdata`.
 
 **Extension signals for lockstep simulation** (not part of the framework):
 
@@ -483,7 +514,9 @@ Conventions:
 - `rvfi_rs1_rdata` and `rvfi_rs2_rdata` are the operand values the instruction used (after
   forwarding). A register the instruction does not read is reported with address 0. The data
   is 0 whenever the address is 0. An exception detected in EX or MEM still reports the
-  operands it was evaluated with; one detected in IF or ID reports 0 for both.
+  register addresses and operand values it was evaluated with. One detected in IF or ID
+  (causes 1, 2, 3 and 11) reports address 0 and data 0 for both registers, whatever the
+  instruction bits are.
 - `rvfi_rd_wdata` is 0 whenever `rvfi_rd_addr` is 0, including `rd` = `x0` on a normal
   instruction.
 - `rvfi_mem_addr` is the word address (bits 1:0 zero) and the masks are byte lanes, matching
@@ -505,22 +538,29 @@ interrupt.
 | Signal | Dir | Description |
 |---|---|---|
 | `clk_i` | in | Clock. |
-| `rst_ni` | in | Reset pad signal, active low. May be asserted and released at any time; must be held low for at least four clock cycles, which is enough for the two-flop synchroniser to see it whatever the phase. |
-| `rst_sync_no` | out | The synchronised reset the core uses, for slaves that must leave reset together with the core (rule P8). |
+| `rst_ni` | in | Reset pad signal, active low. May be asserted and released at any time. It must be held low for at least four clock cycles: that covers the minimum pulse width of the flops' reset pins with margin and gives the slaves time to be reset (rule P8). |
+| `rst_sync_no` | out | The reset the core uses: it falls asynchronously with the pad and rises synchronously to `clk_i`. For slaves that have to be reset together with the core (rule P8). |
 | `irq_ext_i` | in | External interrupt, level, asynchronous. Synchronised with two flops. |
 | `imem_*` | | The instruction interface of section 4.3, unchanged. |
 | `dmem_*` | | The data interface of section 4.4, without the requests the timer takes. |
 | `rvfi_*` | out | The trace port of section 4.7, passed through, only with `RVP_RVFI`. |
 
-- The internal reset is released on the second rising clock edge after the pad reset is
-  released. The first fetch request follows one cycle later.
+- The internal reset is released at the second rising clock edge after the pad reset is
+  released, or at the third if the pad is released too close to the first edge for the
+  first synchroniser flop to catch it. Cycle 0 of section 3.5 starts at that edge, and the
+  first fetch request is presented in cycle 1.
+- Interrupt timing at the macro boundary: `irq_ext_i` passes two synchroniser flops before
+  the `mip` register. The timer interrupt is registered once in the timer block and once in
+  `mip`; the software interrupt is the `msip` register bit, registered once more in `mip`.
+- The timer block uses the same synchronised reset as the core.
 - A data request whose address lies in the 64 KiB region at `TIMER_BASE` goes to the timer and
   does not appear on the `dmem` pins. All other requests go to the pins unchanged. Responses
   from the two sources are merged; at most one is outstanding, so they cannot collide.
 - `irq_timer_i` and `irq_soft_i` of the core come from the timer block.
 - Combinational input-to-output dependence at the macro boundary: `dmem_rsp_valid_i` and
   `dmem_rsp_err_i` to `dmem_req_valid_o`, as in section 4.6, now through the response merge,
-  rule S1 and the region select: a few gates.
+  rule S1 and the region select: a few gates. The asynchronous dependence of every output on
+  the reset pad is as in section 4.6.
 - Long paths the decode creates: from the EX adder through the 16-bit region compare to
   `dmem_req_valid_o`, and from the same compare through the selected ready into the stall
   logic of section 5.8. Both are candidates for the timing work of section 9.1.
@@ -584,6 +624,8 @@ flowchart LR
     commit -. commit flush, 4 cycles .-> fpc
 ```
 
+The cycle counts on the two flush arrows are for `FETCH_DEPTH` = 3 (section 5.14).
+
 What each stage does and the state it owns:
 
 | Stage | Work | State |
@@ -613,9 +655,11 @@ Pipeline register fields (the RVFI observer keeps its own copies of what it repo
 The result field carries, by class: the ALU, mul/div or link value; the data address in
 EX/MEM and the load data in MEM/WB for a load; the write operand (register value or
 immediate) for a CSR instruction; and for an exception carrier the value for `mtval` that is
-not the PC, placed there by the stage that created the carrier (instruction bits for cause 2,
-target for cause 0, data address for causes 4 to 7). Causes 1 and 3 take `mtval` from the PC
-field.
+not the PC: the target for cause 0, the data address for causes 4 to 7 and the instruction
+bits for cause 2. A cause 2 carrier is created in ID, which has no result field; it carries
+the instruction word in the ID/EX immediate field and EX passes it unchanged into the result.
+At trap entry `mtval` is selected by cause: the result field for causes 0, 2 and 4 to 7;
+`{PC, 2'b00}` for causes 1 and 3; zero for cause 11 and for every interrupt carrier.
 
 ### 5.2 Commit model
 
@@ -646,13 +690,14 @@ This is the idea the rest of the control logic hangs on.
 5. Everything in IF, ID, EX and MEM is speculative and can be discarded by clearing valid
    bits. No stage other than WB needs an undo mechanism.
 
-Consequences worth stating:
+Consequences worth stating (the cycle counts are for `FETCH_DEPTH` = 3 with one-cycle
+memories; section 5.14 has the other depths):
 
 - CSR instructions read and write the CSR atomically in WB. There is no CSR forwarding and no
   CSR hazard logic beyond the hold. The price is three lost cycles per CSR instruction.
 - A trap costs the same four cycles regardless of the stage that detected the exception.
-- The branch redirect from EX is speculative like everything else before WB. If an older
-  instruction then flushes, the commit flush overrides it.
+- The branch redirect from EX is speculative like everything else before WB. If the load or
+  store directly ahead of it then faults, the commit flush in the next cycle overrides it.
 - Cost of an interrupt round trip with a handler that uses five CSR instructions: 5 cycles for
   the entry, 3 for each CSR instruction and 4 for MRET, 24 lost cycles in all.
 
@@ -663,7 +708,8 @@ State: `fetch_en`; `fetch_pc`, the address of the next request that will be kept
 `head_pc`, the PC of the entry at the FIFO head; the outstanding count (requests transferred
 and not yet answered) and the discard count (how many of those will be dropped), both in the
 range 0 to `FETCH_DEPTH`; and a hold register for a request that has been presented but not
-accepted, with a flag saying it predates a redirect.
+accepted, with a flag saying it predates a redirect. A *held* request is one presented in an
+earlier cycle and not yet transferred.
 
 Timeline with a one-cycle memory: a request is transferred in cycle `t`, its response is
 written into the FIFO at the end of cycle `t + 1`, and the instruction is decoded in cycle
@@ -673,8 +719,8 @@ is why an EX-resolved transfer costs the textbook two cycles.
 
 Rules:
 
-- **Enable.** `fetch_en` is 0 in reset and becomes 1 at the first rising clock edge after
-  reset is released. No request is presented while it is 0.
+- **Enable.** `fetch_en` is 0 in reset and becomes 1 at the clock edge that ends cycle 0
+  (section 3.5). No request is presented while it is 0.
 - **Request.** A new request is presented when FIFO entries in use plus all outstanding
   requests (kept or to be discarded) is less than `FETCH_DEPTH`. A held request stays
   presented until it is transferred (rule P2). The decision uses registered state only; it
@@ -683,26 +729,37 @@ Rules:
   `FETCH_DEPTH`.
 - With `FETCH_DEPTH` = 3 and a one-cycle memory this sustains one instruction per cycle: in
   steady state one entry is in use and one request is outstanding. With two entries the same
-  rule delivers two instructions every three cycles. That is the reason for the third entry.
+  rule delivers two instructions every three cycles, and with one entry one instruction every
+  three cycles. That is the reason for the third entry.
 - **Transfer.** When a kept request is transferred, `fetch_pc` advances by 4.
 - **Response.** A response is written to the FIFO tail, unless the discard count is not zero,
   in which case it is dropped and the discard count decreases. A response that arrives while
   nothing is outstanding is ignored.
 - **Head.** The FIFO head is the IF/ID pipeline register. `head_pc` advances by 4 when the
   head instruction leaves ID.
-- **Redirect to T** (from EX or from WB; WB has priority). In the redirect cycle:
+- **Redirect to T** (from EX or from WB). The two never occur in the same cycle, because
+  section 5.5 suppresses the EX redirect while WB holds a flush-class instruction; `rvp_fetch`
+  still gives WB priority, so that its behaviour is defined for any input. In the redirect
+  cycle:
   1. The FIFO is emptied and `head_pc` becomes T.
   2. A response that arrives in this cycle is dropped. The new discard count is the number of
      requests transferred before this cycle that are still unanswered after it.
   3. With no held request: the request for T is presented in this cycle if fewer than
-     `FETCH_DEPTH` requests are outstanding, otherwise in the first later cycle in which that
-     holds. If it is transferred, `fetch_pc` becomes T + 4; until then `fetch_pc` is T.
+     `FETCH_DEPTH` requests are outstanding in the registered count at the start of the cycle
+     (a response arriving in this cycle does not lower it), otherwise in the first later
+     cycle in which that holds. If it is transferred, `fetch_pc` becomes T + 4; until then
+     `fetch_pc` is T.
   4. With a held request: rule P2 forbids changing it. It stays presented; when it is
      transferred, in this cycle or later, it is added to the discard count and `fetch_pc`
      does not advance. `fetch_pc` becomes T and T is requested after it.
   5. A second redirect that arrives while T itself is held treats T as in rule 4.
-- With a one-cycle memory rule 3 never delays the target when `FETCH_DEPTH` is 2 or 3. With
-  `FETCH_DEPTH` = 1 the target waits for the response of a request already in flight.
+- When rule 3 delays the target. A redirect from EX is never delayed by it: the redirecting
+  instruction held a FIFO entry until the edge before its first EX cycle, so fewer than
+  `FETCH_DEPTH` requests are outstanding. (Rule 4 can still make it wait behind a held
+  request.) A commit flush can find `FETCH_DEPTH` requests outstanding when the instruction
+  memory is slow, or, with `FETCH_DEPTH` = 1, when data wait states let the next fetch start
+  shortly before the flush; the target then waits for one response. With one-cycle memories
+  on both interfaces the target is never delayed at any `FETCH_DEPTH`.
 - **Guarantee.** After a redirect to address T, the next instruction ID sees is the one
   fetched from T, with PC T.
 
@@ -713,6 +770,11 @@ Rules:
 - Register file read, two ports, combinational. If WB is writing the register being read in
   the same cycle, the read returns the MEM/WB result register instead (write-through).
   `x0` reads 0. The values are stored in ID/EX at the edge on which the instruction leaves ID.
+  The bypass data is the MEM/WB result register, not the write-port data. The two differ
+  when WB holds a CSR instruction (the result register holds the CSR write operand, `rd`
+  receives the old CSR value), so the bypassed value is wrong in that cycle. That is
+  harmless, because the CSR hold lets no instruction leave ID while a CSR instruction is in
+  WB; the fact is asserted (section 8.4).
 - An instruction that arrives with its fetch error bit set becomes an exception carrier with
   cause 1. An illegal instruction becomes a carrier with cause 2, ECALL with cause 11, EBREAK
   with cause 3.
@@ -721,7 +783,8 @@ Rules:
   exceptions.
 - A carrier of either kind keeps its PC and its valid bit and loses every action: no register
   write, no memory access, no branch, no mul/div, no CSR access. It only travels to WB.
-- Load-use hold and CSR hold (section 5.8).
+- Load-use hold and CSR hold (section 5.8). Both are evaluated on the instruction as decoded,
+  before any conversion to an interrupt carrier.
 
 ### 5.5 EX: execute
 
@@ -737,10 +800,14 @@ Rules:
 - **Redirect.** A taken branch, JAL or JALR that is not a carrier and whose target is aligned
   redirects IF to the target, provided neither MEM nor WB holds a flush-class instruction
   (the same registered condition as rule S1). The redirect is raised once, in the first cycle
-  the instruction spends in EX, even if EX then has to wait; a flag in EX records that it has
-  been raised.
+  the instruction spends in EX, even if EX then has to wait. A flag in EX records that the
+  first cycle has passed. It is set at the end of that cycle whether the redirect was raised
+  or suppressed, so a suppressed redirect is never raised later (the instruction is squashed
+  in that cycle or the next).
 - **Alignment checks.** A control transfer with a misaligned target, or a load or store with a
-  misaligned address, turns the instruction into an exception carrier (causes 0, 4, 6).
+  misaligned address, turns the instruction into an exception carrier (causes 0, 4, 6). This
+  takes effect in the same cycle: the instruction makes no data request (rule S1, condition
+  1), raises no redirect and does not wait in EX.
 - **Mul/div.** Section 5.11. The instruction stays in EX until the unit signals done.
 - **Data request.** A load or store that is not a carrier presents its request from EX when
   rule S1 allows (section 5.8). The instruction moves to MEM in the cycle the request is
@@ -785,7 +852,7 @@ A stage is *valid* when it holds an instruction (carriers count), otherwise it h
 |---|---|
 | `mem_wait` | MEM holds an instruction whose data request has been transferred and `dmem_rsp_valid_i` is 0. |
 | `ex_wait` | EX holds a mul/div instruction that is not done, or EX holds a load or store (not a carrier) whose request is not transferred in this cycle. |
-| `id_wait` | Load-use hold: EX holds a load with destination `rd` (not `x0`), and the instruction in ID reads `rd` as `rs1` or `rs2`. Or CSR hold: EX, MEM or WB holds a CSR instruction that is not a carrier. |
+| `id_wait` | Load-use hold: EX holds an instruction whose ID/EX class is load (whether or not its address turns out to be misaligned) with destination `rd` (not `x0`), and the instruction in ID, as decoded, reads `rd` as `rs1` or `rs2`. The register reads are the ones RVFI reports (section 4.7): an entry with its fetch-error bit set, or an illegal word, reads nothing. The hold applies whether or not an interrupt is requested. Or CSR hold: EX, MEM or WB holds a CSR instruction that is not a carrier. |
 
 **Advance rules** (stalls are rigid: a stage that cannot advance holds everything behind it)
 
@@ -816,14 +883,16 @@ interface.
 
 **Flushes**
 
-| Flush | Raised by | Squashes | Restart | Lost cycles |
+| Flush | Raised by | Squashes | Restart | Lost cycles (`FETCH_DEPTH` = 3) |
 |---|---|---|---|---|
 | Redirect | EX: taken branch, JAL, JALR | the FIFO (including the instruction in ID), in-flight fetches | target | 2 |
 | Commit flush | WB: any flush-class instruction | the FIFO, in-flight fetches, EX, MEM | from WB (section 5.2) | 4 |
 
 - A commit flush overrides waits. It can never find an instruction in MEM that is waiting for
   a data response, because rule S1 would not have let that instruction make its request.
-- A commit flush has priority over a redirect in the same cycle.
+- A redirect from EX and a commit flush never occur in the same cycle (section 5.5); this is
+  asserted. A commit flush can follow a redirect by one cycle (H25). That happens only when
+  the load or store directly ahead of a taken transfer gets an error response.
 - A commit flush aborts a mul/div operation in progress.
 
 ### 5.9 Forwarding
@@ -843,20 +912,20 @@ Store data is an operand like any other and uses the same muxes; it is needed in
 that is where the request is made.
 
 Both forwarding sources are registers. Case 2 excludes loads: the load-use hold and the rigid
-stall rule guarantee that the instruction in EX never needs the result of a load that is
-still in MEM. CSR instructions are excluded from both cases because of the CSR hold: while one
-is in MEM or WB, EX holds a bubble, so there is nothing to forward to, and the exclusion
-keeps the CSR read multiplexer out of the forwarding paths. Both facts are asserted in the
-RTL and checked formally.
+stall rule guarantee that the instruction in EX never needs the result of an instruction of
+class load that is still in MEM. CSR instructions are excluded from both cases because of the
+CSR hold: while one is in MEM or WB, EX holds a bubble, so there is nothing to forward to, and
+the exclusion keeps the CSR read multiplexer out of the forwarding paths. Both facts are
+asserted in the RTL and checked formally.
 
 ### 5.10 Hazard table
 
-| # | Situation | Resolution | Cost in cycles |
+| # | Situation | Resolution | Cost in cycles (`FETCH_DEPTH` = 3, one-cycle memories) |
 |---|---|---|---|
 | H1 | EX needs a register written by the instruction in MEM (not a load) | Forward the EX/MEM result | 0 |
 | H2 | EX needs a register written by the instruction in WB | Forward the MEM/WB result | 0 |
 | H3 | Both MEM and WB write the register EX needs | MEM wins (it is the younger producer) | 0 |
-| H4 | ID reads a register that WB writes in the same cycle | Write-through of the MEM/WB result | 0 |
+| H4 | ID reads a register that WB writes in the same cycle | Write-through of the MEM/WB result. Not relied on while WB holds a CSR instruction: nothing leaves ID then (H13) | 0 |
 | H5 | ID needs a register written by a load that is in EX | Load-use hold: hold ID, bubble into EX; the value is then forwarded from WB | 1 |
 | H6 | An instruction waits in EX while the producers of its operands leave MEM and WB | Operand capture: forwarded values are written back into ID/EX every waiting cycle | 0 |
 | H7 | Taken branch, JAL or JALR in EX | Redirect: squash ID and in-flight fetches | 2 |
@@ -874,10 +943,10 @@ RTL and checked formally.
 | H19 | Load from an address written by a store just ahead | None needed: accesses reach the bus one at a time, in program order | 0 |
 | H20 | `x0` as source or destination | Never forwarded, never written, always reads 0 | 0 |
 | H21 | Branch or jump in EX behind a flush-class instruction | Redirect suppressed; the instruction is squashed by the commit flush | none |
-| H22 | Taken branch or jump held in EX by `mem_wait` | Redirect raised once, in the first EX cycle | 2 plus the wait |
+| H22 | Taken branch or jump held in EX by `mem_wait` | Redirect raised once, in the first EX cycle | the larger of 2 and the wait: the target is fetched while the branch waits |
 | H23 | Consumer of a load that is still waiting in MEM, two instructions behind it or behind a bubble | Rigid stall: it reaches EX when the load reaches WB | wait states only |
 | H24 | Mul/div finishes while MEM waits; mul/div aborted by a commit flush | The unit holds its result until the instruction leaves EX; an abort returns it to idle | wait states only |
-| H25 | Redirect or commit flush with fetch responses outstanding or arriving in the same cycle; commit flush one cycle after a redirect | Section 5.3, redirect rules 2 to 5 | 0 with a one-cycle memory |
+| H25 | Redirect or commit flush with fetch responses outstanding or arriving in the same cycle; commit flush one cycle after a redirect | Section 5.3, redirect rules 2 to 5 | 0 with one-cycle memories on both interfaces |
 | H26 | Redirect while a fetch request is presented but not accepted | The old request is completed and its response discarded, then the target is requested | wait states |
 
 ### 5.11 Multiply/divide unit
@@ -979,19 +1048,24 @@ machine timer and the software interrupt at the addresses of the conventional CL
 - `mtime` increases by 1 every clock cycle. `irq_timer_i` is the registered value of
   `mtime >= mtimecmp` (unsigned, 64 bits), so no interrupt is pending out of reset. The
   clock frequency is not known to the hardware; software converts ticks to time.
-- A write to a word of `mtime` replaces the increment in that cycle for that word: strobed
-  bytes take the written value, the other bytes of the word keep theirs.
+- A write to either word of `mtime` replaces the increment of the whole 64-bit counter in
+  that cycle: the strobed bytes take the written value and every other byte of both words
+  keeps its value. (The same rule as for `mcycle`, section 3.2.)
 - Requests in the timer's 64 KiB region go to the timer and never appear on the macro's data
   pins. Any other offset in the region returns an error response.
 - The timer accepts a request at once and responds in the next cycle, like a one-cycle RAM.
-  Writes use the byte strobes. Reads return the whole word.
+  Writes use the byte strobes and take effect at the clock edge at which the request is
+  transferred. Reads return the whole word as it was in the cycle the request was
+  transferred.
+- The timer is reset by the same synchronised reset as the core.
 - Cost: the region decode sits behind the EX adder on the request-valid pin and on the ready
   path into the stall logic (section 4.8).
 
 ### 5.14 Cycle costs
 
-These follow from the sections above and are the figures the directed tests check, in the
-zero-wait memory mode.
+These follow from the sections above. The table and the formula are for `FETCH_DEPTH` = 3
+with one-cycle memories on both interfaces, that is, for FULL with the zero-wait memory
+model. They are the figures the directed cycle-cost tests check (section 8.2).
 
 | Event | Cycles lost |
 |---|---|
@@ -1003,9 +1077,9 @@ zero-wait memory mode.
 | MRET, FENCE.I | 4 |
 | Synchronous exception entry | 4, counted from the trapping instruction's commit |
 | Interrupt entry | 5 (the displaced instruction's slot plus 4) |
-| Everything else with a one-cycle memory | 0 |
+| Everything else | 0 |
 
-So, with a one-cycle memory:
+So:
 
 `CPI = 1 + 2 * f_taken + 1 * f_loaduse + 4 * f_mul + 34 * f_div + 3 * f_csr + 4 * f_flush`
 
@@ -1013,6 +1087,18 @@ where each `f` is the fraction of executed instructions of that kind. With 12% t
 transfers and 5% load-use pairs the formula gives about 1.3 before multiplies and divides;
 branch-heavy code (up to 20% taken, 10% load-use) reaches 1.5. These are estimates from the
 formula. The measured figure comes from the benchmark runs in milestone M5.
+
+**Other depths.** With `FETCH_DEPTH` = 2 or 1 the fetch unit delivers two instructions or one
+instruction every three cycles (section 5.3). The base is then 1.5 or 3 cycles per
+instruction, and the idle fetch slots absorb part of each cost. With one entry the costs are
+fixed: 0 for a taken transfer and for a load-use pair, 1 for a CSR instruction, 2 for MRET,
+FENCE.I and an exception entry, 5 for an interrupt entry, and two cycles less than in the
+table for a multiply or a divide. With two entries each cost is the three-entry figure or one
+less, depending on where the instruction falls in the fetch pattern of two requests and a
+gap, so no fixed figure is specified. These figures come from cycle models of the rules
+written during the review of revision 0.2, not from RTL. The one-entry figures are checked by
+directed tests when a configuration runs with `FETCH_DEPTH` = 1, and section 16 records any
+correction.
 
 ## 6. Reset and unknown values
 
@@ -1045,8 +1131,11 @@ at their reset values, `fetch_pc` and `head_pc` equal to `RESET_PC`.
      front of every D input, and on IHP it would need the tie cell as well.
   3. Gate-level simulation starts from a fully known state, apart from the register file, and
      one RTL style serves both libraries.
-- The price on sky130 is 5 um^2 for each of roughly 1,000 payload flops: about 5,000 um^2,
-  an estimated 2 to 3% of the macro's cell area. That is accepted for reason 3.
+- The price on sky130 is 5 um^2 for each flop that would otherwise need no reset (pipeline
+  payloads, fetch FIFO words and mul/div data registers, roughly 500 to 550 flops): about
+  2,500 to 2,800 um^2, an estimated 1 to 2% of the macro's cell area. The CSRs, the timer,
+  the PCs and the control flops need their reset values anyway. That is accepted for
+  reason 3.
 - The register file is the exception, controlled by `RF_RESET`. It is the largest block of
   flops (992 in FULL), so on sky130 leaving it unreset saves about another 5,000 um^2. On IHP
   it is reset, for reason 1. Both settings are measured in the physical-design milestones and
@@ -1055,9 +1144,17 @@ at their reset values, `fetch_pc` and `head_pc` equal to `RESET_PC`.
 **Unknown values.** With `RF_RESET` = 0 the register file holds unknown values until written.
 An unknown register value can enter EX through any instruction that reads the register,
 including a wrong-path instruction that is later squashed behind a flush-class instruction.
-A squashed instruction cannot pass it on: it makes no data request (rule S1), raises no
-redirect (section 5.5) and writes nothing. For instructions that do execute, the start-up
-code writes `x1` to `x31` before anything reads them. Checks:
+A squashed instruction cannot pass it on to architectural state or to the data bus: it makes
+no data request (rule S1) and writes nothing. It raises no redirect either, with one
+exception: a branch or jump directly behind a load or store raises its redirect before that
+access is known to fault, because the gate of section 5.5 uses registered state (section
+4.3). If such a branch or jump reads a register that was never written, the fetch address,
+and for a conditional branch the fetch state behind it, are unknown in a four-state
+simulation, although the architectural result is still right. The start-up code therefore
+writes `x1` to `x31` before the first load or store and before anything reads them. Every
+test program obeys this, and check 2 below relies on it. The redirect is deliberately not
+gated on `dmem_rsp_err_i`: that would add an input-to-output path to the instruction request
+(section 4.6). Checks:
 
 1. RTL simulation under Verilator with the register file initialised to random values,
    different on every seed, with the lockstep comparison on (the reference model is given the
@@ -1065,7 +1162,8 @@ code writes `x1` to `x31` before anything reads them. Checks:
 2. A four-state RTL run under Icarus Verilog and the gate-level simulation of the final
    netlist, both from reset, asserting that from the first clock edge after reset release
    neither request valid is ever unknown, and that no output qualified by a valid is unknown
-   while that valid is 1.
+   while that valid is 1. The programs include a load and a store that receive error
+   responses, each directly followed by a JALR and by a taken conditional branch.
 3. A reset in the middle of a run, at RTL and at gate level, followed by a normal run.
 4. A count of flop cell types in the synthesised netlist, which must show unreset flops in
    the register file only.
@@ -1082,7 +1180,7 @@ evidence of a different kind: they start every unreset flop from an arbitrary va
 | `rtl/rvp_core.sv` | `rvp_core` | The pipeline: stage registers, forwarding, stall and flush control |
 | `rtl/rvp_fetch.sv` | `rvp_fetch` | IF: request generation, fetch FIFO, redirect handling |
 | `rtl/rvp_decode.sv` | `rvp_decode` | Instruction decoder and immediate generator (combinational) |
-| `rtl/rvp_regfile.sv` | `rvp_regfile` | 31 or 15 registers, two read ports with write-through, one write port |
+| `rtl/rvp_regfile.sv` | `rvp_regfile` | 31 or 15 registers, two read ports, one write port. The write-through mux has its own bypass-data input, driven with the MEM/WB result (section 5.4) |
 | `rtl/rvp_alu.sv` | `rvp_alu` | ALU and barrel shifter (combinational) |
 | `rtl/rvp_muldiv.sv` | `rvp_muldiv` | Multiply/divide unit |
 | `rtl/rvp_csr.sv` | `rvp_csr` | CSR registers, trap entry and return, interrupt request |
@@ -1105,9 +1203,25 @@ Coding rules:
      with parameters, enumerations, packed structs and functions, package items named with
      explicit scope (`rvp_pkg::name`), struct-typed ports, size casts, unpacked arrays,
      `.name` port connections, generate-if, `for` loops in `always_ff`, `casez`, `$clog2`,
-     signed multiplication.
-   - Rejected by the Yosys front end, so not used: `import` in any position, and `return` in
-     a function (the result is assigned to the function name instead).
+     signed multiplication, an elaboration-time `$error` inside generate-if (the parameter
+     checks of section 2), and immediate `assert` and `cover` statements in a block clocked
+     by `clk_i` and enabled by `rst_ni`.
+   - Rejected by the Yosys front end, so not used: `import` in any position, `return` in a
+     function (the result is assigned to the function name instead), and
+     `assert (...) else $error(...)`.
+   - Rejected by Icarus Verilog and by the Yosys front end, so not used in anything they
+     read: `bind` and `assert property`. Verilator accepts `bind`, and rule 4 uses it in a
+     file only Verilator reads.
+   - Stops SBY, so not used: assertions in the else branch of a block that has an
+     asynchronous reset.
+   - Tool behaviour the build scripts allow for. Verilator reports an elaboration-time
+     `$error` as the warning USERERROR and builds past it when warnings are not fatal, so
+     every Verilator command passes `-Werror-USERERROR`. An assertion block reads `rst_ni`
+     in a clocked block, which Verilator reports as SYNCASYNCNET; lint therefore runs twice,
+     once without `RVP_ASSERT` and with every warning on, and once with `RVP_ASSERT` and that
+     one warning off. Icarus prints a failed assertion and exits with status 0, so the run
+     scripts search its log. The self-test builds a variant with a false assertion and
+     requires both simulators and SBY to report it.
    - Not used by rule: `unique` and `priority` (the Yosys front end turns them into
      attributes that can make synthesis differ from simulation; plain `case` with a `default`
      arm is used), interfaces, assignment patterns (`'{...}`), `inside`, type parameters,
@@ -1116,10 +1230,13 @@ Coding rules:
    synthesised code, no tristates.
 3. Sequential logic only in `always_ff` with the reset style of section 6. Combinational logic
    in `always_comb` or `assign`, with defaults assigned first so no path can infer a latch.
-4. Assertions are guarded by `RVP_ASSERT`; coverage lives in a separate module bound from the
-   testbench. The synthesised design contains neither. The number of assertions in the
-   elaborated formal design is checked against the expected count, so a wrong macro name
-   cannot silently remove them.
+4. Assertions are guarded by `RVP_ASSERT` and use the form measured under rule 1.
+   Pipeline-event coverage lives in a separate module that the testbench attaches to the core
+   with a `bind` statement in a file only the Verilator build reads; nothing that Yosys or
+   Icarus reads uses a hierarchical reference. The protocol checker is an ordinary module
+   instantiated on the interface pins. The synthesised design contains none of these. The
+   number of assertions in the elaborated formal design is checked against the expected
+   count, so a wrong macro name cannot silently remove them.
 5. One module per file, the file named after the module, with a header comment saying which
    section of this document it implements.
 6. The Tiny Tapeout wrapper is written so that the plain Yosys Verilog front end accepts it
@@ -1136,7 +1253,7 @@ covered by which layer. Detailed test lists live in `docs/verification.md`, writ
 | Layer | Device under test |
 |---|---|
 | riscv-formal and project properties | `rvp_core` in both configurations; `rvp_fetch`, `rvp_muldiv` and `rvp_timer` alone for unit properties |
-| RTL simulation: directed tests, architecture tests, random lockstep, benchmarks | `rvp_full_top` with `RVP_RVFI`. For the TINY core configuration, the same wrapper with the TINY parameters |
+| RTL simulation: directed tests, architecture tests, random lockstep, benchmarks | `rvp_full_top` with `RVP_RVFI` from M3 on. `rvp_core` with `RVP_RVFI` in M1 and M2, before the CSRs and the timer exist, and afterwards for the tests that drive all three interrupt inputs directly (section 8.2). For the TINY core configuration, the same two devices with the TINY parameters |
 | TINY system tests | the Tiny Tapeout top with flash and RAM models |
 | Gate level | the `rvp_full_top` netlist (no RVFI); the Tiny Tapeout top netlist |
 
@@ -1150,9 +1267,13 @@ attaches through DPI; Icarus runs are self-checking only.
   generator, new requests accepted while earlier responses are pending); and slow (long
   fixed delays, for timeout and liveness testing). Address ranges can be configured to
   return error responses.
-- The protocol checker is bound on both interfaces. It asserts the core's rules on the DUT
-  and the slave's rules on the testbench's own memory models, so a broken model cannot
-  hide a bug. The same module supplies the assumptions in the formal wrappers.
+- The protocol checker is instantiated in the testbench on the pins of both interfaces (it
+  is not bound; section 7, rule 1). It asserts the core's rules on the DUT and the slave's
+  rules on the testbench's own memory models, so a broken model cannot hide a bug. The same
+  module is instantiated in the formal wrappers, where its slave-side rules become
+  assumptions. For rule P7 the memory models drive random values, and in the Icarus runs
+  unknown values, on the response data and error signals whenever the rule lets the core
+  ignore them.
 - A bus scoreboard checks that every transferred data request matches exactly one RVFI
   record, in order: address, direction, strobes, write data, and the lanes read.
 - Programs end by writing to a `tohost` address; a watchdog ends a hung simulation as a
@@ -1172,7 +1293,10 @@ program; store data and load data are compared.
   the trap with the same cause and retires nothing; then it clears the bits again. This is
   the method of the lowRISC Ibex co-simulation environment [7], adapted to upstream Spike,
   which has no hook for it: the trap-without-retirement case is detected from the
-  reference's own instruction counter. The stepping method is prototyped at the start of M1.
+  reference's own instruction counter. The stepping method has been tried on the pinned
+  Spike: `scripts/selftest/spike_step.cc`, part of `make test`, steps Spike as a library and
+  shows a synchronous trap, a bus error injected by the harness and an interrupt injected
+  through `mip` each taking one step in which nothing retires.
 
 **Reference-model reconciliation.** The reference is upstream Spike at the pinned commit,
 built with the ISA string of section 2, privilege modes `m`, zero PMP regions, zero triggers
@@ -1203,7 +1327,7 @@ fix-ups is visible.
 | Layer | What | Purpose |
 |---|---|---|
 | Unit | ALU, mul/div, fetch unit under random protocol stimulus, decoder against a table, timer registers and compare across the 32-bit boundary, address decode and error response | Find datapath bugs where they are cheap to debug |
-| Directed | Hand-written assembly, self-checking and run in lockstep: one test per hazard-table row (H1 to H26), per exception cause, per interrupt source with the arrival time swept over every cycle of a fixed instruction sequence, CSR access rules, the cycle costs of section 5.14 | Each rule in sections 3 to 5 has a test that fails if the rule is broken; 8.8 says how that is demonstrated |
+| Directed | Hand-written assembly, self-checking and run in lockstep: one test per hazard-table row (H1 to H26), per exception cause, per interrupt source with the arrival time swept over every cycle of a fixed instruction sequence and with the input dropped again before the decision (during a CSR hold, a load-use hold and a divide) and after it (carrier in EX, MEM and WB), CSR access rules, the cycle costs of section 5.14 | Each hazard row, exception cause and interrupt source has a directed test; 8.8 measures on seeded faults how well the layers detect broken rules |
 | Architecture tests | The official `riscv-arch-test` suites (details below) | Conformance to the ISA as RISC-V International tests it |
 | riscv-tests | The `rv32ui`, `rv32um`, `rv32mi` assembly tests from `riscv-software-src/riscv-tests`, FULL only | A second, independent test source |
 | Random | Constrained-random programs from a generator in this repository (section 8.3), in lockstep, each program under several memory timing seeds | Find the interactions nobody wrote a directed test for |
@@ -1212,8 +1336,22 @@ fix-ups is visible.
 | Gate level | Final netlist with the PDK cell models (section 9.1) | Synthesis and place and route preserved function; reset really initialises the design |
 
 Every test list runs in both the zero-wait and the random memory mode, except the cycle-cost
-tests, which are defined for zero-wait only. Both configurations run in every regression from
-M1 on; TINY is not left for the end.
+tests, which are defined for the zero-wait mode and `FETCH_DEPTH` = 3 and so run on FULL
+(section 5.14). With the TINY parameters the directed tests check function, the interrupt
+latencies of section 3.4, which hold at every depth, and the one-entry costs of section 5.14
+when `FETCH_DEPTH` is 1. Both configurations run in every regression from M1 on, TINY with
+`FETCH_DEPTH` = 1 and with 2; TINY is not left for the end.
+
+**Interrupt stimulus by device.** On `rvp_full_top` the testbench drives only `irq_ext_i`.
+The timer interrupt is positioned by the program through `mtimecmp`, in steps of one cycle,
+and the software interrupt through `msip`. Sweeps that move all three inputs cycle by cycle,
+and the random stimulus on all three, run on `rvp_core`.
+
+**Parameter sweep.** A short regression (unit checks, the directed set and a short random
+run) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
+= 0, `RV32E` = 1 with `EXT_M` = 1, `FETCH_DEPTH` 1 and 2 with the FULL parameters, and
+`RF_RESET` inverted in each configuration. Each parameter check of section 2 is also shown to
+stop elaboration, with one illegal value per parameter.
 
 **Applicability.** A test for a feature that section 3 declares absent is *not applicable*.
 That is decided in this document or in `docs/verification.md` before the test is first run,
@@ -1227,6 +1365,18 @@ different from skipping a test that fails. Known cases, from reading the test so
 | `rv32mi` `pmpaddr` | not applicable | no PMP (section 1.2) |
 | `rv32mi` `breakpoint` | not applicable | writes `tselect` and expects no trap; no trigger module (section 3.6) |
 | every riscv-tests test on TINY | not applicable | the stock environment uses `x16` to `x31` |
+
+A hazard row that cannot occur in a given memory mode or at a given `FETCH_DEPTH` is handled
+the same way: decided in advance from the rules, and confirmed by the row's cover point.
+
+| Case | Rows that cannot occur | Tested instead |
+|---|---|---|
+| Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 until the multiply/divide unit exists | a directed test with ready and response delays fixed by the test |
+| TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11: one instruction enters EX every third cycle | the same directed tests in the random and slow memory modes |
+| TINY with `FETCH_DEPTH` = 2, zero-wait | H3: three instructions are never in adjacent stages | the same |
+
+A directed test for a hazard row counts as passed only if the row's cover point was hit in
+that run.
 
 The table is completed for every test of the three suites, and for the architecture-test
 groups, before the first RTL run of the milestone that needs it. The riscv-tests and
@@ -1279,16 +1429,20 @@ configurations and every constraint in it can be explained. "Constrained" means:
   followed by a use at distance 1, 2 and 3; back-to-back memory instructions; branches whose
   operands come from the instruction just before; mul/div followed by a dependent instruction;
   CSR instructions next to anything; illegal instructions; ECALL and EBREAK.
-- CSR accesses come from an allow-list that is exactly the table of section 3.2 minus the
-  rows of the reconciliation table in 8.1.
-- Interrupt stimulus comes from the testbench at random cycles, with handlers that return.
+- CSR accesses come from an allow-list built from the table of section 3.2: every CSR in it
+  is read and written, except where a row of the reconciliation table in 8.1 says never
+  generated or kept out of lockstep. Rows that restrict values (`mtvec`, `mcause`) restrict
+  what is written.
+- Interrupt stimulus comes from the testbench at random cycles, with handlers that return
+  (section 8.2 says which inputs are driven on which device).
 - Register reservation keeps the stack pointer and the handler's scratch registers intact.
 - For TINY the generator restricts itself to `x0` to `x15`; the upper-register traps are
   tested by self-checking programs.
 
 Regression size is set in M5 from measured simulation speed so that the full random regression
-finishes in under an hour on this machine. The seeds are fixed in the repository so the run is
-reproducible; a separate target uses fresh seeds and logs any seed that fails.
+finishes in under an hour on the development machine (section 13). The seeds are fixed in the
+repository so the run is reproducible; a separate target uses fresh seeds and logs any seed
+that fails.
 
 A generator written by the designer shares the designer's blind spots. Section 8.8 describes
 how its ability to find bugs is measured, and the rule under which a second, independent
@@ -1307,15 +1461,25 @@ reported as "no counterexample at depth N", with N stated per check. The word "p
 reserved for properties that pass in SBY's `prove` mode (k-induction), and then k is stated.
 The short answer to "is the core formally verified" is therefore: each instruction's effect
 and the register, PC and bus consistency are checked exhaustively over inputs up to a stated
-depth from reset; the interface and control properties listed below are proven by induction
-where the table says so; the multiply and divide arithmetic is tested, not proven.
+depth from reset; the interface and control properties listed below are attempted by
+induction, and `docs/formal.md` records for each whether it is proven (engine, k) or bounded
+(depth); the multiply and divide arithmetic is tested, not proven.
 
 **Configuration.** `isa rv32im` for FULL, one retirement channel, with the framework defines
 `RISCV_FORMAL_ALIGNED_MEM` and `RISCV_FORMAL_MEM_FAULT`, `RISCV_FORMAL_ALTOPS` for the M
 checks, and two bus observers for the bus checks. The wrapper leaves free: instruction words,
 read data, request readiness, response delay, error responses and the three interrupt inputs.
-It assumes the slave rules P4, P5, P7 and P9 through the protocol checker, and a bound on
-response delay and on request acceptance only in the liveness and hang checks.
+It assumes the slave rules P4 and P5 through the protocol checker, and a bound on response
+delay and on request acceptance only in the liveness and hang checks. P7 is a rule for the
+core: the response data and error inputs stay free whenever the rule lets the core ignore
+them. P9, like P3, is structural (end of this section). The slave half of P8 is a constraint
+on how reset is wired, not a checker property.
+
+The `[csrs]` section of the configuration names `mscratch`, `mtval`, `mcycle` and `minstret`
+only. Every CSR named there needs its own group on the trace port and gets a `csrw` check;
+the framework's `csr_spec` option is not used, because it adds every standard CSR. `misa` is
+not named: the instruction models then take the extensions as present, which is what the
+constant `misa` of section 3.2 says.
 
 | Check | Establishes (within its depth) |
 |---|---|
@@ -1328,8 +1492,18 @@ response delay and on request acceptance only in the liveness and hang checks.
 | `fault` | A faulting access traps, writes nothing, reports the fault masks and sets `mcause` to 1, 5 or 7 |
 | `bus_imem`, `bus_dmem` and their fault variants | What RVFI reports about fetched instructions and memory data is what was on the bus |
 | `csrw` | CSR instruction semantics for `mscratch`, `mtval`, `mcycle`, `minstret` |
-| `csrc_any`, `csrc_inc`, `csrc_zero`, `csrc_const` | `mscratch` reads back what was written; the counters do not decrease; the read-only-zero CSRs and the identification registers read their constants |
+| `bus_dmem_io_read`, `bus_dmem_io_write`, `bus_dmem_io_order` with every data address declared I/O, if the check sources allow that configuration (settled in M1) | Each retired access is one bus access, in order. The project-owned property under rule S1 below states the same and does not depend on this |
+| `csrc_any` | `mscratch` reads back what was written |
 | `cover` | Reachability of the checked events, to show the assumptions are not vacuous |
+
+Three framework checks that revision 0.2 planned are not used. `csrc_inc` fails on a correct
+core whose counters are writable: it tolerates a decrease only when the read retires in the
+cycle after the write, and here the CSR hold puts several cycles between the two (the second
+reviewer reproduced the failure pattern on the framework's own reference core with a longer
+window). `csrc_zero` cannot fail when the trace port reports legalised values, as section
+4.7 specifies, because its own assumption is then never met. And `csrc_zero` and `csrc_const`
+each need a trace group for the CSR they name, which the read-only-zero and identification
+registers do not have. Project-owned properties below take their place.
 
 **Depths.** A hand-written cover task without the framework's step skipping finds the first
 cycle at which the checked event can happen; the depth is that plus enough cycles for the
@@ -1343,7 +1517,8 @@ about cycle 41, so the four divide and remainder checks need at least that plus 
 allowance, and the liveness window must exceed 35 plus the fairness bound plus a refill. The
 consistency checks (`reg`, `pc_fwd`) at ordinary depths see a divide in progress but not its
 completion; completion is covered by a property on the unit's handshake. If a check at these
-depths does not finish within four hours on this machine, the fallback is a formal-only
+depths does not finish within four hours on the development machine, the fallback is a
+formal-only
 parameter that shortens the unit's iteration count while keeping the handshake; section 5.11
 and `docs/formal.md` then say so, and the full-length handshake is checked on the unit alone.
 
@@ -1351,7 +1526,8 @@ Known limits of riscv-formal that this project covers another way:
 
 1. **Multiply and divide arithmetic.** The M checks run with `RISCV_FORMAL_ALTOPS`: the core
    and the model both replace the product or quotient with a cheap function of the operands,
-   because SAT solvers cannot handle 32-bit multiplication. The checks then establish, within
+   because SAT-based bounded checks of 32-bit multiplication do not finish in practical
+   time. The checks then establish, within
    the bound, that the unit takes the right operands, delivers its result to the right
    register and stalls the pipeline correctly. They do not establish that the arithmetic is
    right. That is covered by:
@@ -1368,8 +1544,11 @@ Known limits of riscv-formal that this project covers another way:
    tested, not proven. The checks are rerun for the `MUL_STEP` chosen in M6.
 2. **CSRs with read-only or WARL bits** (`mstatus`, `mie`, `mip`, `mtvec`, `mepc`, `mcause`,
    `misa`, `mcountinhibit`). The trace port reports the legalised value, and the framework's
-   `csrw` check has no per-CSR mask, so these get project-owned checks: for each, the value
-   read after a write equals the written value under the mask of section 3.2.
+   `csrw` check has no per-CSR mask, so these get project-owned checks: for each writable
+   register, the value read by the next CSR instruction that reads it equals the written
+   value under the mask of section 3.2, provided no trap entry and no MRET lies between the
+   two; for `misa` and `mip` a write leaves the value read unchanged (`misa` constant, `mip`
+   equal to the registered inputs).
 3. **Trap and interrupt behaviour.** riscv-formal checks each reported record against its
    model and the PC chain between records, except across a record with `rvfi_intr`. It
    cannot detect an instruction lost or executed twice around an interrupt, and it does not
@@ -1380,7 +1559,9 @@ Known limits of riscv-formal that this project covers another way:
    supported instruction list retires without a trap, and separate properties give these
    instructions their specified effect.
 5. **RV32E.** riscv-formal has no RV32E model. TINY is checked with the RV32I models under the
-   assumption that the checked instruction names only `x0` to `x15`, plus a property that an
+   assumption that the instructions a check looks at name only `x0` to `x15` (the checked
+   instruction in the `insn` checks; every CSR-instruction record in `csrc_any`, which
+   otherwise takes a trapping `csrrw x17, mscratch, x1` for a write), plus a property that an
    instruction whose register fields, as listed per format in section 3.1, exceed 15 traps
    with cause 2 and changes no register and no CSR.
 
@@ -1389,28 +1570,52 @@ and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
 
 - Interface: rules P2, P6 and P8 on both interfaces; at most `FETCH_DEPTH` fetch requests and
   at most one data request outstanding; the fetch FIFO never overflows; after a redirect the
-  next instruction delivered is the target.
+  next instruction delivered is the target; a redirect from EX and a commit flush are never
+  raised in the same cycle.
 - Rule S1: no data request is presented while an older instruction in MEM or WB is flush
   class; a commit flush never coincides with an instruction in MEM that is waiting for a
   response; every transferred data request belongs to an instruction that commits or itself
-  faults.
-- Forwarding: EX never needs the result of a load in MEM; EX holds a bubble whenever MEM or
-  WB holds a CSR instruction.
+  faults; each record with a memory mask or a fault mask corresponds to exactly one
+  transferred data request, in order, and no transferred request lacks a record.
+- Forwarding: EX never needs the result of an instruction of class load in MEM; EX holds a
+  bubble whenever MEM or WB holds a CSR instruction; no instruction leaves ID in a cycle in
+  which WB holds a CSR instruction that is not a carrier; when an instruction leaves ID and
+  WB writes a register it reads, the operand stored equals the value written.
+- CSRs without a trace group: a CSR instruction that retires without a trap at `0x310`,
+  `0x323` to `0x33F`, `0xB03` to `0xB1F` or `0xB83` to `0xB9F` reports `rvfi_rd_wdata` = 0;
+  at `0xF11`, `0xF12`, `0xF14` and `0xF15` it reports 0 and at `0xF13` it reports 1; a CSR
+  instruction that would write at `0xF11` to `0xF15` traps; a write to a writes-ignored CSR
+  retires without a trap and changes no CSR group.
+- Counters: for consecutive records n and n+1, the `minstret` value read at n+1 equals the
+  value after n, plus 1 if record n retired without a trap, did not write `minstret` or
+  `minstreth`, and `mcountinhibit.IR` was 0 before it. The `mcycle` value read at n+1 equals
+  the value after n plus the number of cycles in which `mcountinhibit.CY` was 0, counted
+  from the commit cycle of n (left out if n wrote `mcycle` or `mcycleh`) up to but not
+  including the commit cycle of n+1.
 - `x0` is never written. At most one commit per cycle.
 - Traps: at an exception entry `mepc` equals `rvfi_pc_rdata` of the trapping record, and
   `mcause`, `mtval` and `mstatus` have the values of section 3.3; `rvfi_intr` is 1 exactly on
   the first record after a trap entry, and its PC is `{mtvec.BASE, 2'b00}` as it was at the
   entry; MRET has the effect of section 3.3.
 - Interrupts: at an interrupt entry `mepc` equals `rvfi_pc_wdata` of the last reported
-  record; `mstatus.MIE` and the enable bit of the reported cause were 1 in the commit cycle,
-  and the cause was pending in the decision cycle; after an MRET or a CSR write that leaves
-  an enabled interrupt pending, with stable inputs, the next event is the interrupt entry and
-  not another instruction; the latency bound of section 3.4, under the fairness assumptions.
+  record; `mstatus.MIE` and the enable bit of the reported cause were 1 in the commit cycle;
+  the cause was pending in the decision cycle, and no higher-priority cause was pending and
+  enabled in that cycle; an interrupt carrier that reaches WB enters the trap with the cause
+  it carries, whatever `mip` holds by then; a request that is gone before any instruction
+  leaves decode causes no trap and loses no instruction; after an MRET or a CSR write that
+  leaves an enabled interrupt pending, with stable inputs, the next event is the interrupt
+  entry and not another instruction; and the latency of section 3.4: if `irq_req` is 1 from
+  cycle `c` until an instruction leaves decode, the fetch request for the handler is
+  presented no later than the table says, plus the remaining mul/div cycles and the fairness
+  bounds.
 - Mul/div handshake at full length: start, busy, done and abort.
 
 **Rules outside what simulation or bounded checks can see.** P3 and the claim of section 4.6
 are structural. `make test` extracts every combinational input-to-output path from the
-synthesised netlist and fails unless the list is exactly the documented one.
+synthesised netlist, leaving out asynchronous reset arcs, and fails unless the list is
+exactly the documented one. P9 is structural on the slave side: the formal wrappers drive the
+response inputs from unconstrained signals with no path from the request outputs, and the
+testbench memory models, the timer and the TINY bridge drive them from registers.
 
 ### 8.5 Coverage
 
@@ -1418,7 +1623,8 @@ synthesised netlist and fails unless the list is exactly the documented one.
   regression, per configuration. The observer, the testbench and assertion-only code are
   excluded from the denominator by file, and the exclusion list is in `docs/coverage.md`.
 - Functional coverage has two mechanisms. Pipeline events are counted by cover statements in
-  a module bound to the core. Architectural bins (instruction, operand class, cause, CSR) are
+  a module bound to the core under Verilator (section 7, rule 4). Architectural bins
+  (instruction, operand class, cause, CSR) are
   counted by a table-driven model over the RVFI trace, so they do not depend on the
   simulator's coverage features. The report script compares the number of bins found with
   the number planned, and a coverage warning that drops a bin is an error.
@@ -1428,7 +1634,11 @@ synthesised netlist and fails unless the list is exactly the documented one.
   - every exception cause; every interrupt source, crossed with the class of instruction it
     displaced and with what EX and MEM were doing (waiting or not);
   - each wait condition alone and every pair together;
-  - redirect and commit flush in the same cycle, and in consecutive cycles;
+  - a redirect suppressed because MEM or WB holds a flush-class instruction (H21), and a
+    commit flush in the cycle after a redirect; the two in the same cycle cannot occur and
+    are covered by an assertion instead;
+  - an interrupt input dropped before the decision (during a CSR hold, a load-use hold and a
+    divide) and after it (carrier in EX, MEM and WB);
   - back-to-back memory accesses for all four load/store orders, with and without an error on
     the first;
   - an instruction one and two places behind a CSR instruction that reads its `rd`;
@@ -1463,14 +1673,14 @@ synthesised netlist and fails unless the list is exactly the documented one.
 | PC sequencing, flushes | yes | | yes | `pc_fwd` | redirect delivers the target |
 | Exceptions: cause, `mepc`, `mtval` | yes | yes | yes | `ill`, `fault` | trap-entry properties |
 | Interrupts | yes | yes | yes | none beyond record consistency | entry, enable, ordering and latency properties |
-| CSR access rules | yes | yes | yes, within the allow-list | `csrw`, `csrc_*` for plain CSRs | masked CSR checks; absent addresses trap |
-| Memory protocol, core side | | | yes (protocol checker) | `bus_*` | P2, P6, P8, S1; P3 structural |
-| Memory protocol, slave side | | | checker on the testbench models | assumed | assumed |
+| CSR access rules | yes | yes | yes, within the allow-list | `csrw` for `mscratch`, `mtval` and the counters; `csrc_any` for `mscratch` | masked CSR checks; constants of the CSRs without a trace group; counter increments; absent addresses trap |
+| Memory protocol, core side | | | yes (protocol checker, bus scoreboard) | `bus_*` | P2, P6, P7, P8, S1; one transfer per reported access; P3 structural |
+| Memory protocol, slave side | | | checker on the testbench models | P4 and P5 assumed | P4 and P5 assumed; P9 structural |
 | No hang | watchdog | watchdog | watchdog | `liveness`, `hang` | |
 | Timer, address decode, synchronisers | unit and directed tests on `rvp_full_top` | interrupt group | yes | | timer unit properties |
 | TINY bridge, GPIO, wrapper | unit tests against independently written flash and RAM models; system runs | | system runs | | bounded check at the bridge boundary with a small address width |
 | Trace port does not affect the core | pin traces of the builds with and without `RVP_RVFI` are identical on the directed set | | | | |
-| Netlist passes the gate-level set with the RTL pin trace | section 9.1 | | | | |
+| Netlist passes the gate-level set with the RTL pin trace | sections 9.1 and 9.2 | | | | |
 
 ### 8.8 Checking the checkers
 
@@ -1480,7 +1690,14 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
   UNKNOWN, TIMEOUT, ERROR or a missing marker fails `make test`; the generated makefile's exit
   status is not used, because it is zero for a failing check. The solver's pre-check for
   contradictory assumptions is never disabled. Each assumption set has a cover that reaches
-  the checked event.
+  the checked event. For every generated check the assumption block of its `.sby` file is
+  extracted and compared with a table (check name to assumptions) kept in `docs/formal.md`;
+  a difference fails `make test`. The table shows that the fairness bounds appear only in
+  `liveness` and `hang`, and the `x0` to `x15` assumption only in the TINY `insn` and
+  `csrc_any` checks.
+- **Tools.** The self-test builds a variant of its small design with one assertion made
+  false and requires both simulators and SBY to report it, runs an SBY cover check, and
+  requires every tool to reject an illegal parameter value with the check's own message.
 - **Lockstep.** An error-injection switch corrupts one DUT value at a chosen retirement and
   the run must report a mismatch at that retirement.
 - **Seeded faults.** In M4 and M5, 10 to 20 hand-written RTL faults taken from the hazard
@@ -1545,14 +1762,25 @@ with every Fmax:
 | Clock uncertainty, derating, clock transition | the flow's defaults for this PDK (0.25 ns, 5%, 0.15 ns), stated explicitly |
 | Input and output delay | 20% of the period each, maximum; a stated minimum for hold |
 | Driving cell and output load | stated |
-| Maximum transition, capacitance, fanout | the library's limits, applied at signoff too |
+| Maximum transition, capacitance, fanout | 0.75 ns, 0.2 pF and 10: the flow's values for this library (the liberty file's own transition limit is 1.5 ns), the same for implementation and signoff |
 | Exceptions | the reset pad and the external interrupt pad to their synchronisers |
 
-The virtual clock needs care in this flow: after clock-tree synthesis the flow marks every
-clock as propagated, which removes a network latency set on the virtual clock and would
-mis-time every port path by the clock insertion delay. The SDC therefore gives the virtual
-clock a source latency equal to the measured insertion delay, and the clock report and one
-port path are checked to confirm it is applied.
+The virtual clock needs care in this flow. Unless the SDC says otherwise, the flow marks
+every clock as propagated after clock-tree synthesis, which removes a network latency set on
+the virtual clock and would mis-time every port path by the clock insertion delay. The
+virtual clock therefore carries a source latency instead. The insertion delay differs between
+the slow and the fast corner (by roughly a factor of two on this library, to be measured), so
+the latency is set per corner: for signoff the SDC selects it by the corner name the flow
+passes to each timing run (`_CURRENT_CORNER_NAME`), from a table generated from the clock
+report of the previous signoff run of the same configuration. The implementation steps use
+the value of the flow's default corner. A signoff result counts only if at every corner the
+table value is within 50 ps of the insertion delay measured in that run; otherwise the table
+is regenerated and the signoff timing step is rerun on the same layout. Before clock-tree
+synthesis the real clock has no insertion delay yet, so output paths are optimised with the
+latency as extra slack and input paths with it as a penalty. That bias is accepted and
+stated; port paths are closed by the repair steps after clock-tree synthesis and after
+routing. The latency used is printed per corner with every port-limited period, and one
+input path and one output path are checked by hand at the slow and at the fast corner.
 
 Because the memory request outputs come from EX-stage logic (sections 4.4 and 5.5), the worst
 path may be a port path whose slack depends on the 20% budget. Two quantities are therefore
@@ -1573,7 +1801,7 @@ straps stay below the top metal layer so that a parent design can route power ov
 The measured arrival time of each output group and required time of each input group at the
 slow corner are published with the macro (section 4.2, timing note).
 
-**Sweep.** In stages, one run at a time until memory use on this machine is known:
+**Sweep.** In stages, one run at a time until memory use on the development machine is known:
 
 1. Synthesis strategies compared with the flow's synthesis-exploration mode (minutes).
 2. Clock period swept at one utilisation, from relaxed to failing, to find where timing
@@ -1671,6 +1899,13 @@ limited to the layers the shuttle allows. For the open shuttle [5]:
   it is and does not call it more.
 - Local TINY runs use the LibreLane version of the shuttle's build action, not the version
   used for FULL, and the two sets of results are tabled separately with their versions.
+- Gate-level simulation for TINY follows the template's recipe: Icarus Verilog 13.0, the
+  unpowered final netlist and the PDK's cell models (`sg13cmos5l_stdcell.v` and
+  `sg13cmos5l_udp.v`). These models have no unit-delay mode, so the run is zero-delay. The
+  pass criteria are those of section 9.1: the self-check result and a pin trace identical to
+  the RTL run. A zero-delay netlist can race through the clock-tree buffers, so the smoke
+  and reset tests run a second time with the models' specify delays and the typical-corner
+  SDF; a difference between the two runs is treated as a bug.
 
 ## 10. TINY configuration (provisional)
 
@@ -1687,8 +1922,8 @@ and chosen a tile budget.
 | Tile | 202.08 x 154.98 um; blocks of 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4 |
 | Pins | `clk`, `rst_n`, 8 inputs, 8 outputs, 8 bidirectional |
 | Price | EUR 80 per tile. Tiles alone ship no chip: a chip on a demo board is EUR 300 more (EUR 100 for one subsidised board per individual), plus EUR 15 shipping. Fees exclude taxes and duties |
-| Working system, total before tax | 12 tiles (6x2 or 3x4): EUR 1,095 with the subsidised board, EUR 1,295 without. 8 tiles (4x2): EUR 775 or 975. Both include the EUR 20 memory Pmod |
-| Availability | 178 of 560 tiles free on the day of reading; 240 held by programmes until a week before the deadline. No carry-over to a later shuttle |
+| Working system, total before tax | 12 tiles (6x2 or 3x4): EUR 1,095 with the subsidised board, EUR 1,295 without. 8 tiles (4x2): EUR 775 or 975. Both include the memory Pmod, which is bought separately for EUR 20 with tax included |
+| Availability | 178 of 560 tiles free on the day of reading. 240 more are held by programme reservations: 112 return to general sale a week before the deadline, 128 are held until the deadline. No carry-over to a later shuttle |
 | Flow | LibreLane 3.1.0 through the Tiny Tapeout GitHub action. Designs are published under an Apache-2.0-compatible licence in a public repository |
 | I/O speed and pad delay | not published for this pad frame |
 | Next shuttles | GF180 in April 2027, sky130 in May 2027 (estimates, not open yet) |
@@ -1725,12 +1960,27 @@ and chosen a tile budget.
 - GPIO: eight outputs, eight inputs, memory mapped. A UART can be bit-banged on them in
   software; a hardware UART transmitter is an option if area allows.
 
+**Address map** (provisional with the rest of this section). Address bits 31:26 must be zero
+and bits 25:24 select the region. `RESET_PC` is the start of the flash.
+
+| Region | Addresses | Instruction interface | Data interface |
+|---|---|---|---|
+| Flash | `0x0000_0000` to `0x00FF_FFFF` | read | read; a write gets an error response |
+| RAM | `0x0100_0000` to `0x017F_FFFF` (one 8 MB device) | error response | read and write |
+| Timer | `0x0200_0000` to `0x0200_FFFF` (`TIMER_BASE`) | error response | section 5.13 |
+| GPIO | `0x0300_0000` outputs, `0x0300_0004` inputs | error response | read and write |
+| Anything else | | error response | error response |
+
 **Bridge requirements**, from the memory datasheets and the experience of earlier Tiny Tapeout
 designs [5]; the bridge's flop estimate is revised from this list before the tile decision:
 
 - SPI command framing only; no dependence on a mode left behind by another project on the
   same chip.
-- After reset: wait 150 us, then send the reset sequence (`66h`, `99h`) to each RAM.
+- After reset: wait 150 us, then send the reset sequence (`66h`, `99h`) to each RAM, first in
+  quad framing and then in SPI framing, so that a RAM left in quad mode by another project is
+  reset as well (to be confirmed against the RAM datasheet in M7).
+- A data read in the flash region (constants, initialised data) closes the open fetch stream
+  and sends a read command with the data address; the next fetch opens a new stream.
 - Flash reads need the quad-enable bit; the bridge checks it and falls back to single-bit
   reads if it is clear.
 - A flash read is closed before any RAM access. Each RAM transaction keeps chip select low
@@ -1742,31 +1992,38 @@ designs [5]; the bridge's flop estimate is revised from this list before the til
 **Throughput.** Estimates for SCK at half the clock, to be measured on the bridge model in M7:
 a sequential instruction costs about 16 clocks; a taken branch or a commit flush about 60 (a
 new command and address); a load or store about 120 (close the flash read, run the RAM
-transaction, re-open the flash read). Behind a serial memory the pipeline is idle most of
+transaction, re-open the flash read), and a data read of the flash about the same. Behind a
+serial memory the pipeline is idle most of
 the time and gains nothing over a multicycle core. TINY exists to show that one codebase can
 be configured, verified and physically implemented for a second, very different target; it
 is not the architecture to choose for Tiny Tapeout alone, and the write-up says so. Rule P2
-means the bridge cannot abandon a fetch: with `FETCH_DEPTH` = 2 every taken transfer first
-completes one dead sequential read; with 1 it wastes none, but each instruction waits longer
-for its fetch to start. Both are measured and the value recorded with the numbers.
+means the bridge cannot abandon a fetch. With `FETCH_DEPTH` = 2 every taken transfer first
+completes one dead sequential read, and a commit flush (trap, interrupt entry, MRET, FENCE.I)
+up to two, one in flight and one held. With 1 a taken transfer wastes none and a commit flush
+one, but each instruction waits longer for its fetch to start. Both depths are measured and
+the value chosen is recorded with the numbers.
 
 ### 10.3 Size estimate
 
 These are estimates from other people's measured results, not measurements of this design.
 
-- Flops: about 1,440 (register file 480, pipeline registers about 330, fetch about 135, CSRs
-  about 270 including the two 64-bit counters, timer about 130, bridge and GPIO about 90).
-- On this library a flop is 49 um^2 and a two-input NAND 7.3 um^2, about 1.7 to 1.8 times
-  the sky130 areas. Two measured designs bound the estimate: a multicycle RV32E system with
-  CSRs, timer, UART and the same memory Pmod on this shuttle is 130,000 um^2 after synthesis
-  with 989 flops and fills a 4x2 block at 60%; a five-stage RV32I core with a QSPI bridge and
-  no CSRs needed 6x2 on sky130.
+- Flops: about 1,440 to 1,460 (register file 480, pipeline registers about 330, fetch about
+  135, CSRs about 270 including the two 64-bit counters, timer about 130, bridge and GPIO
+  about 90, or about 110 with the address decode and the flash data path of section 10.2).
+- On this library a flop is 49 um^2 and a two-input NAND 7.3 um^2, about twice the sky130 reset
+  flop (25.0) and NAND (3.75). Whole designs synthesised for both libraries came out 1.7 to 1.8
+  times larger in the two cases found. Two measured designs bound the estimate: a multicycle
+  RV32E system with CSRs, timer, UART and the same memory Pmod on this shuttle is 130,000 um^2
+  after synthesis with 989 flops and fills a 4x2 block at 60%; a five-stage RV32I core with a
+  QSPI bridge and no CSRs needed 6x2 on sky130.
 - For TINY that gives roughly 160,000 to 215,000 um^2 after synthesis and about 20% more
   after place and route. A 4x2 block has 260,000 um^2 of core area, which would be 73 to
   100% full; designs on this process have routed at 65 to 74%. A 6x2 block (393,000 um^2) or
   a 3x4 block (444,000 um^2, nearly square) would be 43 to 66% full.
-- So the plan is 12 tiles, 6x2 or 3x4, and 4x2 is not expected to close without removing
-  something the privileged specification requires.
+- So the plan is 12 tiles, and 4x2 is not expected to close without removing something the
+  privileged specification requires. 6x2 is the first choice, the shape the measured
+  five-stage design used; 3x4 is the alternative if the shuttle's layout has a free position
+  for a block four tiles high.
 - Trying a tile size costs nothing: the harden either closes or it does not. The first TINY
   place-and-route result replaces this section's estimates with a measurement.
 
@@ -1781,8 +2038,10 @@ These are estimates from other people's measured results, not measurements of th
 4. Submission needs a public repository under an Apache-2.0-compatible licence. The Tiny
    Tapeout build runs LibreLane in a container by default; this machine has no container
    runtime in the Linux environment, so the local TINY builds will try the tool's
-   non-container mode inside the Nix environment already installed, and if that fails a
-   container runtime has to be installed or enabled.
+   non-container mode inside a second Nix environment built from the LibreLane 3.1.0 tag
+   (section 9.2; its tools have to be downloaded or built), and if that fails a container
+   runtime has to be installed or enabled. This is tried with the unmodified template project
+   in M1, not left for M7.
 
 ## 11. Benchmarks
 
@@ -1821,13 +2080,13 @@ criterion.
 | | Milestone | Scope | Exit criteria |
 |---|---|---|---|
 | M0 | Specification | | This document approved by the owner. Tool environment rebuilt from the setup script; self-test and environment check pass. |
-| M1 | Base ISA | RV32I without the SYSTEM opcode and FENCE.I, both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing. | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, H15, H19 to H23, H25 and H26 pass in both memory modes. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. Independent review done and findings closed. |
-| M2 | M extension | `rvp_muldiv` | Unit tests, the reduced-width equivalence checks and exhaustive simulations of section 8.4 pass. `rv32um`, the ACT4 M and Zmmul suites and the riscv-formal M checks pass. H8 and H24 tests pass. Latency table of section 5.11 confirmed or corrected. Review. |
-| M3 | Traps | CSRs, all exceptions with their CSR effects, the three interrupts, timer, MRET, WFI, FENCE.I | Directed trap and interrupt tests and H13, H14, H16 to H18 pass. The ACT4 Zicsr, Zifencei and privileged groups and `rv32mi` under the stock environment pass, per the applicability table. Lockstep with interrupts and random profiles with traps pass. CSR, trap and interrupt properties pass. Privileged-version row of section 2 settled. Review. |
+| M1 | Base ISA | RV32I and FENCE.I, without the SYSTEM opcode; both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing. The device under test is `rvp_core` (section 8.1). | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, the FENCE.I half of H14, H15, H19 to H23, H25 and H26 pass, in both memory modes or as the applicability table of section 8.2 says for rows that need wait states, each with its cover point hit. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. If TINY targets the open shuttle: the unmodified Tiny Tapeout template project hardens, packages and passes the precheck and its gate-level test locally with the shuttle's LibreLane version, and the host route that worked is recorded. Independent review done and findings closed. |
+| M2 | M extension | `rvp_muldiv` | Unit tests, the reduced-width equivalence checks and exhaustive simulations of section 8.4 pass. `rv32um` and the ACT4 M and Zmmul suites (under the same project start-up header and configuration without CSRs as in M1) and the riscv-formal M checks pass. H8 and H24 tests pass. Latency table of section 5.11 confirmed or corrected. Review. |
+| M3 | Traps | CSRs, all exceptions with their CSR effects, the three interrupts, timer, MRET, WFI; `rvp_full_top` with the address decode and the synchronisers | Directed trap and interrupt tests and H13, the MRET half of H14, H16 to H18 pass. Timer unit tests pass. The ACT4 Zicsr, Zifencei and privileged groups and `rv32mi` under the stock environment pass, per the applicability table. Lockstep with interrupts and random profiles with traps pass. CSR, trap and interrupt properties pass. Privileged-version row of section 2 settled. Review. |
 | M4 | Formal | Depth calibration, induction attempts, both configurations | Every riscv-formal check and every project property passes, each labelled bounded (depth) or proven (engine, k) in `docs/formal.md`, with cover results. Seeded-fault table for the formal layer recorded. |
 | M5 | Coverage | Random regression, coverage, benchmarks | The fixed-seed random regression passes with its seed count recorded. Code and functional coverage collected; every hole explained in `docs/coverage.md`. Seeded-fault results recorded. CoreMark and Dhrystone numbers in `results/` with valid checksums. The baseline for physical design is tagged. |
 | M6 | FULL GDS | | A signoff-clean macro as defined in section 9.1. Sweep table. At least three counted path-driven RTL changes with their clusters. Gate-level pass criteria met. Power numbers. `docs/formal.md`, `docs/coverage.md` and the results regenerated on the final RTL commit, with its hash recorded. Review of the RTL changes. |
-| M7 | TINY GDS | After the owner's sizing decision | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. Nothing is submitted. |
+| M7 | TINY GDS | After the owner's sizing decision | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. `docs/formal.md` and `docs/coverage.md` regenerated for the final TINY parameters on the final commit, with its hash recorded; the bounded check at the bridge boundary has a PASS marker. Nothing is submitted. |
 | M8 | Write-up | | README with block diagram, layout image, results table and limitations; `docs/interview.md`; three resume bullets that use only numbers found in `results/`. |
 
 Every milestone ends with: all earlier tests still passing, `PROGRESS.md` updated, a commit.
@@ -1861,6 +2120,10 @@ Makefile
 Build output, formal work directories and place-and-route runs are written outside the
 repository (`scripts/paths.sh`), because the repository sits on a synchronised Windows folder.
 
+Run-time budgets in this document refer to the development machine: a laptop with eight
+hardware threads and 15 GB of memory available to the Linux environment (`PROGRESS.md` has the
+details).
+
 ## 14. Decisions for review
 
 The choices where a reasonable engineer could choose otherwise. The section in brackets has
@@ -1868,19 +2131,19 @@ the detail. This list moves to the changelog, with the owner's decisions and the
 revision 1.0.
 
 1. **Commit in WB; CSR instructions are serialised by holding decode** (5.2). Three cycles
-   per CSR instruction, no CSR forwarding, nothing fetched twice.
+   per CSR instruction with the three-entry FIFO, no CSR forwarding, nothing fetched twice.
 2. **Data requests are made from EX and are never speculative** (4.4, 5.8). This is what makes
    bus errors precise and memory-mapped devices with side effects safe.
 3. **One combinational input-to-output dependence** on the data interface (4.6), accepted for
    full throughput with precise faults; a fallback is defined and its cost would be measured.
 4. **Branches resolve in EX, predicted not taken, no predictor** (5.5). Two cycles per taken
-   transfer. Early JAL, static prediction and a registered redirect are candidates for the
+   transfer in FULL. Early JAL, static prediction and a registered redirect are candidates for the
    timing work, decided by CoreMark per second at signoff.
 5. **Bus errors are supported and precise on both interfaces** (3.3).
 6. **All three machine interrupts, decided once in decode through a carrier instruction**
    (5.12). An interrupt whose input drops after the decision is still taken (3.4).
 7. **Direct `mtvec` only, WFI as a no-op, Zifencei included; no compressed instructions, no
-   Zicntr, no trigger or PMP registers** (3.6).
+   Zicntr, no trigger or PMP registers** (1.2, 2, 3.6).
 8. **Multiplier 8 bits per cycle (5 cycles) as a starting point, divider 35 cycles, both with
    fixed latency** (5.11).
 9. **Asynchronous reset on every flop except the register file** (6).
@@ -1929,7 +2192,8 @@ revision 1.0.
 | Rev | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-25 | First draft. |
-| 0.2 | 2026-12-25 | After independent review of 0.1 (eight reviewers, 86 findings, each checked by a second reviewer; the findings table is `docs/review/spec-rev0.1-findings.tsv`) and after the tool self-test. Changes to the design: CSR instructions are serialised by a hold in decode instead of a commit flush; the interrupt decision is made once in decode and no longer re-checked at commit; outstanding fetch requests are capped at `FETCH_DEPTH` including discarded ones, with rules for events in the same cycle; a fetch-enable flop keeps the request low in reset; the EX redirect is suppressed behind a flush-class instruction; forwarding sources are registers only; the unit's behaviour under `mem_wait` is defined; `rvp_full_top` gets an interface definition and a synchronised-reset output; TINY keeps the 64-bit counters and timer (`CNT_WIDTH` removed); `MD_WIDTH` added. Corrections: interrupt latency stated as a table; the trace port defined in full; section 2 made normative with legal values; reset domain and area arithmetic; coding rules from measurements. Plans: reference-model reconciliation table, applicability rule, checker self-tests, corrected riscv-formal descriptions and depth minimums, milestone exit criteria that can only be met by passing results, SDC contents, two Fmax quantities, expanded signoff definition, noise method with equivalent variants, baseline tagging; the statement about what the Tiny Tapeout flow enforces was wrong and is corrected; TINY size estimate redone. |
+| 0.2 | 2026-12-25 | After independent review of 0.1 (eight reviewers, 93 findings; the 78 findings of seven reviewers were each checked by a second reviewer, 61 confirmed and 17 confirmed in part, and the second reviewers added 11; the 15 findings of the interview-defence reviewer were not second-checked; the findings table is `docs/review/spec-rev0.1-findings.tsv`) and after the tool self-test. Changes to the design: CSR instructions are serialised by a hold in decode instead of a commit flush; the interrupt decision is made once in decode and no longer re-checked at commit; outstanding fetch requests are capped at `FETCH_DEPTH` including discarded ones, with rules for events in the same cycle; a fetch-enable flop keeps the request low in reset; the EX redirect is suppressed behind a flush-class instruction; forwarding sources are registers only; the multiply/divide unit's behaviour under `mem_wait` is defined; the hazard table is renumbered and extended from H1 to H20 to H1 to H26; `FETCH_DEPTH` is limited to 1 to 3; `rvp_full_top` gets an interface definition and a synchronised-reset output; TINY keeps the 64-bit counters and timer (`CNT_WIDTH` removed); `MD_WIDTH` added. Corrections: interrupt latency stated as a table; the trace port defined in full; section 2 made normative with legal values; reset domain and area arithmetic; coding rules from measurements. Plans: reference-model reconciliation table, applicability rule, checker self-tests, corrected riscv-formal descriptions and depth minimums, milestone exit criteria that can only be met by passing results, SDC contents, two Fmax quantities, expanded signoff definition, noise method with equivalent variants, baseline tagging; the statement about what the Tiny Tapeout flow enforces was wrong and is corrected; TINY size estimate redone. |
+| 0.3 | 2026-12-25 | After a second independent review, of 0.2 (six reviewers, 56 findings, every one checked by a second reviewer: 50 confirmed, 6 confirmed in part, none rejected; no blocker, 13 major, several of them the same point seen by more than one reviewer; `docs/review/spec-rev0.2-findings.tsv`). Three reviewers wrote cycle models of the control rules and ran them against random programs; none found an architectural error (the largest run: 36,000 programs over the three FIFO depths and four bus timing modes, no failure, and seven seeded rule faults all detected). The design is unchanged. Corrections to normative text: the interrupt latency table and its precondition (a request can be withdrawn by an instruction already past decode); rule P8 now requires slaves to be reset with the core; P7 is a rule for the core; one way of counting cycles after reset; the over-fetch bounds are `FETCH_DEPTH` - 1 and + 1; the statement that a squashed instruction raises no redirect has one exception, with a software rule that follows from it; the cycle costs hold for `FETCH_DEPTH` = 3 only, and the other depths are stated; `mtime` and counter writes, `mtval` sources, the load-use hold, the write-through value under a CSR instruction and the redirect flag are made unambiguous; a redirect and a commit flush cannot coincide. Plans: the riscv-formal checks `csrc_inc`, `csrc_zero` and `csrc_const` are replaced by project-owned properties (the first fails on a correct core, the second cannot fail, the third lacks trace groups); FENCE.I moves to M1 so that `rv32ui` can pass there; TINY runs with both FIFO depths from M1; parameter sweep; per-corner virtual clock latency; numeric design-rule limits; TINY gate-level recipe; TINY address map; the Tiny Tapeout template is tried locally in M1. Coding rules from new measurements: `bind`, two assertion forms and assertions in asynchronous-reset blocks are rejected by one tool or another; the assertion form, the parameter check, `casez` and signed multiplication are now in the self-test. The count of the first review is corrected (93 findings, not 86). |
 
 ## 17. References
 
@@ -1937,7 +2201,7 @@ Read on 2026-12-25. Version pins for the tools are in `scripts/versions.env`.
 
 1. The RISC-V Instruction Set Manual, Volume II: Privileged Architecture, machine-level ISA
    chapter (`riscv/riscv-isa-manual`, `src/priv/machine.adoc`, main branch). The two quoted
-   sentences are from its section on `mip` and `mie`.
+   clauses are from one sentence of its section on `mip` and `mie`.
 2. lowRISC Ibex documentation: the configuration table in the README and
    `examples/sw/benchmarks/README.md` (CoreMark/MHz by configuration and the
    cycles-per-iteration formula); the VexRiscv and Hazard3 READMEs for further published
