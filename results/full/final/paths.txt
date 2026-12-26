@@ -1,0 +1,89 @@
+# Written by scripts/harden.py: the slowest path of every class at max_ss_100C_1v60, time in ns from the clock
+# source, one line per cell; buffers in a row are one line.
+r2r: slack 0.176238 ns, u_core.fwd1_wb_q -> u_timer.mtime_q[51]
+    2.962  dfrtp_2   u_core.fwd1_wb_q
+    3.621  mux2_4
+    4.129  o211a_4
+    4.814  maj3_4
+    5.505  maj3_4
+    5.969  o221a_4
+    6.222  o22ai_4
+    6.471  o21bai_4
+    6.781  o211a_4
+    7.264  o2111a_1
+    8.057  or3_4
+    8.865  maj3_4
+    9.198  xnor2_4
+    9.475  xnor2_4
+   10.270  or3_4
+   10.573  nor4_4
+   10.865  1 buffers
+   11.236  nor3b_4
+   11.677  1 buffers
+   12.006  nand3_2
+   13.007  or4_4
+   13.267  nor4_4
+   13.671  1 buffers
+   14.007  nand3_2
+   16.030  5 buffers
+   16.401  nor2_2
+   16.789  1 buffers
+   17.086  a32o_1
+   17.180  nor2_2
+in2r: slack 0.939091 ns, dmem_rsp_valid_i -> u_core.id_csr[11]
+    6.613  2 buffers
+    6.880  a221oi_1
+    7.073  nor2_1
+    7.540  2 buffers
+    7.749  o21ai_1
+    8.089  1 buffers
+    8.617  a32oi_4
+    9.186  1 buffers
+    9.550  nand2_2
+   10.120  1 buffers
+   11.123  or3_4
+   11.553  nand2b_1
+   11.922  1 buffers
+   12.130  nand2_1
+   12.658  nor2b_1
+   12.993  nand3_1
+   13.203  nor2_1
+   14.966  5 buffers
+   15.147  o21ai_1
+   16.326  1 buffers
+r2out: slack 1.202438 ns, u_core.fwd1_wb_q -> dmem_req_valid_o
+    2.962  dfrtp_2   u_core.fwd1_wb_q
+    3.621  mux2_4
+    4.129  o211a_4
+    4.814  maj3_4
+    5.505  maj3_4
+    5.969  o221a_4
+    6.222  o22ai_4
+    6.471  o21bai_4
+    6.781  o211a_4
+    7.264  o2111a_1
+    8.057  or3_4
+    8.865  maj3_4
+    9.198  xnor2_4
+    9.475  xnor2_4
+   10.270  or3_4
+   10.573  nor4_4
+   10.865  1 buffers
+   11.236  nor3b_4
+   11.648  nand4_1
+   12.038  1 buffers
+   12.261  nor3_4
+   12.514  1 buffers
+   12.637  a21oi_4
+   13.270  2 buffers   dmem_req_valid_o
+in2out: slack 5.800280 ns, dmem_rsp_valid_i -> dmem_req_valid_o
+    6.675  2 buffers
+    7.185  a221oi_1
+    7.372  nor2_1
+    7.681  1 buffers
+    7.907  nand2_1
+    8.039  a21oi_4
+    8.672  2 buffers   dmem_req_valid_o
+reset: slack 7.581797 ns, rst_sync_no -> u_core.exmem_q[17]
+    2.627  dfrtp_1
+   10.303  15 buffers

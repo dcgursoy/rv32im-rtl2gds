@@ -1,0 +1,26 @@
+# Written by scripts/equiv.py: the routed netlist against the RTL, cut at the registers, by ABC.
+# Induction with k = 1, no assumption on the environment. git tree of rtl/: 08a9396ef701, netlist c143cdd5884f
+2090 registers in the RTL, 2088 flops in the netlist: 3 constant, 1 duplicate, 2 more for the state of the multiply/divide unit
+reset values: the same (992 flops without a reset on both sides)
+2159 inputs and register bits, 5375 outputs, next values, clocks and resets compared: equivalent
+  fault: _14425_ a21oi -> o21ai: different, for example u_core.idex_q[109]/d
+  fault: _21267_ o21ai -> a21oi: different, for example u_timer.mtimecmp_q[37]/d
+  fault: _24448_ nand2 -> nor2: different, for example u_core.id_insn[2]/d
+  fault: _23935_ o21ai -> a21oi: different, for example u_core.u_csr.mscratch_q[8]/d
+  fault: _13192_ a21oi -> o21ai: different, for example u_core.idex_q[76]/d
+  fault: _16523_ nor3 -> nand3: different, for example u_core.exmem_q[37]/d
+  fault: _14160_ a21oi -> o21ai: different, for example u_core.idex_q[100]/d
+  fault: _20394_ a21oi -> o21ai: different, for example u_core.exmem_q[23]/d
+  fault: _23906_ o21ai -> a21oi: different, for example u_core.u_fetch.fetch_pc_q[11]/d
+  fault: _19685_ nand3 -> nor3: different, for example u_core.exmem_q[29]/d
+  fault: _20058_ a21oi -> o21ai: different, for example u_core.exmem_q[34]/d
+  fault: _22427_ nor2 -> nand2: different, for example imem_req_addr_o[27]
+  fault: _18588_ a21oi -> o21ai: different, for example u_core.u_csr.mcycle_q[31]/d
+  fault: _24261_ nor2 -> nand2: different, for example u_core.u_fetch.word_q[55]/d
+  fault: _15780_ nor2 -> nand2: different, for example u_core.exmem_q[24]/d
+  fault: _13723_ nand2 -> nor2: different, for example u_core.idex_q[87]/d
+  fault: _20304_ o21ai -> a21oi: different, for example u_core.exmem_q[31]/d
+  fault: _12742_ a21oi -> o21ai: different, for example u_core.idex_q[64]/d
+  fault: _18775_ a21oi -> o21ai: different, for example u_core.csr_mepc[12]/d
+  fault: _19412_ nand3 -> nor3: different, for example imem_req_addr_o[17]
+20 faults in the netlist, 20 found

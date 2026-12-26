@@ -1,0 +1,14 @@
+# Written by scripts/harden.py. git tree of rtl/: 08a9396ef701
+f_p16: period 16.0 ns, utilisation 45.0 %, full flow, rtl 08a9396ef701, netlist c143cdd5884f
+  38 min, largest process 2048 MB, timing step run 2 times
+  core area 290844 um^2, die 0.0 0.0 551.245 561.965, utilisation reached 0.602154
+  r2r    needs  15.82 ns ( 63.2 MHz): slack 0.176 at max_ss_100C_1v60, 23 cells and 9 buffers, _24851_ -> _24913_
+  in2r   needs  14.83 ns ( 67.4 MHz): slack 0.939 at max_ss_100C_1v60, 12 cells and 14 buffers, dmem_rsp_valid_i -> _26851_
+  r2out  needs  14.50 ns ( 69.0 MHz): slack 1.202 at max_ss_100C_1v60, 19 cells and 5 buffers, _24851_ -> dmem_req_valid_o
+  in2out needs   6.33 ns (157.9 MHz): slack 5.800 at max_ss_100C_1v60, 4 cells and 5 buffers, dmem_rsp_valid_i -> dmem_req_valid_o
+  reset  needs   8.42 ns (118.8 MHz): slack 7.582 at max_ss_100C_1v60, 0 cells and 15 buffers, _26922_ -> _26657_
+  worst removal slack 0.241 ns at min_ff_n40C_1v95
+  worst hold slack 0.039 ns at min_ff_n40C_1v95
+  CLEAN
+  flops of the synthesised netlist: 1029 dfrtp, 67 dfstp, 992 edfxtp; without a reset outside the register file: 0
+  rvp_full_top.gds.gz: 32026944 bytes unpacked, sha256 e430de4a3089e16c7a4603de8c98a77f3ecb199658f33a65d21139bb7ad457e5

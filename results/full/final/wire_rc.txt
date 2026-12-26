@@ -1,0 +1,8 @@
+# Written by scripts/wire_rc.py: capacitance of a wire per micrometre, fitted from the extracted layout f_p16.
+technology LEF, default width: met1 0.0847, met2 0.0779, met3 0.0857, met4 0.0759 fF/um
+max: 10808 nets above 10 um, 631 mm, 121.6 pF extracted, 120.1 pF with met1 0.1945, met2 0.1829, met3 0.2049, met4 0.1836 fF/um
+     estimate over extracted: median 0.98, 5 % of the nets below 0.87, 5 % above 1.14
+min: 10808 nets above 10 um, 631 mm, 98.6 pF extracted, 97.7 pF with met1 0.1599, met2 0.1426, met3 0.1729, met4 0.1677 fF/um
+     estimate over extracted: median 0.98, 5 % of the nets below 0.88, 5 % above 1.13
+nom: 10808 nets above 10 um, 631 mm, 110.3 pF extracted, 109.0 pF with met1 0.1805, met2 0.1584, met3 0.1930, met4 0.1784 fF/um
+     estimate over extracted: median 0.98, 5 % of the nets below 0.87, 5 % above 1.14

@@ -1,0 +1,121 @@
+{
+  "//": "Settings on top of config.json for the runs that aim at the shortest clock period (scripts/harden.py run --with timing). The reasons come from the sweeps in docs/physical.md.",
+  "meta": {
+    "version": 3,
+    "flow": "Classic",
+    "substituting_steps": {
+      "+OpenROAD.ResizerTimingPostGRT": "OpenROAD.RepairDesignPostGRT"
+    }
+  },
+  "DESIGN_NAME": "rvp_full_top",
+  "CLOCK_PORT": "clk_i",
+  "PNR_SDC_FILE": "dir::rvp_full_top.sdc",
+  "SIGNOFF_SDC_FILE": "dir::rvp_full_top.sdc",
+  "STA_EXTRA_CORNER_TCL_FILE": "dir::classes.tcl",
+  "//layers": "Signals and power straps stay below met5, so that a parent design can route power over the macro.",
+  "RT_MAX_LAYER": "met4",
+  "PDN_MULTILAYER": false,
+  "//pins": "pin_order.cfg: instruction interface on the west side, data interface on the east side, clock, reset and interrupt on the north side. The south side stays free.",
+  "IO_PIN_ORDER_CFG": "dir::pin_order.cfg",
+  "//wires": "Capacitance of a micrometre of wire (pF) as scripts/wire_rc.py fits it from an extracted layout of this macro. The technology LEF, which the flow uses otherwise, leaves out the coupling to neighbouring wires and gives half of it (0.08 fF/um): the repair steps then find no slew violation where the finished layout has thousands. Resistance (kohm) as in the LEF.",
+  "LAYERS_RC": {
+    "min_*": {
+      "met1": {
+        "res": 0.00089286,
+        "cap": 0.0001609
+      },
+      "met2": {
+        "res": 0.00089286,
+        "cap": 0.0001445
+      },
+      "met3": {
+        "res": 0.00015667,
+        "cap": 0.0001869
+      },
+      "met4": {
+        "res": 0.00015667,
+        "cap": 0.000165
+      }
+    },
+    "nom_*": {
+      "met1": {
+        "res": 0.00089286,
+        "cap": 0.0001819
+      },
+      "met2": {
+        "res": 0.00089286,
+        "cap": 0.0001607
+      },
+      "met3": {
+        "res": 0.00015667,
+        "cap": 0.0002125
+      },
+      "met4": {
+        "res": 0.00015667,
+        "cap": 0.0001769
+      }
+    },
+    "max_*": {
+      "met1": {
+        "res": 0.00089286,
+        "cap": 0.0001969
+      },
+      "met2": {
+        "res": 0.00089286,
+        "cap": 0.0001855
+      },
+      "met3": {
+        "res": 0.00015667,
+        "cap": 0.0002272
+      },
+      "met4": {
+        "res": 0.00015667,
+        "cap": 0.0001851
+      }
+    }
+  },
+  "//repair": "Slew is repaired once more after global routing. The weakest cells (_0) and the slow delay buffers are not used: at the slow corner they cannot drive a wire of ordinary length within the slew limit.",
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 25,
+  "EXTRA_EXCLUDED_CELLS": [
+    "sky130_fd_sc_hd__*_0",
+    "sky130_fd_sc_hd__clkdlybuf4s*"
+  ],
+  "//checks": "Slew and capacitance violations stop the flow like setup and hold violations do. Lint warnings too.",
+  "MAX_SLEW_VIOLATION_CORNERS": [
+    "*"
+  ],
+  "MAX_CAP_VIOLATION_CORNERS": [
+    "*"
+  ],
+  "SETUP_VIOLATION_CORNERS": [
+    "*"
+  ],
+  "HOLD_VIOLATION_CORNERS": [
+    "*"
+  ],
+  "ERROR_ON_LINTER_WARNINGS": true,
+  "VERILOG_FILES": [
+    "dir::rtl/rvp_pkg.sv",
+    "dir::rtl/rvp_alu.sv",
+    "dir::rtl/rvp_decode.sv",
+    "dir::rtl/rvp_regfile.sv",
+    "dir::rtl/rvp_fetch.sv",
+    "dir::rtl/rvp_muldiv.sv",
+    "dir::rtl/rvp_csr.sv",
+    "dir::rtl/rvp_core.sv",
+    "dir::rtl/rvp_timer.sv",
+    "dir::rtl/rvp_rst_sync.sv",
+    "dir::rtl/rvp_sync2.sv",
+    "dir::rtl/rvp_full_top.sv"
+  ],
+  "CLOCK_PERIOD": 16.0,
+  "FP_CORE_UTIL": 45.0,
+  "//placement": "Placement looks at the timing and not only at the wire length.",
+  "PL_TIMING_DRIVEN": true,
+  "//setup": "Setup is repaired once more after global routing, when the wires are known better. Neither repair may insert buffers: where the target is missed this move builds chains of small buffers that are slower than what they replace.",
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "PL_RESIZER_SETUP_BUFFERING": false,
+  "GRT_RESIZER_SETUP_BUFFERING": false,
+  "//slew": "The timing repair changes cells after the last slew repair and leaves a few pins over the limit, so the slew repair runs again behind it."
+}

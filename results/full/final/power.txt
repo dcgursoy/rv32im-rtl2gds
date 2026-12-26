@@ -1,0 +1,16 @@
+# Written by scripts/harden.py: CoreMark at 16 ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.
+=== annotation
+vcd         63649
+unannotated   211
+=== power
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           5.874427e-03 1.042568e-04 2.392363e-08 5.978708e-03  40.2%
+Combinational        1.265823e-03 2.405959e-03 4.502028e-08 3.671827e-03  24.7%
+Clock                2.999847e-03 2.208242e-03 4.266289e-08 5.208132e-03  35.1%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.014007e-02 4.718446e-03 1.116064e-07 1.485863e-02 100.0%
+                            68.2%        31.8%         0.0%

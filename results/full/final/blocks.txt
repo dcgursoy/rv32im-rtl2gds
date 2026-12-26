@@ -1,0 +1,10 @@
+# Written by scripts/layout_image.py. A flop belongs to the block its output net is named after; a logic cell to
+# the block of the flops it reaches first, which is an attribution and not a measurement.
+f_p16: die 551 x 562 um; cell area by block, without fill, decap, tap and diode cells
+  #76b7b2  pipeline registers and control                   61077 um2  36.0 %
+  #4e79a7  register file                                    34390 um2  20.3 %
+  #e15759  multiply/divide                                  25707 um2  15.1 %
+  #f28e2b  fetch                                            16887 um2   9.9 %
+  #59a14f  CSRs                                             14603 um2   8.6 %
+  #9c755f  timer                                             9413 um2   5.5 %
+  #b07aa1  clock tree, reset, buffers without a block        7730 um2   4.6 %
