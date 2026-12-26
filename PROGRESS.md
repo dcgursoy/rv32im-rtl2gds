@@ -11,11 +11,11 @@ reading the conversation that produced the work so far.
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
 | M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
 | M2 M extension | **Done.** Lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, 200 random programs, properties, the 8-bit equivalence proof and all 176 riscv-formal checks pass on the same RTL; the independent review found no blocker (3 minor findings). | the same |
-| M3 Traps | **in progress.** CSR unit, traps, interrupts, timer and `rvp_full_top` are written and pass their first simulation runs; not committed yet. | |
-| M4 Formal | not started | |
-| M5 Coverage | not started | |
-| M6 FULL GDS | not started | |
-| M7 TINY GDS | not started | |
+| M3 Traps | **Done.** CSRs, traps, interrupts, timer and `rvp_full_top`. Every exit criterion is met; three independent reviewers found no fault in the RTL (5 minor findings, all in the text of the specification, all closed). | the same |
+| M4 Formal | **in progress.** The instruction models of riscv-formal are proven on every record (group `sem`); a proof that the core does not hang is running; then the seeded faults and the depth table. | `docs/formal.md` |
+| M5 Coverage | **in progress.** 200 random seeds pass, coverage has no unexplained hole, CoreMark and Dhrystone are valid; the seeded-fault campaign over all layers is running. | `docs/coverage.md`, `docs/verification.md` |
+| M6 FULL GDS | **in progress.** Flow configuration, hardening and gate-level scripts are written; the baseline is tagged `baseline-full`; the first full run is under way. | `flow/full/` |
+| M7 TINY GDS | **in progress.** The serial-memory bridge is being designed; not in the repository yet. | |
 | M8 Write-up | not started | |
 
 ## Decisions taken by the owner (2026-12-25)
@@ -39,6 +39,13 @@ reading the conversation that produced the work so far.
 | 2026-12-25 | CI builds the pinned simulators from source with the project's own setup script and caches them | The distribution's packages are older versions; one recipe serves both machines |
 | 2026-12-26 | Tiny Tapeout's build steps run with LibreLane 3.1.0 from its Nix flake instead of the action's container image | No container runtime on this machine, and installing one was not needed |
 | 2026-12-26 | The equivalence proof of the multiply/divide unit compares with a sum of digit products, and that sum with `*` by enumeration | A direct proof against `*` took over ten minutes per case; both parts are exact |
+| 2026-12-26 | The privileged architecture is declared as version 1.13 | The core meets 1.12 and 1.13 alike (spec section 2 says why); 1.13 is the current one |
+| 2026-12-26 | Five architecture tests, two of `rv32mi` and two directed tests run without the comparison with Spike | They touch CSRs where the specification and Spike differ by design (`docs/verification.md`, "Tests without Spike"); the tests check themselves |
+| 2026-12-26 | Seeded interrupt faults are searched for with one-cycle memories only | The first interrupt is possible in cycle 16; the free memories made the search take hours. A counterexample found this way is valid all the same |
+| 2026-12-26 | Two checks that the plan did not have: riscv-formal's instruction models proven without a bound (group `sem`), and a structural list of the paths from inputs to outputs | The first removes the depth limit from 45 bounded checks; the second is the only direct evidence for spec section 4.6 |
+| 2026-12-26 | Functional coverage bins are counted in C++ from the trace port and the hazard flags | Verilator has no covergroups; the bins see only what the testbench sees |
+| 2026-12-26 | Compiled programs run with the RAM set to zero in both models | Padding bytes of a C structure are copied before they are written; with random contents the two memories would differ for a reason outside the core |
+| 2026-12-26 | The baseline for physical design is tagged before the first post-route report is read | Otherwise the first timing-driven change would already be in it |
 | 2026-12-26 | The formal properties and equivalence proofs run in `make test` but not in CI | The hosted runner has only the simulators; the results are in `results/formal/` with the id of the RTL they belong to |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
@@ -77,6 +84,14 @@ random programs through the models without finding an architectural error. What 
   is ten times faster. ABC's `pdr` closes the cases that induction does not.
 - An assertion that compares a signal with the flag that gates it cannot fail. Seeded faults
   have to hit the flag as well (`docs/bugs.md`, entry 5).
+
+- Yosys turns a case table into a ROM, and in the induction step the contents of a ROM are
+  arbitrary. A proof then fails with a decoder that decodes nonsense. `memory_map -rom-only`
+  after `prep` turns the table back into logic.
+- An induction that fails in a state that looks impossible usually needs one more invariant, not a
+  larger k. The trace of the induction step (`trace_induct.vcd`) shows which register to tie down.
+- In LibreLane's pin order file every line that starts with `#` is a side (`#N`, `#WR`); there are
+  no comments.
 
 - Assertions and parameter checks, measured by the self-test: the only assertion form every
   tool accepts is an immediate `assert` or `cover` in a block clocked by `clk_i` and enabled
@@ -131,8 +146,10 @@ random programs through the models without finding an architectural error. What 
 1. Read `docs/spec.md` (the contract) and this file.
 2. `make env` inside WSL to confirm the tools are still there.
 3. Continue with the first milestone that is not done (spec section 12 has scope and exit
-   criteria). At the start of M3: read the sources of `rv32mi` and settle the open rows of
-   `docs/verification.md` 2.3, then write `rvp_csr`.
+   criteria).
+4. Results in `results/` are made from a clean clone, so that no uncommitted file can be in them:
+   `git clone . ~/work/rv32im-rtl2gds/clean`, then the scripts with `--save` and
+   `RVP_WORK=~/work/rv32im-rtl2gds/cleanwork`, then the files are copied back.
 
 ## Working rules (from the project brief)
 
@@ -168,3 +185,7 @@ random programs through the models without finding an architectural error. What 
   independent review by four reviewers. Five bugs are in `docs/bugs.md`. Started M2.
 - 2026-12-26: M2 finished: the unit, its equivalence proof, the riscv-formal M checks and an
   independent review. No bug in the RTL was found after the unit entered the core. Started M3.
+- 2026-12-26: M3 finished: CSR unit, traps, interrupts, timer block, `rvp_full_top`; ACT4 with the
+  privileged groups, `rv32mi`, lockstep with interrupts, a CSR reference model proven equal to the
+  core by induction, and an independent review by three reviewers. No bug in the RTL was found.
+  CoreMark and Dhrystone run in lockstep. Started M4 and M5 side by side.
