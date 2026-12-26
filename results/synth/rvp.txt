@@ -1,0 +1,27 @@
+# Written by scripts/synth.py. Synthesis only: a sanity check, not a physical
+# result. Areas are cell areas before placement, in um^2.
+# git tree of rtl/: f8d3cb254b96
+full: rvp_full_top on sky130A
+  design__lint_error__count            0
+  design__lint_warning__count          0
+  design__inferred_latch__count        0
+  design__instance_unmapped__count     0
+  synthesis__check_error__count        0
+  design__instance__count              15156
+  design__instance__area               133528.064
+  worst setup slack nom_ff_n40C_1v95     data 3.94 ns, reset -13.80 ns at a 10 ns clock, no wires
+  worst setup slack nom_ss_100C_1v60     data -5.30 ns, reset -43.85 ns at a 10 ns clock, no wires
+  worst setup slack nom_tt_025C_1v80     data 1.52 ns, reset -23.99 ns at a 10 ns clock, no wires
+  as required (exit status 0, last step 12-openroad-staprepnr)
+tiny2: rvp_core on ihp-sg13cmos5l, EXT_M=0, RV32E=1, FETCH_DEPTH=2, RF_RESET=1, RESET_PC=32'h00000000
+  design__lint_error__count            0
+  design__lint_warning__count          0
+  design__inferred_latch__count        0
+  design__instance_unmapped__count     0
+  synthesis__check_error__count        0
+  design__instance__count              10882
+  design__instance__area               153665.2404
+  worst setup slack nom_fast_1p32V_m40C  data 11.56 ns, reset 11.30 ns at a 20 ns clock, no wires
+  worst setup slack nom_slow_1p08V_125C  data 9.43 ns, reset 5.94 ns at a 20 ns clock, no wires
+  worst setup slack nom_typ_1p20V_25C    data 11.47 ns, reset 9.02 ns at a 20 ns clock, no wires
+  as required (exit status 0, last step 12-openroad-staprepnr)
