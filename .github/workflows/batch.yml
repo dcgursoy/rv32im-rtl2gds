@@ -1,5 +1,5 @@
 # Long jobs that are independent of each other, started by hand, one hosted runner each: place and
-# route runs, seeded faults, riscv-formal. They run the same scripts with the same pinned tools as on
+# route runs, seeded faults, riscv-formal, make targets. They run the same scripts with the same pinned tools as on
 # the development machine; what they produce is attached to the run and, if it is reported, recorded
 # under results/ with the id of the RTL and of the run.
 name: batch
@@ -10,11 +10,12 @@ on:
       kind:
         type: choice
         required: true
-        options: [layout, faults, rvfi]
+        options: [layout, faults, rvfi, make]
       items:
         description: >
           JSON list of strings, one job each. layout: the arguments of "harden.py run"; faults: a fault
-          of scripts/faults.py; rvfi: a configuration of scripts/rvfi.py
+          of scripts/faults.py; rvfi: a configuration of scripts/rvfi.py; make: a target of the Makefile
+          that writes to results/
         type: string
         required: true
 
@@ -58,12 +59,18 @@ jobs:
           KIND: ${{ inputs.kind }}
         run: |
           bash scripts/setup.sh --force apt
-          if [ "$KIND" = layout ]; then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet    # room on the runner's disk
-            bash scripts/setup.sh nix librelane pdk
-          else
-            bash scripts/setup.sh verilator iverilog gcc spike osscad sources
-          fi
+          stages="verilator iverilog gcc spike osscad sources tests"
+          case "$KIND $ITEM" in
+            layout*)                stages="nix librelane pdk" ;;
+            "make tt-rv32e")        stages="$stages nix librelane pdk venv tt" ;;
+            "make synth")           stages="$stages nix librelane pdk" ;;
+            "make regression"|"make coverage"|"make act4") stages="$stages sail venv act" ;;
+          esac
+          case "$stages" in
+            *nix*) sudo rm -rf /usr/local/lib/android /usr/share/dotnet ;;    # room on the runner's disk
+          esac
+          # shellcheck disable=SC2086
+          bash scripts/setup.sh $stages
           df -h /
 
       # A layout that misses its timing target is a result like any other: the job fails only if there
@@ -89,6 +96,17 @@ jobs:
           mkdir out
           bash scripts/rvfi.sh --configs "$ITEM" --save
           cp "results/formal/rvfi_$ITEM.txt" out/
+
+      - name: Make target
+        if: inputs.kind == 'make'
+        run: make "$ITEM"
+
+      - name: Files it wrote
+        if: always() && inputs.kind == 'make'
+        run: |
+          mkdir -p out
+          git status --porcelain results | cut -c4- | tar -czf out/results.tar.gz -T -
+          tar -tzf out/results.tar.gz
 
       - name: Log of a flow that stopped
         if: failure() && inputs.kind == 'layout'
