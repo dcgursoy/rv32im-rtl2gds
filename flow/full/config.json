@@ -1,0 +1,22 @@
+{
+  "//": "FULL macro on sky130A, LibreLane 3.1.1 (docs/spec.md section 9.1). scripts/harden.py adds the source list, the clock period and the utilisation of each run.",
+  "meta": {"version": 3, "flow": "Classic"},
+  "DESIGN_NAME": "rvp_full_top",
+  "CLOCK_PORT": "clk_i",
+  "PNR_SDC_FILE": "dir::rvp_full_top.sdc",
+  "SIGNOFF_SDC_FILE": "dir::rvp_full_top.sdc",
+  "STA_EXTRA_CORNER_TCL_FILE": "dir::classes.tcl",
+
+  "//layers": "Signals and power straps stay below met5, so that a parent design can route power over the macro.",
+  "RT_MAX_LAYER": "met4",
+  "PDN_MULTILAYER": false,
+  "//pins": "pin_order.cfg: instruction interface on the west side, data interface on the east side, clock, reset and interrupt on the north side. The south side stays free.",
+  "IO_PIN_ORDER_CFG": "dir::pin_order.cfg",
+
+  "//checks": "Slew and capacitance violations stop the flow like setup and hold violations do. Lint warnings too.",
+  "MAX_SLEW_VIOLATION_CORNERS": ["*"],
+  "MAX_CAP_VIOLATION_CORNERS": ["*"],
+  "SETUP_VIOLATION_CORNERS": ["*"],
+  "HOLD_VIOLATION_CORNERS": ["*"],
+  "ERROR_ON_LINTER_WARNINGS": true
+}
