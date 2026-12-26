@@ -67,6 +67,8 @@ src() { # NAME DIR COMMIT
 src riscv-formal     riscv-formal     "$RISCV_FORMAL_COMMIT"
 src riscv-arch-test  riscv-arch-test  "${ARCH_TEST_COMMIT:-unset}"
 src arch-test-act3   riscv-arch-test-act3 "${ARCH_TEST_ACT3_COMMIT:-unset}"
+src riscv-tests      riscv-tests      "${RISCV_TESTS_COMMIT:-unset}"
+src riscv-test-env   riscv-tests/env  "${RISCV_TEST_ENV_COMMIT:-unset}"
 src coremark         coremark         "${COREMARK_COMMIT:-unset}"
 # Dhrystone is not a git checkout: it is extracted from the netlib archive, checked by hash.
 row dhrystone-archive "${DHRYSTONE_SHA256:-unset}" bash -c 'sha256sum "$RVP_TOOLS/dl/dhry-c.shar" | cut -d" " -f1'

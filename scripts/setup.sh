@@ -23,7 +23,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=versions.env
 . "$HERE/versions.env"
 
-STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources venv act check)
+STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources tests venv act check)
 STAMPS="$RVP_TOOLS/.stamps"
 LOGS="$RVP_WORK/logs/setup"
 DL="$RVP_TOOLS/dl"
@@ -202,6 +202,14 @@ stage_sources() {
   ls -l "$RVP_SRC/dhrystone"
 }
 
+stage_tests() {
+  # riscv-tests with its environment submodule at the commit riscv-tests records.
+  clone_at https://github.com/riscv-software-src/riscv-tests "$RVP_SRC/riscv-tests" "$RISCV_TESTS_COMMIT"
+  git -C "$RVP_SRC/riscv-tests" submodule update -q --init --depth 1 env
+  [[ "$(git -C "$RVP_SRC/riscv-tests/env" rev-parse HEAD)" == "$RISCV_TEST_ENV_COMMIT" ]] \
+    || die "riscv-tests/env is not at $RISCV_TEST_ENV_COMMIT"
+}
+
 stage_venv() {
   python3 -m venv "$RVP_TOOLS/venv"
   "$RVP_TOOLS/venv/bin/pip" install --quiet --upgrade pip
@@ -236,6 +244,7 @@ stamp_name() {  # the stamp changes when the pinned version changes, so a new pi
     spike)      echo "spike-$SPIKE_COMMIT" ;;
     sail)       echo "sail-$SAIL_SHA256" ;;
     sources)    echo "sources-${RISCV_FORMAL_COMMIT:0:12}-${ARCH_TEST_COMMIT:0:12}-${ARCH_TEST_ACT3_COMMIT:0:12}-${COREMARK_COMMIT:0:12}-${DHRYSTONE_SHA256:0:12}" ;;
+    tests)      echo "tests-${RISCV_TESTS_COMMIT:0:12}-${RISCV_TEST_ENV_COMMIT:0:12}" ;;
     venv)       echo "venv-$(sha256sum "$HERE/requirements.txt" | cut -c1-16)" ;;
     act)        echo "act-${ARCH_TEST_COMMIT:0:12}-$UV_VERSION" ;;
     check)      echo "" ;;
