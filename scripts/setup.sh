@@ -23,7 +23,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=versions.env
 . "$HERE/versions.env"
 
-STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources tests venv act check)
+STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources tests venv act tt check)
 STAMPS="$RVP_TOOLS/.stamps"
 LOGS="$RVP_WORK/logs/setup"
 DL="$RVP_TOOLS/dl"
@@ -225,6 +225,27 @@ stage_act() {
   ( cd "$RVP_SRC/riscv-arch-test" && "$RVP_TOOLS/venv/bin/uv" run --frozen python --version )
 }
 
+stage_tt() {
+  # Tiny Tapeout's own build steps for a machine without a container runtime (docs/tiny.md).
+  # The tools want LibreLane from a container; the same release from its Nix flake replaces it.
+  clone_at https://github.com/TinyTapeout/tt-support-tools       "$RVP_SRC/tt-support-tools"       "$TT_TOOLS_COMMIT"
+  clone_at https://github.com/TinyTapeout/ttihp-verilog-template "$RVP_SRC/ttihp-verilog-template" "$TT_TEMPLATE_COMMIT"
+  local dir="$RVP_TOOLS/librelane-$TT_LIBRELANE_VERSION" tt="$RVP_TOOLS/tt"
+  [[ -d "$dir/.git" ]] || git clone -q https://github.com/librelane/librelane "$dir"
+  git -C "$dir" -c advice.detachedHead=false checkout -q "$TT_LIBRELANE_COMMIT"
+  # "venv" has to be a directory of its own in the path: tt_tool.py --no-venv looks for it.
+  python3 -m venv "$tt/tools/venv"
+  "$tt/tools/venv/bin/pip" install --quiet -r "$RVP_SRC/tt-support-tools/requirements.txt"
+  python3 -m venv "$tt/precheck/venv"
+  "$tt/precheck/venv/bin/pip" install --quiet -r "$RVP_SRC/tt-support-tools/precheck/requirements.txt"
+  python3 -m venv "$tt/test/venv"
+  "$tt/test/venv/bin/pip" install --quiet -r "$RVP_SRC/ttihp-verilog-template/test/requirements.txt"
+  load_nix || die "nix is not installed (run the 'nix' stage)"
+  export NIX_BUILD_SHELL="${NIX_BUILD_SHELL:-$(command -v bash)}"
+  nix-shell "$dir/shell.nix" --run "librelane --version"
+  nix-shell "$RVP_SRC/tt-support-tools/precheck/default.nix" --run "klayout -v; magic --version"
+}
+
 stage_check() {
   bash "$HERE/check_env.sh"
 }
@@ -247,6 +268,7 @@ stamp_name() {  # the stamp changes when the pinned version changes, so a new pi
     tests)      echo "tests-${RISCV_TESTS_COMMIT:0:12}-${RISCV_TEST_ENV_COMMIT:0:12}" ;;
     venv)       echo "venv-$(sha256sum "$HERE/requirements.txt" | cut -c1-16)" ;;
     act)        echo "act-${ARCH_TEST_COMMIT:0:12}-$UV_VERSION" ;;
+    tt)         echo "tt-${TT_LIBRELANE_COMMIT:0:12}-${TT_TOOLS_COMMIT:0:12}-${TT_TEMPLATE_COMMIT:0:12}" ;;
     check)      echo "" ;;
     *)          die "unknown stage '$1' (try --list)" ;;
   esac

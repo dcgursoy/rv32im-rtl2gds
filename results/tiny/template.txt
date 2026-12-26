@@ -1,0 +1,13 @@
+# Written by scripts/tt.sh. Tiny Tapeout build steps for project 'template', run locally.
+# LibreLane 3.1.0 (Nix), ihp-sg13cmos5l at e73adb404573, tt-support-tools 18d837117bb8
+# ttihp-verilog-template 3b87b05b738e, unmodified except for the empty text fields of info.yaml
+config       ok       20 s
+rtl-test     ok        6 s
+harden       ok      330 s
+warnings     ok       11 s
+stats        ok       12 s
+package      ok       10 s
+gl-test      ok        7 s
+precheck     ok      135 s
+# TESTS=1 PASS=1 FAIL=0 SKIP=0             100000.00           0.01   14871100.28
+# TESTS=1 PASS=1 FAIL=0 SKIP=0             100000.00           0.05    2154110.63

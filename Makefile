@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -63,6 +63,11 @@ act4:
 	bash scripts/act4.sh full
 	bash scripts/act4.sh tiny
 
+# Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
+# minutes. Writes results/tiny/template.txt.
+tt-template:
+	bash scripts/tt.sh --save
+
 # The longer random run with fixed seeds.
 random:
 	bash scripts/sim.sh random --seeds 1:201
@@ -73,5 +78,5 @@ quick: env selftest ci rvtests
 
 test: env selftest formal-smoke ci rvtests act4 random
 
-reproduce: env selftest formal-smoke
-	@echo "reproduce: results/env/ regenerated"
+reproduce: env selftest formal-smoke tt-template
+	@echo "reproduce: results/env/ and results/tiny/ regenerated"

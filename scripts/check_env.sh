@@ -8,22 +8,18 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 OUT="$RVP_REPO/results/env/tool_versions.txt"
 mkdir -p "$(dirname "$OUT")"
-fail=0
-rows=()
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+names=()
+wants=()
 
 # row NAME EXPECTED-SUBSTRING COMMAND...   (first line of the command's output is recorded)
+# The commands run in the background, four at a time; the table is made at the end.
 row() {
-  local name="$1" want="$2"; shift 2
-  local got status
-  got="$("$@" 2>&1 | head -n1 | tr -d '\r')" || true
-  if [[ -z "$got" ]]; then
-    status="MISSING"; fail=1
-  elif [[ -n "$want" && "$got" != *"$want"* ]]; then
-    status="MISMATCH (want $want)"; fail=1
-  else
-    status="ok"
-  fi
-  rows+=("$(printf '%-22s %-28s %s' "$name" "$status" "$got")")
+  local i="${#names[@]}"
+  names+=("$1"); wants+=("$2"); shift 2
+  while (( $(jobs -rp | wc -l) >= 4 )); do wait -n || true; done
+  { "$@" 2>&1 | head -n1 | tr -d '\r' > "$TMP/$i"; } &
 }
 
 in_ll()     { bash "$HERE/with-librelane.sh" "$*"; }
@@ -54,11 +50,17 @@ row openroad         ""                          in_ll openroad -version
 row yosys-synth      ""                          in_ll yosys -V
 row magic            ""                          in_ll magic --version
 row netgen           ""                          in_ll 'netgen -batch quit 2>&1 | grep -m1 -i netgen'
-row klayout          ""                          in_ll klayout -v
+row klayout          ""                          in_ll 'klayout -v 2>/dev/null'
 row ciel             ""                          in_ll ciel --version
 # ciel points <PDK_ROOT>/<variant> at the enabled build; the link target contains its commit.
 row pdk-sky130A        "$PDK_SKY130_COMMIT"      readlink "$PDK_ROOT/sky130A"
 row pdk-ihp-sg13cmos5l "$PDK_IHP_COMMIT"         readlink "$PDK_ROOT/ihp-sg13cmos5l"
+
+# --- Tiny Tapeout build steps -----------------------------------------------------------------
+in_tt() { ( set +u; NIX_BUILD_SHELL="$(command -v bash)"; export NIX_BUILD_SHELL; . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh; nix-shell "$1" --run "$2" ); }
+row tt-librelane     "$TT_LIBRELANE_VERSION"     in_tt "$RVP_TOOLS/librelane-$TT_LIBRELANE_VERSION/shell.nix" 'librelane --version 2>/dev/null'
+row tt-klayout       ""                          in_tt "$RVP_SRC/tt-support-tools/precheck/default.nix" 'klayout -v 2>/dev/null'
+row tt-cocotb        ""                          "$RVP_TOOLS/tt/test/venv/bin/python" -c 'import cocotb; print("cocotb", cocotb.__version__)'
 
 # --- pinned sources ---------------------------------------------------------------------------
 src() { # NAME DIR COMMIT
@@ -69,11 +71,28 @@ src riscv-arch-test  riscv-arch-test  "${ARCH_TEST_COMMIT:-unset}"
 src arch-test-act3   riscv-arch-test-act3 "${ARCH_TEST_ACT3_COMMIT:-unset}"
 src riscv-tests      riscv-tests      "${RISCV_TESTS_COMMIT:-unset}"
 src riscv-test-env   riscv-tests/env  "${RISCV_TEST_ENV_COMMIT:-unset}"
+src tt-support-tools tt-support-tools "${TT_TOOLS_COMMIT:-unset}"
+src tt-template      ttihp-verilog-template "${TT_TEMPLATE_COMMIT:-unset}"
 src coremark         coremark         "${COREMARK_COMMIT:-unset}"
 # Dhrystone is not a git checkout: it is extracted from the netlib archive, checked by hash.
 row dhrystone-archive "${DHRYSTONE_SHA256:-unset}" bash -c 'sha256sum "$RVP_TOOLS/dl/dhry-c.shar" | cut -d" " -f1'
 row dhrystone-files   "3"                         bash -c 'ls "$RVP_SRC/dhrystone"/dhry.h "$RVP_SRC/dhrystone"/dhry_1.c "$RVP_SRC/dhrystone"/dhry_2.c 2>/dev/null | wc -l'
 row act-python        ""                          bash -c 'cd "$RVP_SRC/riscv-arch-test" && "$RVP_TOOLS/venv/bin/uv" run --frozen python --version'
+
+wait
+fail=0
+rows=()
+for i in "${!names[@]}"; do
+  got="$(cat "$TMP/$i")"
+  if [[ -z "$got" ]]; then
+    status="MISSING"; fail=1
+  elif [[ -n "${wants[i]}" && "$got" != *"${wants[i]}"* ]]; then
+    status="MISMATCH (want ${wants[i]})"; fail=1
+  else
+    status="ok"
+  fi
+  rows+=("$(printf '%-22s %-28s %s' "${names[i]}" "$status" "$got")")
+done
 
 {
   echo "# Tool versions found by scripts/check_env.sh"
