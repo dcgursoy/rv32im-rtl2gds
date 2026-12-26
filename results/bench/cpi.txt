@@ -1,0 +1,40 @@
+# Written by scripts/cpi.py. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated.
+# git tree of rtl/: f8d3cb254b96
+coremark, 2 iterations, -O2
+  844165 cycles, 579148 instructions, CPI 1.458, run valid
+  mix: ALU 51.9 %, load 18.9 %, branch 18.4 %, store 4.9 %, multiply 3.2 %, jump 2.7 %, system 0.0 %
+  taken branch  10.15 % of instructions x  2 = CPI 0.203, 13.9 % of the cycles
+  multiply       3.24 % of instructions x  4 = CPI 0.130, 8.9 % of the cycles
+  load-use       7.15 % of instructions x  1 = CPI 0.072, 4.9 % of the cycles
+  jump           2.66 % of instructions x  2 = CPI 0.053, 3.7 % of the cycles
+  CSR            0.00 % of instructions x  3 = CPI 0.000, 0.0 % of the cycles
+  gaps that the cost table does not explain: 0
+coremark, 2 iterations, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+  796577 cycles, 564157 instructions, CPI 1.412, run valid
+  mix: ALU 51.6 %, load 20.4 %, branch 17.4 %, store 5.0 %, multiply 3.3 %, jump 2.2 %, system 0.0 %
+  taken branch   8.60 % of instructions x  2 = CPI 0.172, 12.2 % of the cycles
+  multiply       3.33 % of instructions x  4 = CPI 0.133, 9.4 % of the cycles
+  load-use       6.19 % of instructions x  1 = CPI 0.062, 4.4 % of the cycles
+  jump           2.24 % of instructions x  2 = CPI 0.045, 3.2 % of the cycles
+  CSR            0.00 % of instructions x  3 = CPI 0.000, 0.0 % of the cycles
+  gaps that the cost table does not explain: 0
+dhrystone, 500 iterations, -O2
+  236060 cycles, 175051 instructions, CPI 1.349, run valid
+  mix: ALU 44.9 %, load 20.3 %, store 17.1 %, jump 8.9 %, branch 8.3 %, multiply 0.3 %, divide 0.3 %, system 0.0 %
+  jump           8.86 % of instructions x  2 = CPI 0.177, 13.1 % of the cycles
+  divide         0.29 % of instructions x 34 = CPI 0.097, 7.2 % of the cycles
+  taken branch   2.28 % of instructions x  2 = CPI 0.046, 3.4 % of the cycles
+  load-use       1.71 % of instructions x  1 = CPI 0.017, 1.3 % of the cycles
+  multiply       0.29 % of instructions x  4 = CPI 0.011, 0.8 % of the cycles
+  CSR            0.00 % of instructions x  3 = CPI 0.000, 0.0 % of the cycles
+  gaps that the cost table does not explain: 0
+dhrystone, 500 iterations, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+  231560 cycles, 174551 instructions, CPI 1.327, run valid
+  mix: ALU 45.0 %, load 20.3 %, store 17.2 %, jump 8.6 %, branch 8.3 %, multiply 0.3 %, divide 0.3 %, system 0.0 %
+  jump           8.60 % of instructions x  2 = CPI 0.172, 13.0 % of the cycles
+  divide         0.29 % of instructions x 34 = CPI 0.097, 7.3 % of the cycles
+  taken branch   1.72 % of instructions x  2 = CPI 0.034, 2.6 % of the cycles
+  multiply       0.29 % of instructions x  4 = CPI 0.011, 0.9 % of the cycles
+  load-use       1.15 % of instructions x  1 = CPI 0.011, 0.9 % of the cycles
+  CSR            0.00 % of instructions x  3 = CPI 0.000, 0.0 % of the cycles
+  gaps that the cost table does not explain: 0

@@ -1,0 +1,20 @@
+# Written by scripts/comb_paths.py: every combinational path from an input to an output of
+# the synthesised netlist. Paths of the asynchronous reset end at the flops.
+# git tree of rtl/: f8d3cb254b96
+macro full: as documented
+  dmem_rsp_err_i -> dmem_req_valid_o
+  dmem_rsp_valid_i -> dmem_req_valid_o
+  2088 flops, 992 of them without a reset, no latch
+core full: as documented
+  dmem_rsp_err_i -> dmem_req_valid_o
+  dmem_rsp_valid_i -> dmem_req_valid_o
+  1919 flops, 992 of them without a reset, no latch
+core tiny1: as documented
+  dmem_rsp_err_i -> dmem_req_valid_o
+  dmem_rsp_valid_i -> dmem_req_valid_o
+  1227 flops, 0 of them without a reset, no latch
+core tiny2: as documented
+  dmem_rsp_err_i -> dmem_req_valid_o
+  dmem_rsp_valid_i -> dmem_req_valid_o
+  1263 flops, 0 of them without a reset, no latch
+fault put in (request valid waits for ready): found
