@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.5 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.6 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -67,9 +67,9 @@ which top-level wrapper is used.
 | `RESET_PC` | bits 1:0 zero | PC after reset | `0x8000_0000` | `0x0000_0000` |
 | `TIMER_BASE` (top level only) | bits 15:0 zero | base address of the timer block (section 5.13) | `0x0200_0000` | `0x0200_0000` |
 
-An illegal value or combination stops elaboration with an error: `rvp_core`, `rvp_fetch` and
-`rvp_muldiv` check their parameters with an elaboration-time `$error` inside a generate-if
-(section 7, rule 1). In `rvp_core` the switches with the legal values 0 and 1 are declared as
+An illegal value or combination stops elaboration with an error: `rvp_core`, `rvp_fetch`,
+`rvp_muldiv` and, for `TIMER_BASE`, `rvp_full_top` check their parameters with an
+elaboration-time `$error` inside a generate-if (section 7, rule 1). In `rvp_core` the switches with the legal values 0 and 1 are declared as
 integers, because a one-bit parameter would cut an illegal 2 down to 0 before any check could
 see it. The modules below it take them as single bits.
 `rvp_muldiv` has one more parameter, the operand width `MD_WIDTH`. It is 32 in both
@@ -253,10 +253,13 @@ Rules:
   stage in a cycle with a request does not execute, and its PC is written to `mepc`. `mcause`
   gets bit 31 set and the highest-priority cause that was pending and enabled in that decision
   cycle. `mtval` gets 0. The `mstatus` update is the same as for an exception.
-- The decision is made once. Between the decision and the trap entry (three cycles, plus any
-  wait of the instructions ahead) `mstatus.MIE` and `mie` cannot change (section 5.12), but
-  the input may drop. The trap is then still taken, and the handler may find the bit clear in
-  `mip`. The privileged specification permits this: the conditions "must be evaluated in a
+- The decision stands unless an older instruction still in EX, MEM or WB is an exception, an
+  MRET or a FENCE.I. Such an instruction squashes everything younger when it commits, the
+  interrupt carrier included (section 5.12), and the decision is made anew when the next
+  instruction leaves decode. Otherwise the decision is made once: between it and the trap entry
+  (three cycles, plus any wait of the instructions ahead) `mstatus.MIE` and `mie` cannot
+  change, but the input may drop. The trap is then still taken, and the handler may find the bit
+  clear in `mip`. The privileged specification permits this: the conditions "must be evaluated in a
   bounded amount of time from when an interrupt becomes, or ceases to be, pending" [1]. A
   source is expected to hold its request until software has serviced it. In the same way, a
   higher-priority interrupt that becomes pending after the decision does not change the
@@ -269,8 +272,8 @@ Rules:
   with one pending, the next instruction does not execute before the trap is taken.
 - Latency. Let `c` be the first cycle in which a request is visible (`mip` holds the
   registered input, `mstatus.MIE` and the enable bit are set). If the request stays visible
-  until an instruction has left decode as a carrier, the fetch request for the handler is
-  presented in cycle `c + L`. With one-cycle memories and no multiply or divide in EX:
+  until the decision that stands, the one whose carrier is not squashed, the fetch request for the
+  handler is presented in cycle `c + L`. With one-cycle memories and no multiply or divide in EX:
 
   | Situation in cycle `c` | `L` |
   |---|---|
@@ -281,14 +284,17 @@ Rules:
   | MRET that returns with `MPIE` = 1, or FENCE.I, in WB, MEM or EX | 5, 6, 7 |
   | Decode is empty | 3 after the cycle an instruction arrives |
 
-  If several rows apply, the largest `L` applies. The maximum of the table is 7. A multiply
+  If MRET or FENCE.I is in one of the three stages, the oldest one alone decides, because it
+  squashes the rest. Otherwise the largest `L` of the rows that apply counts. The maximum of the
+  table is 7. A multiply
   or divide in EX adds its remaining cycles (at most 34), and memory wait states add theirs.
   The table holds for every `FETCH_DEPTH`.
 - The request does not always stay visible. An instruction already past decode in cycle `c`
   removes it when it commits if it is an exception (trap entry clears `MIE`), a CSR write
   that clears `mstatus.MIE` or the enable bit, or an MRET with `MPIE` = 0. The same happens
-  if the source drops its input before an instruction leaves decode. Then no carrier is
-  created, no instruction is lost, and the interrupt waits until it is requested again.
+  if the source drops its input before that decision. Then no interrupt is taken and no
+  instruction is lost: either no carrier was created, or it was squashed. The interrupt waits
+  until it is requested again.
 
 ### 3.5 State after reset
 
@@ -535,6 +541,8 @@ Conventions:
   then legalised appears legalised. A record with `rvfi_trap` = 1 shows the trap-entry values
   of `mepc`, `mcause`, `mtval` and `mstatus` in `wdata`. For `mcycle` and `minstret`, `wdata`
   equals `rdata` unless the instruction writes the counter; counting happens between records.
+  `mip` follows the interrupt inputs, which is no instruction's doing either: its `wdata` always
+  equals `rdata`, and the next record may start with another value.
 - The bus-observer signals the framework's `bus_*` checks need (`RVFI_BUS`) are produced in
   the formal wrapper from the `imem` and `dmem` pins, not by the core.
 
@@ -1489,11 +1497,13 @@ reset, for every sequence of inputs the wrapper allows. A pass means no countere
 at that cycle. It says nothing about states that take more than N cycles to reach. Results are
 reported as "no counterexample at depth N", with N stated per check. The word "proven" is
 reserved for properties that pass in SBY's `prove` mode (k-induction), and then k is stated.
-The short answer to "is the core formally verified" is therefore: each instruction's effect
-and the register, PC and bus consistency are checked exhaustively over inputs up to a stated
-depth from reset; the interface and control properties listed below are attempted by
-induction, and `docs/formal.md` records for each whether it is proven (engine, k) or bounded
-(depth); the multiply and divide arithmetic is tested, not proven.
+The short answer to "is the core formally verified" is therefore: the project's own
+properties, listed below, say for any program and any memory timing that each instruction has the
+effect of the ISA model, that registers, PC, CSRs and bus are consistent between instructions, and
+that traps and interrupts are entered as section 3 says; `docs/formal.md` records for each
+whether it is proven (engine, k) or bounded (depth). riscv-formal's own checks are run as they are,
+independently written, up to a stated depth from reset. The multiply and divide arithmetic is
+tested, not proven.
 
 **Configuration.** `isa rv32im` for FULL, one retirement channel, with the framework defines
 `RISCV_FORMAL_ALIGNED_MEM` and `RISCV_FORMAL_MEM_FAULT`, `RISCV_FORMAL_ALTOPS` for the M
@@ -1599,6 +1609,10 @@ Known limits of riscv-formal that this project covers another way:
 **Project-owned properties** (SBY, in `formal/props/`), each attempted first in `prove` mode
 and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
 
+- Instruction semantics: riscv-formal's instruction check with its model of the whole ISA,
+  unmodified, applied to every record instead of the one at the checked cycle. It needs no
+  statement about earlier cycles, so induction closes it. Multiply and divide appear with
+  `RISCV_FORMAL_ALTOPS`, as in the bounded checks.
 - Interface: rules P2, P6 and P8 on both interfaces; at most `FETCH_DEPTH` fetch requests and
   at most one data request outstanding; the fetch FIFO never overflows; after a redirect the
   next instruction delivered is the target; a redirect from EX and a commit flush are never
@@ -1658,12 +1672,12 @@ testbench memory models, the timer and the TINY bridge drive them from registers
 - Code coverage from Verilator: line, branch, toggle and expression, merged over the whole
   regression, per configuration. The observer, the testbench and assertion-only code are
   excluded from the denominator by file, and the exclusion list is in `docs/coverage.md`.
-- Functional coverage has two mechanisms. Pipeline events are counted by cover statements in
-  a module bound to the core under Verilator (section 7, rule 4). Architectural bins
-  (instruction, operand class, cause, CSR) are
-  counted by a table-driven model over the RVFI trace, so they do not depend on the
-  simulator's coverage features. The report script compares the number of bins found with
-  the number planned, and a coverage warning that drops a bin is an error.
+- Functional coverage is counted in C++ (`tb/func_cover.cc`), so it does not depend on the
+  simulator's coverage features. A module bound to the core under Verilator (section 7, rule 4)
+  hands it what the stages hold in every cycle and every RVFI record. Every bin has a name. The
+  report script holds the list of planned names: a bin that is planned and never hit needs an
+  explanation, and a bin that is hit and not planned is an error. The hazard rows and the latency
+  situations come from the modules the directed tests use.
   - every instruction, crossed with the forwarding source of each operand (none, MEM, WB,
     write-through);
   - every hazard-table row;
@@ -1703,7 +1717,7 @@ testbench memory models, the timer and the TINY bridge drive them from registers
 
 | Property | Directed | Arch tests | Random lockstep | riscv-formal (bounded) | Project formal |
 |---|---|---|---|---|---|
-| Instruction semantics, base ISA | yes | yes | yes | `insn_*` | |
+| Instruction semantics, base ISA | yes | yes | yes | `insn_*` | the same models on every record |
 | Multiply/divide arithmetic | yes | yes | yes | no (ALTOPS) | equivalence at reduced width |
 | Forwarding and stalls | yes | | yes | `reg`, `insn_*` | forwarding invariants |
 | PC sequencing, flushes | yes | | yes | `pc_fwd` | redirect delivers the target |
@@ -2241,6 +2255,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.3 | 2026-12-25 | During M1. No change to the design. Section 4.7: a faulting store shows its data on `rvfi_mem_wdata`; the text did not say, and the riscv-formal check `bus_dmem_io_write_fault` needs it (`docs/bugs.md`, entry 1). Section 7, rule 4: how the property module of `formal/props/` looks at registers inside the core without a hierarchical reference in the RTL. Section 8.4: the `bus_dmem_io_*` checks do allow every address to be declared I/O and are used. |
 | 1.4 | 2026-12-26 | After the independent RTL review of M1 (four reviewers, `docs/review/rtl-m1-findings.tsv`) and during M2. No change to the design. Section 2: where parameters are checked and why the switches of `rvp_core` are integers (`docs/bugs.md`, entry 4); what `RVP_ASSERT` adds. Sections 5.2, 5.8 and H25: a commit flush can follow a redirect by more than one cycle when the faulting access waits; the text said one. Section 4.7: memory fields of records without an access. Section 6: which internal state can be unknown on a wrong path. Section 5.11: latency table confirmed. Section 8.4: the exhaustive simulation and the equivalence proof of the multiply/divide unit are done at 8 bits only; the reference of that proof is a sum of digit products, itself compared with `*` exhaustively. Section 12: the CSR groups and extension signals of the trace port come with M3. |
 | 1.5 | 2026-12-26 | During M3. No change to the design. Section 2: the Machine ISA version is settled as 1.13. Section 5.11: the last multiply iteration is not written back (review finding M-2). Section 5.14: the cost of a multiply with one fetch entry for every `MUL_STEP` (M-3). Section 7: `rvp_sync2` is a module of its own. Section 8.1: external tests that touch a row of the reconciliation table run without the comparison with Spike. Section 8.4: properties of the timer block and of the wrapper logic; the assumption on `x0` to `x15` also belongs to the `csrw` checks of TINY. |
+| 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
 
 ## 17. References
 
