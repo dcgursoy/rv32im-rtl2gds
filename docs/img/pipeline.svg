@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>Block diagram of the five-stage pipeline</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#44546a"/></marker><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1b6e8c"/></marker><marker id="c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b0481e"/></marker></defs>
+<rect x="0" y="0" width="1000" height="560" rx="0" fill="#ffffff" stroke="#ffffff" stroke-width="0"/>
+<rect x="20" y="120" width="165" height="310" rx="6" fill="#eef3f8" stroke="#c3d0de" stroke-width="1"/>
+<text x="102.5" y="142" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2a3a">IF</text>
+<text x="102.5" y="159" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#5a6b7f">fetch</text>
+<rect x="215" y="120" width="165" height="310" rx="6" fill="#eef3f8" stroke="#c3d0de" stroke-width="1"/>
+<text x="297.5" y="142" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2a3a">ID</text>
+<text x="297.5" y="159" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#5a6b7f">decode, read registers</text>
+<rect x="410" y="120" width="165" height="310" rx="6" fill="#eef3f8" stroke="#c3d0de" stroke-width="1"/>
+<text x="492.5" y="142" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2a3a">EX</text>
+<text x="492.5" y="159" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#5a6b7f">execute, data request</text>
+<rect x="605" y="120" width="165" height="310" rx="6" fill="#eef3f8" stroke="#c3d0de" stroke-width="1"/>
+<text x="687.5" y="142" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2a3a">MEM</text>
+<text x="687.5" y="159" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#5a6b7f">wait for the response</text>
+<rect x="800" y="120" width="165" height="310" rx="6" fill="#eef3f8" stroke="#c3d0de" stroke-width="1"/>
+<text x="882.5" y="142" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2a3a">WB</text>
+<text x="882.5" y="159" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#5a6b7f">commit</text>
+<rect x="388" y="130" width="14" height="290" rx="2" fill="#cfdbe8" stroke="#44546a" stroke-width="1.2"/>
+<text x="395" y="118" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#1f2a3a">ID/EX</text>
+<rect x="583" y="130" width="14" height="290" rx="2" fill="#cfdbe8" stroke="#44546a" stroke-width="1.2"/>
+<text x="590" y="118" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#1f2a3a">EX/MEM</text>
+<rect x="778" y="130" width="14" height="290" rx="2" fill="#cfdbe8" stroke="#44546a" stroke-width="1.2"/>
+<text x="785" y="118" font-size="11.5" font-weight="bold" text-anchor="middle" fill="#1f2a3a">MEM/WB</text>
+<rect x="20" y="30" width="165" height="52" rx="4" fill="#fdf6e3" stroke="#44546a" stroke-width="1.3"/>
+<text x="102.5" y="52.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">instruction memory</text>
+<text x="102.5" y="68.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">valid/ready + response</text>
+<rect x="410" y="30" width="360" height="52" rx="4" fill="#fdf6e3" stroke="#44546a" stroke-width="1.3"/>
+<text x="590.0" y="52.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">data memory, timer</text>
+<text x="590.0" y="68.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">valid/ready + response</text>
+<rect x="35" y="175" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="102.5" y="193.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">next address</text>
+<text x="102.5" y="209.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">no PC register</text>
+<rect x="35" y="300" width="135" height="60" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="102.5" y="318.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">fetch FIFO</text>
+<text x="102.5" y="334.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">1 to 3 entries</text>
+<text x="102.5" y="350.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">head = IF/ID</text>
+<path d="M60 175 L60 84" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M178 82 L178 290 L120 290 L120 298" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="230" y="175" width="135" height="36" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="297.5" y="197.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">decoder</text>
+<rect x="230" y="225" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="297.5" y="243.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">register file</text>
+<text x="297.5" y="259.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">write-through</text>
+<rect x="230" y="283" width="135" height="36" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="297.5" y="305.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">pc + immediate</text>
+<rect x="230" y="333" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="297.5" y="351.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">forwarding selects,</text>
+<text x="297.5" y="367.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">load-use check</text>
+<path d="M170 330 L200 330 L200 193 L228 193" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="425" y="175" width="135" height="30" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="492.5" y="194.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">forwarding mux</text>
+<rect x="425" y="217" width="135" height="32" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="492.5" y="237.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">ALU, branch compare</text>
+<rect x="425" y="261" width="135" height="32" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="492.5" y="281.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">address adder</text>
+<rect x="425" y="305" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="492.5" y="323.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">multiplier, divider</text>
+<text x="492.5" y="339.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">(option)</text>
+<rect x="425" y="361" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="492.5" y="379.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">request, only if nothing</text>
+<text x="492.5" y="395.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">older can trap (S1)</text>
+<path d="M470 361 L470 355 L415 355 L415 100 L450 100 L450 84" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="620" y="217" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="687.5" y="235.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">load align,</text>
+<text x="687.5" y="251.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">sign extension</text>
+<path d="M740 82 L740 215" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="620" y="300" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="687.5" y="318.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">result, class</text>
+<text x="687.5" y="334.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">or cause</text>
+<rect x="815" y="175" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="882.5" y="201.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">register write</text>
+<rect x="815" y="235" width="135" height="60" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="882.5" y="261.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">CSRs</text>
+<text x="882.5" y="277.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">counters, interrupts</text>
+<rect x="815" y="311" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="882.5" y="329.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">trap, MRET,</text>
+<text x="882.5" y="345.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">FENCE.I</text>
+<rect x="815" y="371" width="135" height="44" rx="4" fill="#ffffff" stroke="#44546a" stroke-width="1.3"/>
+<text x="882.5" y="389.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">trace port</text>
+<text x="882.5" y="405.5" font-size="12.5" font-weight="normal" text-anchor="middle" fill="#1f2a3a">(verification only)</text>
+<path d="M365 247 L395 247 L395 190 L423 190" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M560 233 L590 233 L590 322 L618 322" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M755 239 L785 239 L785 197 L813 197" fill="none" stroke="#44546a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M590 420 L590 455" fill="none" stroke="#1b6e8c" stroke-width="1.6"/>
+<path d="M785 420 L785 455 L402 455 L402 182 L423 182" fill="none" stroke="#1b6e8c" stroke-width="1.6" marker-end="url(#b)"/>
+<text x="690" y="472" font-size="12" font-weight="normal" text-anchor="middle" fill="#1b6e8c">forwarding from two registers</text>
+<path d="M560 277 L574 277 L574 490 L12 490 L12 205 L33 205" fill="none" stroke="#b0481e" stroke-width="1.6" marker-end="url(#c)"/>
+<text x="330" y="484" font-size="12" font-weight="normal" text-anchor="middle" fill="#b0481e">taken branch or jump: 2 cycles</text>
+<path d="M880 355 L880 362 L970 362 L970 522 L6 522 L6 190 L33 190" fill="none" stroke="#b0481e" stroke-width="1.6" marker-end="url(#c)"/>
+<text x="700" y="516" font-size="12" font-weight="normal" text-anchor="middle" fill="#b0481e">commit flush: trap, interrupt, MRET, FENCE.I</text>
+</svg>

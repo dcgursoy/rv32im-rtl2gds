@@ -8,7 +8,7 @@
   layouts.py report             results/full/: the clusters side by side, their slowest paths, the depth of the logic
                                 of each version (synthesis, half an hour), and one row for every run
   layouts.py final              the reported run (group "final"): the layout if there is none yet, the netlist against the RTL by
-                                proof and by simulation, the power of CoreMark; writes results/full/final/. About three hours
+                                proof and by simulation, the power of CoreMark, a picture; writes results/full/final/. About three hours
 
 A run takes 30 to 90 minutes on four cores, so all of them take days here and an hour or two on hosted
 runners. Run through scripts/layouts.sh.
@@ -71,7 +71,10 @@ def main():
         script = lambda s, *a: subprocess.run(["bash", REPO / f"scripts/{s}.sh", *map(str, a)], stdin=subprocess.DEVNULL).returncode
         if not (done / name / "summary.json").exists():
             script("harden", "run", name, *shlex.split(rest))
-        return (script("harden", "power", name) or script("harden", "save", name) or script("equiv", name, "--faults", 20, "--save")
+        # `save` empties results/full/final, so the picture comes after it.
+        picture = lambda: subprocess.run([sys.executable, REPO / "scripts/layout_image.py", name, REPO / "docs/img/layout.png",
+                                          "--save", REPO / "results/full/final/blocks.txt"]).returncode
+        return (script("harden", "power", name) or script("harden", "save", name) or picture() or script("equiv", name, "--faults", 20, "--save")
                 or script("gls", name, "--coremark", "--save", REPO / "results/full/final/gates.txt"))
     todo = [r for r in todo if not (done / r[1] / "summary.json").exists()]
     if args.command == "missing":
