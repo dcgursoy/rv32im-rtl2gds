@@ -35,18 +35,31 @@ expect() {  # expect FILE PATTERN: succeed only if the pattern is in the file
 formal() { bash "$HERE/../with-formal.sh" "$@"; }
 
 # --- RTL tools on the SystemVerilog subset ------------------------------------------------------
-# DECLFILENAME is switched off because this one file holds a package and two modules on
+# DECLFILENAME is switched off because this one file holds a package and three modules on
 # purpose; the core RTL keeps one module per file and lints with that warning on.
-step verilator-lint \
-  verilator --lint-only -Wall -Wno-DECLFILENAME --top-module st_top sv_subset.sv
+VL_LINT="verilator --lint-only -Wall -Wno-DECLFILENAME --top-module st_top"
+step verilator-lint         $VL_LINT sv_subset.sv
+# With the assertions compiled in, SYNCASYNCNET is off: the assertion block reads rst_ni in a
+# clocked block on purpose (see sv_subset.sv). The run above keeps the warning for the design.
+step verilator-lint-assert  $VL_LINT --assert -DRVP_ASSERT -Wno-SYNCASYNCNET sv_subset.sv
 
-step verilator-build \
-  verilator --binary --timing -Wall -Wno-fatal --top-module sv_subset_tb -Mdir vl_obj -o sv_subset_tb \
-            sv_subset.sv sv_subset_tb.sv
+# Simulation builds do not stop on ordinary warnings (the testbench is not lint clean), but
+# -Werror-USERERROR keeps an elaboration-time $error fatal: with -Wno-fatal alone Verilator
+# prints it as a warning and builds anyway (measured; see param-check-verilator-sim below).
+VL_SIM="verilator --binary --timing --assert -DRVP_ASSERT -Wall -Wno-fatal -Werror-USERERROR --top-module sv_subset_tb"
+step verilator-build $VL_SIM -Mdir vl_obj -o sv_subset_tb sv_subset.sv sv_subset_tb.sv
 step verilator-run  bash -c './vl_obj/sv_subset_tb > vl_run.txt 2>&1; grep -q "SELFTEST PASS" vl_run.txt'
 
-step iverilog-build iverilog -g2012 -o sv_subset.vvp -s sv_subset_tb sv_subset.sv sv_subset_tb.sv
-step iverilog-run   bash -c 'vvp sv_subset.vvp > iv_run.txt 2>&1; grep -q "SELFTEST PASS" iv_run.txt'
+IV_SIM="iverilog -g2012 -DRVP_ASSERT -s sv_subset_tb"
+step iverilog-build $IV_SIM -o sv_subset.vvp sv_subset.sv sv_subset_tb.sv
+# Icarus prints a failed assertion and carries on with exit status 0, so a clean run is one
+# that passes and has no assertion message in its log.
+step iverilog-run   bash -c 'vvp sv_subset.vvp > iv_run.txt 2>&1; grep -q "SELFTEST PASS" iv_run.txt && ! grep -q "ERROR" iv_run.txt'
+
+# Checking the checkers: with one assertion made false (ST_SEED_FAULT), each simulator has to
+# report it.
+step verilator-seeded-fault bash -c "$VL_SIM -DST_SEED_FAULT -Mdir vl_obj_f -o sv_subset_tb sv_subset.sv sv_subset_tb.sv > vl_f_build.txt 2>&1 && { ./vl_obj_f/sv_subset_tb > vl_f_run.txt 2>&1; grep -q 'Assertion failed.*a_cnt_idle' vl_f_run.txt; }"
+step iverilog-seeded-fault  bash -c "$IV_SIM -DST_SEED_FAULT -o sv_subset_f.vvp sv_subset.sv sv_subset_tb.sv > iv_f_build.txt 2>&1 && { vvp sv_subset_f.vvp > iv_f_run.txt 2>&1; grep -q 'ERROR: sv_subset.sv' iv_f_run.txt; }"
 
 # Synthesis with the Yosys Verilog front end (the one riscv-formal and LibreLane use by default).
 # The design must map to generic gates with flops only: no latches, no memories left over.
@@ -61,8 +74,28 @@ step yosys-synth formal yosys -q -l yosys_synth.txt -s synth.ys
 # The same script with the Yosys that LibreLane will synthesise with (a different build).
 step yosys-synth-librelane bash "$HERE/../with-librelane.sh" "cd '$WORK' && yosys -q -l yosys_synth_ll.txt -s synth.ys"
 
-# A real proof (k-induction), to check SBY, the solver and asynchronous-reset handling.
+# An illegal parameter value has to stop elaboration in every tool, with the message of the
+# check in sv_subset.sv (so that a failure for another reason does not count).
+cat > badparam.ys <<'EOF'
+read_verilog -sv sv_subset.sv
+chparam -set STEPS 16 st_top
+hierarchy -check -top st_top
+EOF
+PMSG='STEPS must be 1 to 15'
+step param-check-verilator bash -c "! $VL_LINT -GSTEPS=16 sv_subset.sv > pc_vl.txt 2>&1 && grep -q '$PMSG' pc_vl.txt"
+step param-check-verilator-sim bash -c "! verilator --lint-only -Wall -Wno-fatal -Werror-USERERROR -Wno-DECLFILENAME --top-module st_top -GSTEPS=16 sv_subset.sv > pc_vl2.txt 2>&1 && grep -q '$PMSG' pc_vl2.txt"
+step param-check-iverilog  bash -c "! iverilog -g2012 -Pst_top.STEPS=16 -o pc.vvp -s st_top sv_subset.sv > pc_iv.txt 2>&1 && grep -q '$PMSG' pc_iv.txt"
+step param-check-yosys     bash -c "! bash '$HERE/../with-formal.sh' yosys -q -s badparam.ys > pc_ys.txt 2>&1 && grep -q '$PMSG' pc_ys.txt"
+step param-check-yosys-librelane bash -c "! bash '$HERE/../with-librelane.sh' \"cd '$WORK' && yosys -q -s badparam.ys\" > pc_ys_ll.txt 2>&1 && grep -q '$PMSG' pc_ys_ll.txt"
+
+# A real proof (k-induction), to check SBY, the solver and asynchronous-reset handling. Then
+# two runs that show the proof is not empty: the cover point is reachable, and the seeded
+# fault is found.
 step sby-prove bash -c "bash '$HERE/../with-formal.sh' sby -f sv_subset.sby > sby.txt 2>&1; grep -q 'DONE (PASS' sby.txt"
+sed -e 's/^mode prove/mode cover/' -e 's/^depth 8/depth 12/' sv_subset.sby > sv_subset_cover.sby
+step sby-cover bash -c "bash '$HERE/../with-formal.sh' sby -f sv_subset_cover.sby > sby_cover.txt 2>&1; grep -q 'DONE (PASS' sby_cover.txt"
+sed -e 's/^mode prove/mode bmc/' -e 's/^depth 8/depth 12/' -e 's/-DRVP_ASSERT/-DRVP_ASSERT -DST_SEED_FAULT/' sv_subset.sby > sv_subset_fault.sby
+step sby-seeded-fault bash -c "bash '$HERE/../with-formal.sh' sby -f sv_subset_fault.sby > sby_fault.txt 2>&1; grep -q 'DONE (FAIL' sby_fault.txt && grep -q 'a_cnt_idle' sby_fault.txt"
 
 # --- Compiler and reference models ------------------------------------------------------------
 GCC="${RISCV_PREFIX}gcc"

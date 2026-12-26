@@ -10,6 +10,8 @@ module sv_subset_tb;
   st_pkg::item_t item;
   logic         done;
   logic [st_pkg::W-1:0] rdata;
+  logic [1:0]   cls;
+  logic signed [41:0] prod;
   int           errors = 0;
 
   st_top #(
@@ -22,7 +24,9 @@ module sv_subset_tb;
     .data_i (data),
     .item_o (item),
     .done_o (done),
-    .rdata_o(rdata)
+    .rdata_o(rdata),
+    .cls_o  (cls),
+    .prod_o (prod)
   );
 
   always #5 clk = ~clk;
@@ -56,12 +60,53 @@ module sv_subset_tb;
     end
   endtask
 
+  // The casez decode and the signed multiplication, checked against an if chain and against
+  // 64-bit arithmetic.
+  task automatic check_ops(input logic [st_pkg::W-1:0] value);
+    logic [1:0]         exp_cls;
+    logic signed [32:0] a;
+    logic signed [8:0]  b;
+    longint             la, lb, lp;
+    data = value;
+    #1;
+    if (value[6:0] == 7'b0010011 || value[6:0] == 7'b0110011)      exp_cls = 2'd1;
+    else if (value[6:0] == 7'b1100111 || value[6:0] == 7'b1101111) exp_cls = 2'd2;
+    else if (value[6:0] == 7'b1100011)                             exp_cls = 2'd3;
+    else                                                           exp_cls = 2'd0;
+    a  = {item.data[st_pkg::W-1], item.data, 24'h5A5A5A};
+    b  = {value[st_pkg::W-1], value};
+    la = a;
+    lb = b;
+    lp = la * lb;
+    if (cls !== exp_cls) begin
+      $display("FAIL: decode of %02x gave %0d, expected %0d", value, cls, exp_cls);
+      errors++;
+    end
+    if (prod !== lp[41:0]) begin
+      $display("FAIL: product for %02x gave %011x, expected %011x", value, prod, lp[41:0]);
+      errors++;
+    end
+  endtask
+
+  task automatic check_ops_all;
+    check_ops(8'h13);
+    check_ops(8'hb3);
+    check_ops(8'he7);
+    check_ops(8'h6f);
+    check_ops(8'h63);
+    check_ops(8'h03);
+    check_ops(8'hff);
+    check_ops(8'h80);
+  endtask
+
   initial begin
     repeat (2) @(negedge clk);
     rst_n = 1'b1;
     run_one(8'h01, 8'h08);   // rotate left by 3
+    check_ops_all();         // multiplicand positive
     run_one(8'h81, 8'h0c);
     run_one(8'hf0, 8'h87);
+    check_ops_all();         // multiplicand negative
     if (errors == 0) $display("SELFTEST PASS");
     else             $display("SELFTEST FAIL (%0d errors)", errors);
     $finish;

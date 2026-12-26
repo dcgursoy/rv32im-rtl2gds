@@ -8,7 +8,7 @@ depth 8
 smtbmc boolector
 
 [script]
-read -formal sv_subset.sv
+read_verilog -sv -formal -DRVP_ASSERT sv_subset.sv
 prep -top st_top
 
 [files]

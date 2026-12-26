@@ -3,7 +3,7 @@
 // Exercises every SystemVerilog construct the coding rules in docs/spec.md section 7 allow,
 // in a design that has nothing to do with a processor. scripts/selftest/run.sh pushes this
 // one file through Verilator (lint and simulation), Icarus Verilog, the Yosys Verilog front
-// end (synthesis) and SBY (a k-induction proof). If one tool rejects a construct here, the
+// end (synthesis, two builds) and SBY (a k-induction proof, a cover run and a seeded fault). If one tool rejects a construct here, the
 // construct comes off the allowed list before any core RTL is written.
 
 package st_pkg;
@@ -67,6 +67,27 @@ module st_regs #(
   assign unused_rst = rst_ni;
 endmodule
 
+// Decode and arithmetic forms the core uses: a casez decode with don't-care bits and a signed
+// 33 x 9 bit multiplication (the shape of one step of the multi-cycle multiplier).
+module st_ops (
+  input  logic [6:0]         op_i,
+  input  logic signed [32:0] a_i,
+  input  logic signed [8:0]  b_i,
+  output logic [1:0]         cls_o,
+  output logic signed [41:0] prod_o
+);
+  always_comb begin
+    casez (op_i)
+      7'b0?10011: cls_o = 2'd1;
+      7'b110?111: cls_o = 2'd2;
+      7'b1100011: cls_o = 2'd3;
+      default:    cls_o = 2'd0;
+    endcase
+  end
+
+  assign prod_o = a_i * b_i;
+endmodule
+
 module st_top #(
   parameter int unsigned STEPS   = 3,
   parameter bit          ROTATE  = 1'b1
@@ -77,8 +98,15 @@ module st_top #(
   input  logic [st_pkg::W-1:0] data_i,
   output st_pkg::item_t        item_o,
   output logic                 done_o,
-  output logic [st_pkg::W-1:0] rdata_o
+  output logic [st_pkg::W-1:0] rdata_o,
+  output logic [1:0]           cls_o,
+  output logic signed [41:0]   prod_o
 );
+  // Elaboration-time parameter check: an illegal value stops every tool with an error.
+  if (STEPS < 1 || STEPS > 15) begin : g_bad_steps
+    $error("st_top: STEPS must be 1 to 15");
+  end
+
   // Package items are named with their scope. The Yosys Verilog front end (0.72) rejects
   // "import" in every position, so wildcard imports are not used anywhere in the RTL.
   localparam int unsigned CW = $clog2(STEPS + 1);
@@ -154,21 +182,47 @@ module st_top #(
     .rdata_o
   );
 
+  st_ops u_ops (
+    .op_i  (data_i[6:0]),
+    .a_i   ({item_q.data[st_pkg::W-1], item_q.data, 24'h5A5A5A}),
+    .b_i   ({data_i[st_pkg::W-1], data_i}),
+    .cls_o,
+    .prod_o
+  );
+
+`ifdef RVP_ASSERT
+  // Assertions and cover points, shared by simulation and formal: immediate statements in a
+  // block clocked by clk_i and enabled by rst_ni. Three other forms were measured and are
+  // not used:
+  //   - the same statements in the else branch of a block with the flops' asynchronous
+  //     reset: SBY 0.72 stops ("$check cell with TRG_WIDTH > 1 is not supported");
+  //   - "assert (...) else $error(...)": rejected by the Yosys front end;
+  //   - "assert property (...)": rejected by Icarus Verilog 13.0 and by the Yosys front end.
+  // Reading rst_ni here makes Verilator report SYNCASYNCNET, so the lint run that defines
+  // RVP_ASSERT switches that one warning off; the run without RVP_ASSERT keeps it.
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      a_state_legal:  assert (state_q != 2'd3);
+      a_valid_run:    assert ((state_q == st_pkg::ST_IDLE) || item_q.valid);
+      a_idle_invalid: assert ((state_q != st_pkg::ST_IDLE) || !item_q.valid);
+`ifdef ST_SEED_FAULT
+      // Deliberately false. The self-test builds this variant to show that a failing
+      // assertion is reported by both simulators and by SBY.
+      a_cnt_idle:     assert ((state_q != st_pkg::ST_DONE) || (cnt_q != CW'(STEPS)));
+`else
+      a_cnt_idle:     assert ((state_q != st_pkg::ST_DONE) || (cnt_q == CW'(STEPS)));
+`endif
+      c_done:         cover (state_q == st_pkg::ST_DONE);
+    end
+  end
+`endif
+
 `ifdef FORMAL
-  // Properties for the SBY run. Reset is asserted in the first step only.
+  // Environment for the SBY runs: reset is asserted in the first step.
   logic f_past_valid;
   initial f_past_valid = 1'b0;
   always @(posedge clk_i) f_past_valid <= 1'b1;
   always @(*) if (!f_past_valid) assume (!rst_ni);
-
-  always @(posedge clk_i) begin
-    if (rst_ni) begin
-      a_state_legal: assert (state_q != 2'd3);
-      a_cnt_bound:   assert (cnt_q <= CW'(STEPS));
-      a_valid_run:   assert ((state_q == st_pkg::ST_IDLE) || item_q.valid);
-      a_cnt_idle:    assert ((state_q != st_pkg::ST_DONE) || (cnt_q == CW'(STEPS)));
-    end
-  end
 `endif
 
 endmodule

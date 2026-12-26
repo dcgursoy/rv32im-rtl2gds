@@ -1,13 +1,23 @@
 # Tool self-test, scripts/selftest/run.sh
-# date: 2026-12-25T22:19:49Z
+# date: 2026-12-26T03:21:23Z
 verilator-lint                     PASS
+verilator-lint-assert              PASS
 verilator-build                    PASS
 verilator-run                      PASS
 iverilog-build                     PASS
 iverilog-run                       PASS
+verilator-seeded-fault             PASS
+iverilog-seeded-fault              PASS
 yosys-synth                        PASS
 yosys-synth-librelane              PASS
+param-check-verilator              PASS
+param-check-verilator-sim          PASS
+param-check-iverilog               PASS
+param-check-yosys                  PASS
+param-check-yosys-librelane        PASS
 sby-prove                          PASS
+sby-cover                          PASS
+sby-seeded-fault                   PASS
 gcc-multilib-full                  PASS
 gcc-multilib-tiny                  PASS
 gcc-build-full                     PASS
