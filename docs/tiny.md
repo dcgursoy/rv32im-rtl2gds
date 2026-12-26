@@ -74,13 +74,25 @@ was changed in it, and why, is written next to each entry in `flow/tiny/src/conf
 **First layout** (6x2 tiles, `FETCH_DEPTH` 1, with the template's repair margins): 17,493 cells on
 238,958 um2, 60.8 % of the core area. Routing ended without DRC violations and without antenna
 violations. Setup and hold are met at the three corners of the PDK, with at least 19.7 ns of setup
-slack in 40 ns and 0.09 ns of hold slack. It is not accepted, for one reason: 15 pins exceed the slew
-limit at the slow corner, the worst by 32 %. The limit stays as it is. The repair works on estimated
-wires with a margin of 20 %, which was too little here, so the configuration now has a margin of 40 %
-and a second repair after global routing.
+slack in 40 ns and 0.09 ns of hold slack. It went through every step of the shuttle's build, the
+gate-level test and the precheck included. It is not accepted here, for one reason: 15 pins exceed the
+slew limit at the slow corner, the worst by 32 %. The limit stays as it is.
 
-**Fetch depth.** The setup slack and the free area leave room for the second fetch entry, which saves
-about 8 % of the cycles from the serial flash (specification, section 10.2). The next build uses it.
+**Why the repair did not see them.** Until the wires are routed, the flow estimates their capacitance
+from the technology LEF, which knows nothing about neighbouring wires. `scripts/wire_rc.py` compares
+with the extraction of the finished layout: 0.16 to 0.20 fF per micrometre on Metal2 to Metal4 where the
+LEF gives 0.09 to 0.10. More margin alone did not help (a second layout, `FETCH_DEPTH` 2 and a margin of
+40 %, had 13 violations). The configuration now carries the fitted values.
+
+**Checks that the shuttle does not make.** `scripts/tt_rv32e.sh` runs the whole of it: export, the
+shuttle's steps, and then two scripts of this project.
+
+- `scripts/tt_signoff.py` runs KLayout's full rule deck and antenna deck and the comparison of the two
+  GDS writers, and requires zero for every count of spec section 9.1, slew and capacitance included. The
+  pins that are connected to nothing have to be exactly the five inputs of the template that the design
+  has no use for: `ena` and the input side of the four pins that are always outputs.
+- `scripts/tt_gates.sh` runs the firmware test on the RTL, on the final netlist, and on the netlist with
+  the delays of the layout, and compares the chip's outputs in every clock cycle.
 
 ## 5. What this does not show
 

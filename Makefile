@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template tt-rv32e ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -99,6 +99,11 @@ synth:
 tt-template:
 	bash scripts/tt.sh --save
 
+# TINY: the Tiny Tapeout project written from this repository, through the same steps, then the
+# checks the shuttle does not make and the netlist against the RTL (docs/tiny.md). More than an hour.
+tt-rv32e:
+	bash scripts/tt_rv32e.sh --save
+
 # The longer random run with fixed seeds.
 random:
 	bash scripts/sim.sh random --seeds 1:201
@@ -134,5 +139,5 @@ quick: env selftest ci paths rvtests props
 
 test: env selftest formal-smoke paths regression coverage formal synth
 
-reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template
+reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e
 	@echo "reproduce: every file under results/ regenerated"
