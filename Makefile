@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -45,6 +45,11 @@ unit:
 lint:
 	bash scripts/lint.sh
 
+# Combinational paths from inputs to outputs, taken from a netlist, are exactly the documented
+# ones (docs/spec.md sections 4.6 and 4.8). Writes results/synth/comb_paths.txt.
+paths:
+	bash scripts/comb_paths.sh --save
+
 # Directed tests in every configuration and memory mode, a short random run, and the checks of
 # the checkers (docs/verification.md section 5).
 sim:
@@ -64,7 +69,7 @@ act4:
 	bash scripts/act4.sh tiny
 
 # Formal verification (docs/formal.md). props: project-owned properties proven by induction,
-# and seeded faults that they have to find, in about a minute. muldiv: the multiply/divide unit
+# and seeded faults that they have to find, about a quarter of an hour. muldiv: the multiply/divide unit
 # against the operators at 8 bits, five minutes. formal: the riscv-formal checks as well, about
 # an hour with JOBS=4. All write results/formal/.
 props:
@@ -93,9 +98,9 @@ random:
 
 ci: lint unit sim
 
-quick: env selftest ci rvtests props
+quick: env selftest ci paths rvtests props
 
-test: env selftest formal-smoke ci rvtests act4 random formal synth
+test: env selftest formal-smoke ci paths rvtests act4 random formal synth
 
-reproduce: env selftest formal-smoke formal synth tt-template
+reproduce: env selftest formal-smoke paths formal synth tt-template
 	@echo "reproduce: every file under results/ regenerated"

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Combinational input-to-output paths of the core and of the FULL macro (docs/spec.md sections
+4.6, 4.8 and 8.4; rule P3).
+
+  comb_paths.py [--save]     --save writes results/synth/comb_paths.txt
+
+Yosys synthesises each design to gates and flops. From every output the netlist is followed
+backwards to the inputs, stopping at flops; the asynchronous reset ends at a flop's reset pin and
+is therefore not among the paths. The list has to be exactly the documented one. A copy of the
+RTL with one forbidden path put in shows that the check can fail. The flop types come from the
+same netlist: a latch fails the check. Run it through scripts/comb_paths.sh.
+"""
+import argparse
+import collections
+import concurrent.futures as cf
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+import provenance
+
+REPO = pathlib.Path(os.environ["RVP_REPO"])
+OUT = pathlib.Path(os.environ["RVP_WORK"]) / "comb_paths"
+MODULES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+           "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
+TINY = {"RV32E": 1, "EXT_M": 0, "RF_RESET": 1}
+DESIGNS = {                           # name: (top module, parameters)
+    "macro full":  ("rvp_full_top", {}),
+    "core full":   ("rvp_core", {}),
+    "core tiny1":  ("rvp_core", {**TINY, "FETCH_DEPTH": 1}),
+    "core tiny2":  ("rvp_core", {**TINY, "FETCH_DEPTH": 2}),
+}
+ALLOWED = {("dmem_rsp_valid_i", "dmem_req_valid_o"), ("dmem_rsp_err_i", "dmem_req_valid_o")}
+FAULT = ("rvp_fetch", "assign imem_req_valid_o = ", "assign imem_req_valid_o = imem_req_ready_i && ")
+
+
+def netlist(name, fault=None):
+    """The paths as {(input port, output port)} and the number of flops of each type."""
+    top, params = DESIGNS[name]
+    d = OUT / (name.replace(" ", "_") + ("_fault" if fault else ""))
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    for m in MODULES:
+        text = (REPO / f"rtl/{m}.sv").read_text()
+        if fault and m == fault[0]:
+            assert text.count(fault[1]) == 1
+            text = text.replace(fault[1], fault[2])
+        (d / f"{m}.sv").write_text(text)
+    sets = "".join(f"chparam -set {k} {v} {top}; " for k, v in params.items())
+    script = ("read_verilog -sv " + " ".join(f"{m}.sv" for m in MODULES) +
+              f"; {sets}synth -flatten -top {top}; write_json net.json")
+    with open(d / "yosys.log", "w") as log:
+        subprocess.run(["yosys", "-p", script], cwd=d, stdout=log, stderr=subprocess.STDOUT, check=True)
+    mods = json.loads((d / "net.json").read_text())["modules"]
+    mod = next(m for m in mods.values() if int(m["attributes"].get("top", "0"), 2))
+    driver, flops = {}, collections.Counter()
+    for c in mod["cells"].values():
+        kind = c["type"].strip("$_")
+        inputs = [b for p, bits in c["connections"].items() if c["port_directions"][p] == "input" for b in bits]
+        if "DFF" in kind or "LATCH" in kind:
+            flops[kind] += 1
+            inputs = []
+        for p, bits in c["connections"].items():
+            if c["port_directions"][p] == "output":
+                for b in bits:
+                    driver[b] = inputs
+    source = {b: n for n, p in mod["ports"].items() if p["direction"] == "input" for b in p["bits"]}
+    paths = set()
+    for out, p in mod["ports"].items():
+        if p["direction"] != "output":
+            continue
+        todo, seen = list(p["bits"]), set()
+        while todo:
+            b = todo.pop()
+            if b in seen or isinstance(b, str):     # a string is a constant
+                continue
+            seen.add(b)
+            if b in source:
+                paths.add((source[b], out))
+            elif b in driver:
+                todo += driver[b]
+            else:
+                raise SystemExit(f"comb_paths.py: {name}: a net without a driver reaches {out}")
+    return paths, flops
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--save", action="store_true")
+    args = ap.parse_args()
+    head = provenance.rtl_tree()
+    lines, bad = [], 0
+    with cf.ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
+        runs = {n: pool.submit(netlist, n) for n in DESIGNS}
+        faulty = pool.submit(netlist, "core tiny1", FAULT)
+        for name, run in runs.items():
+            paths, flops = run.result()
+            ok = paths == ALLOWED and not any("LATCH" in f for f in flops)
+            bad += not ok
+            lines.append(f"{name}: {'as documented' if ok else 'NOT AS DOCUMENTED'}")
+            lines += [f"  {i} -> {o}" + ("" if (i, o) in ALLOWED else "   NOT ALLOWED") for i, o in sorted(paths)]
+            lines += [f"  missing: {i} -> {o}" for i, o in sorted(ALLOWED - paths)]
+            # Yosys names the value a flop is reset to, as in DFF_PN0; without a reset there is no digit.
+            no_reset = sum(n for f, n in flops.items() if not any(ch.isdigit() for ch in f))
+            lines.append(f"  {sum(flops.values())} flops, {no_reset} of them without a reset, no latch")
+        found = faulty.result()[0] - ALLOWED
+    ok = found == {("imem_req_ready_i", "imem_req_valid_o")}
+    bad += not ok
+    lines.append(f"fault put in (request valid waits for ready): {'found' if ok else 'NOT FOUND'}")
+    text = "\n".join(lines) + "\n"
+    print(text, end="")
+    if args.save:
+        f = REPO / "results/synth/comb_paths.txt"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("# Written by scripts/comb_paths.py: every combinational path from an input to an output of\n"
+                     "# the synthesised netlist. Paths of the asynchronous reset end at the flops.\n"
+                     f"# git tree of rtl/: {head}\n" + text)
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
