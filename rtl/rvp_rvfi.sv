@@ -105,8 +105,8 @@ module rvp_rvfi (
         mem_q.insn    <= ex_insn_q;
         mem_q.rs1     <= ex_rs1_i;
         mem_q.rs2     <= ex_rs2_i;
-        mem_q.rs1_val <= (ex_rs1_i == 5'd0) ? '0 : ex_rs1_val_i;
-        mem_q.rs2_val <= (ex_rs2_i == 5'd0) ? '0 : ex_rs2_val_i;
+        mem_q.rs1_val <= ex_rs1_val_i;        // as used by the core: not forced to 0 here for x0
+        mem_q.rs2_val <= ex_rs2_val_i;
         mem_q.next_pc <= ex_taken_i ? ex_target_i : ex_pc_i + 30'd1;
         mem_q.addr    <= ex_req_i ? dmem_req_addr_i[31:2] : '0;
         mem_q.rmask   <= (ex_req_i && !dmem_req_we_i) ? dmem_req_strb_i : '0;

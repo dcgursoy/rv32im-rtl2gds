@@ -17,11 +17,11 @@
 // PCs are kept as word addresses, bits 31:2.
 
 module rvp_core #(
-  parameter bit          RV32E       = 1'b0,
-  parameter bit          EXT_M       = 1'b1,
+  parameter int unsigned RV32E       = 0,
+  parameter int unsigned EXT_M       = 1,
   parameter int unsigned MUL_STEP    = 8,
   parameter int unsigned FETCH_DEPTH = 3,
-  parameter bit          RF_RESET    = 1'b0,
+  parameter int unsigned RF_RESET    = 0,
   parameter logic [31:0] RESET_PC    = 32'h8000_0000
 ) (
   // clock and reset (section 4.1)
@@ -82,6 +82,17 @@ module rvp_core #(
 );
 
   // --- Parameter checks (section 2) -----------------------------------------------------------
+  // The switches are integers and not single bits, so that a value such as 2 arrives here and is
+  // not cut down to a legal one on the way.
+  if (RV32E > 1) begin : g_bad_rv32e
+    $error("rvp_core: RV32E must be 0 or 1");
+  end
+  if (EXT_M > 1) begin : g_bad_ext_m
+    $error("rvp_core: EXT_M must be 0 or 1");
+  end
+  if (RF_RESET > 1) begin : g_bad_rf_reset
+    $error("rvp_core: RF_RESET must be 0 or 1");
+  end
   if (FETCH_DEPTH < 1 || FETCH_DEPTH > 3) begin : g_bad_fetch_depth
     $error("rvp_core: FETCH_DEPTH must be 1, 2 or 3");
   end
@@ -89,7 +100,7 @@ module rvp_core #(
     $error("rvp_core: RESET_PC must have bits 1:0 zero");
   end
   // MUL_STEP is ignored without the multiply/divide unit.
-  if (EXT_M && (MUL_STEP != 1) && (MUL_STEP != 2) && (MUL_STEP != 4) && (MUL_STEP != 8) &&
+  if ((EXT_M == 1) && (MUL_STEP != 1) && (MUL_STEP != 2) && (MUL_STEP != 4) && (MUL_STEP != 8) &&
       (MUL_STEP != 16) && (MUL_STEP != 32)) begin : g_bad_mul_step
     $error("rvp_core: MUL_STEP must be 1, 2, 4, 8, 16 or 32");
   end
@@ -144,8 +155,9 @@ module rvp_core #(
 
   // --- What the CSR unit provides and consumes (arrives with milestone M3) ---------------------
   // Until then there are no CSRs: no interrupt is ever requested, and a trap restarts at
-  // address 0 and records nothing (section 12, M1). This block is the only place that changes
-  // when rvp_csr is instantiated.
+  // address 0 and records nothing (section 12, M1). The control in this file already handles
+  // the classes CSR, MRET and IRQ; besides this block, M3 adds the SYSTEM opcode to the
+  // decoder and the CSR address and operation to the stage registers and the trace port.
   logic        irq_req;         // an interrupt is requested (section 5.12, step 1)
   logic [4:0]  irq_cause;       // its cause, taken along by the carrier
   logic [31:2] csr_mtvec;       // trap vector, mtvec.BASE
@@ -303,9 +315,23 @@ module rvp_core #(
   // md_done is 1 in the last cycle a mul/div instruction needs in EX; md_result is valid then.
   logic        md_done;
   logic [31:0] md_result;
+  logic        ex_wait, ex_adv;  // wait condition and advance rule of EX, section 5.8 below
 
-  if (EXT_M) begin : g_muldiv
-    $error("rvp_core: EXT_M = 1 needs rvp_muldiv, which arrives with milestone M2");
+  if (EXT_M == 1) begin : g_muldiv
+    rvp_muldiv #(
+      .MUL_STEP(MUL_STEP)
+    ) u_muldiv (
+      .clk_i,
+      .rst_ni,
+      .valid_i (idex_q.valid && idex_q.ctrl.md),
+      .op_i    (idex_q.ctrl.funct3),
+      .a_i     (ex_rs1_val),
+      .b_i     (ex_rs2_val),
+      .adv_i   (ex_adv),
+      .flush_i (flush),
+      .done_o  (md_done),
+      .result_o(md_result)
+    );
   end else begin : g_no_muldiv
     assign md_done   = 1'b1;
     assign md_result = 32'd0;
@@ -428,8 +454,6 @@ module rvp_core #(
   // --- Wait conditions and advance rules (section 5.8) ----------------------------------------
   // Stalls are rigid: a stage that cannot advance holds everything behind it, bubbles
   // included.
-  logic ex_wait, ex_adv;
-
   assign ex_wait = (idex_q.valid && idex_q.ctrl.md && !md_done) ||
                    (ex_is_mem && !ex_misaligned && !dmem_xfer);
   assign ex_adv  = !mem_wait && !ex_wait;       // EX to MEM, an instruction or a bubble
@@ -484,8 +508,8 @@ module rvp_core #(
   logic [4:0]     id_rd, id_rs1, id_rs2, id_cause;
 
   rvp_decode #(
-    .RV32E(RV32E),
-    .EXT_M(EXT_M)
+    .RV32E(RV32E == 1),
+    .EXT_M(EXT_M == 1)
   ) u_decode (
     .insn_i     (id_insn),
     .fetch_err_i(id_err),
@@ -503,8 +527,8 @@ module rvp_core #(
   logic [31:0] rf_rdata1, rf_rdata2;
 
   rvp_regfile #(
-    .RV32E   (RV32E),
-    .RF_RESET(RF_RESET)
+    .RV32E   (RV32E == 1),
+    .RF_RESET(RF_RESET == 1)
   ) u_regfile (
     .clk_i,
     .rst_ni,
@@ -679,7 +703,8 @@ module rvp_core #(
 `endif
 
 `ifdef RVP_ASSERT
-  // Shadow of the data request, for the stability check; it feeds nothing else.
+  // Shadow state for the checks; none of it feeds the design.
+  logic        a_redirected_q;                 // the instruction in EX has raised its redirect
   logic        a_dreq_wait_q;                  // a request was left waiting in the last cycle
   logic [31:0] a_dreq_addr_q, a_dreq_wdata_q;
   logic [3:0]  a_dreq_strb_q;
@@ -692,7 +717,9 @@ module rvp_core #(
       a_dreq_wdata_q <= '0;
       a_dreq_strb_q  <= '0;
       a_dreq_we_q    <= 1'b0;
+      a_redirected_q <= 1'b0;
     end else begin
+      a_redirected_q <= (redirect || a_redirected_q) && !ex_adv && !flush;
       a_dreq_wait_q  <= dmem_req_valid_o && !dmem_req_ready_i;
       a_dreq_addr_q  <= dmem_req_addr_o;
       a_dreq_wdata_q <= dmem_req_wdata_o;
@@ -732,8 +759,8 @@ module rvp_core #(
       a_no_x0_write:        assert (!(rf_we && (memwb_q.rd == 5'd0)));
       a_carrier_no_rd:      assert (!(memwb_q.valid && (memwb_q.rd != 5'd0) &&
                                       is_flush_class(memwb_q.cls)));
-      // The redirect is raised in the first EX cycle only, and never by a carrier.
-      a_redirect_first:     assert (!(redirect && redir_done_q));
+      // An instruction raises its redirect once, however long it stays in EX.
+      a_redirect_once:      assert (!(redirect && a_redirected_q));
       a_ex_exc_no_wait:     assert (!((ex_exc_target || ex_exc_data) && ex_wait));
     end
   end

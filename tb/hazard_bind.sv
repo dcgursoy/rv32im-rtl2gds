@@ -14,6 +14,8 @@ bind rvp_core hazard_cover u_cover (
   .ex_adv       (ex_adv),
   .ex_taken     (ex_ct_taken),
   .ex_misaligned(ex_misaligned),
+  .ex_md        (idex_q.ctrl.md),
+  .ex_md_done   (md_done),
   .mem_valid    (exmem_q.valid),
   .mem_cls      (exmem_q.cls),
   .mem_rd       (exmem_q.rd),

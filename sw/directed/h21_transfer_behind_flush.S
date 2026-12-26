@@ -1,12 +1,14 @@
 // H21: a branch or jump in EX behind a flush-class instruction does not redirect; it is squashed
 //      by the commit flush.
 // H25: a commit flush one cycle after a redirect (the access directly ahead of a taken transfer
-//      faults), and redirects while fetch responses are outstanding.
+//      faults) or later (row 28: that access waits for its response), and redirects while fetch
+//      responses are outstanding.
 #include "test_m1.h"
 #define BAD 0x40000000
 TEST_BEGIN
   ROW(21)
   ROW(25)
+  ROW(28)
   la   x9, buf
   li   x2, BAD
   li   x14, 0

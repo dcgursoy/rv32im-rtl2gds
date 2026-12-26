@@ -24,10 +24,12 @@ module core_props (
   localparam int unsigned FETCH_DEPTH = `RVP_FORMAL_DEPTH;
 `ifdef RVP_FORMAL_TINY
   localparam bit          RV32E    = 1'b1;
+  localparam bit          EXT_M    = 1'b0;
   localparam bit          RF_RESET = 1'b1;
   localparam logic [31:0] RESET_PC = 32'h0000_0000;
 `else
   localparam bit          RV32E    = 1'b0;
+  localparam bit          EXT_M    = 1'b1;
   localparam bit          RF_RESET = 1'b0;
   localparam logic [31:0] RESET_PC = 32'h8000_0000;
 `endif
@@ -56,7 +58,7 @@ module core_props (
 
   rvp_core #(
     .RV32E      (RV32E),
-    .EXT_M      (1'b0),
+    .EXT_M      (EXT_M),
     .RF_RESET   (RF_RESET),
     .RESET_PC   (RESET_PC),
     .FETCH_DEPTH(FETCH_DEPTH)
@@ -211,7 +213,9 @@ module core_props (
       i_no_irq:      assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_IRQ)) &&
                              !(m.valid && (m.cls == rvp_pkg::CLS_IRQ)) &&
                              !(w.valid && (w.cls == rvp_pkg::CLS_IRQ)));
-      i_no_md:       assert (!(e.valid && e.ctrl.md));
+      // A multiply or divide is an ordinary instruction, and exists only with the unit.
+      i_md_class:    assert (!(e.valid && e.ctrl.md) || (EXT_M && (e.ctrl.cls == rvp_pkg::CLS_ORDINARY) &&
+                             (e.ctrl.ct == rvp_pkg::CT_NONE)));
       i_e_store_rd:  assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_STORE)) ||
                              ((e.rd == 5'd0) && (e.ctrl.ct == rvp_pkg::CT_NONE)));
       i_e_load_ct:   assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_LOAD)) || (e.ctrl.ct == rvp_pkg::CT_NONE));
@@ -536,6 +540,7 @@ module core_props (
       7'b0010011: supported = (f3 == 3'd1) ? (i[31:25] == 7'd0) :
                               (f3 == 3'd5) ? ((i[31:25] == 7'd0) || (i[31:25] == 7'b0100000)) : 1'b1;
       7'b0110011: supported = (i[31:25] == 7'd0) ||
+                              (EXT_M && (i[31:25] == 7'd1)) ||                             // M extension
                               ((i[31:25] == 7'b0100000) && ((f3 == 3'd0) || (f3 == 3'd5)));
       7'b0001111: supported = (f3 <= 3'd1);                                                // FENCE FENCE.I
       default:    supported = 1'b0;

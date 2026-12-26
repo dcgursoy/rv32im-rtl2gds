@@ -32,8 +32,10 @@ module rvp_regfile #(
 
   logic [31:0] reg_q [1:NREG-1];
 
-  // Upper address bits that an RV32E register file does not look at: the decoder has already
-  // turned any instruction that names x16 to x31 into an exception carrier.
+  // Upper address bits that an RV32E register file does not look at. The write address never has
+  // them set, because the decoder makes a carrier of any instruction that names x16 to x31. The
+  // read addresses are raw instruction bits and may have them set in a format that has no such
+  // register field; the core then does not use the value read.
   logic unused_addr;
   assign unused_addr = ^{waddr_i, raddr1_i, raddr2_i};
 

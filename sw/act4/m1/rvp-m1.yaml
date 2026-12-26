@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/riscv/riscv-unified-db/main/spec/schemas/config_schema.json
 #
 # Architecture description of rvp_core with the FULL parameters for the ACT4 framework,
-# milestones M1 and M2: RV32I with Zifencei, no CSRs. The framework selects tests from it.
+# milestones M1 and M2: RV32IM with Zifencei, no CSRs. The framework selects tests from it.
 #
 # Sm is declared only because the database defines MXLEN under it. That is the way the
 # framework's own CSR-less configurations do it; include_priv_tests is False in
@@ -16,6 +16,8 @@ name: rvp-m1
 description: rvp_core, FULL parameters, before the CSR unit exists
 implemented_extensions:
   - { name: I, version: "= 2.1" }
+  - { name: M, version: "= 2.0" }
+  - { name: Zmmul, version: "= 1.0" }
   - { name: Zifencei, version: "= 2.0" }
   - { name: Sm, version: "= 1.11.0" }
 
@@ -41,6 +43,7 @@ params:
 
   # No CSRs yet
   MISA_CSR_IMPLEMENTED: false
+  MUTABLE_MISA_M: false
   MARCHID_IMPLEMENTED: false
   MIMPID_IMPLEMENTED: false
   VENDOR_ID_BANK: 0x0

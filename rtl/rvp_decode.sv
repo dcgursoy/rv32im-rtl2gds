@@ -4,6 +4,7 @@
 // Everything section 3.1 does not list as legal leaves here as an exception carrier with
 // cause 2, whose immediate is the instruction word (it becomes mtval). An instruction whose
 // fetch failed becomes a carrier with cause 1. A carrier names no register and has no action.
+// Until milestone M3 the SYSTEM opcode is not listed as legal either (section 12, M1).
 //
 // rs1_o and rs2_o are 0 when the instruction does not read that operand, so the hazard logic
 // and the trace port need no separate "used" flags: x0 never causes a hazard and reads 0.

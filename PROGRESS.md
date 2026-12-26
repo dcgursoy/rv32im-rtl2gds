@@ -9,8 +9,8 @@ reading the conversation that produced the work so far.
 |---|---|---|
 | M0 Specification | **Done.** `docs/spec.md` rev 1.0, approved by the owner on 2026-12-25 without changes. Rev 0.1 and 0.2 were reviewed independently (93 and 56 findings). The rev 0.3 edits were not reviewed again; the RTL reviews cover them. | `docs/spec.md`, `docs/review/` |
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
-| M1 Base ISA | **in progress.** Done: the RTL of the milestone (all of section 7's modules that belong to it), lint, unit tests, testbench with Spike lockstep, directed tests in all configurations and memory modes, `rv32ui`, first random runs. Next: architecture tests, formal checks, Tiny Tapeout template, synthesis run, independent review. | `docs/verification.md`, `make ci`, `make rvtests`, `make random` |
-| M2 M extension | not started | |
+| M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
+| M2 M extension | **in progress.** The unit is in the core; lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, random, properties and the 8-bit equivalence proof pass. Left: complete riscv-formal run on this RTL, independent review. | the same |
 | M3 Traps | not started | |
 | M4 Formal | not started | |
 | M5 Coverage | not started | |
@@ -37,6 +37,9 @@ reading the conversation that produced the work so far.
 | 2026-12-25 | TINY architecture tests from ACT4 group E through a project driver instead of the frozen ACT3 suite | Current tests instead of deprecated ones; only the framework's selection step is replaced |
 | 2026-12-25 | Hazard rows count per test and memory class (zero-wait, with wait states), not per run | A single random run need not hit every row; the rule is written down in `docs/verification.md` 5.1 |
 | 2026-12-25 | CI builds the pinned simulators from source with the project's own setup script and caches them | The distribution's packages are older versions; one recipe serves both machines |
+| 2026-12-26 | Tiny Tapeout's build steps run with LibreLane 3.1.0 from its Nix flake instead of the action's container image | No container runtime on this machine, and installing one was not needed |
+| 2026-12-26 | The equivalence proof of the multiply/divide unit compares with a sum of digit products, and that sum with `*` by enumeration | A direct proof against `*` took over ten minutes per case; both parts are exact |
+| 2026-12-26 | The formal properties and equivalence proofs run in `make test` but not in CI | The hosted runner has only the simulators; the results are in `results/formal/` with the id of the RTL they belong to |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 
@@ -66,6 +69,14 @@ random programs through the models without finding an architectural error. What 
   locally in M1 if TINY targets the open shuttle.
 
 ## Things learned that are not obvious from the repository
+
+- A result file names the RTL it belongs to by the git tree id of `rtl/`
+  (`scripts/provenance.py`); `git rev-parse --short=12 COMMIT:rtl` has to print the same.
+- A solver that has to see that two multipliers of different structure agree needs minutes at
+  8 bits. Writing the reference with the same structure and comparing it with `*` by enumeration
+  is ten times faster. ABC's `pdr` closes the cases that induction does not.
+- An assertion that compares a signal with the flag that gates it cannot fail. Seeded faults
+  have to hit the flag as well (`docs/bugs.md`, entry 5).
 
 - Assertions and parameter checks, measured by the self-test: the only assertion form every
   tool accepts is an immediate `assert` or `cover` in a block clocked by `clk_i` and enabled
@@ -112,16 +123,16 @@ random programs through the models without finding an architectural error. What 
 - Installing Nix (needed by LibreLane) changed the WSL distro outside this project: `/nix`,
   `/etc/nix/nix.conf`, a `nix-daemon` systemd service and build users. To remove it:
   `/nix/nix-installer uninstall`.
-- Still to install at M7: the LibreLane version of the Tiny Tapeout action (3.1.0 today) next to 3.1.1.
+- The Tiny Tapeout action uses LibreLane 3.1.0, everything else here 3.1.1. Both are installed;
+  the shuttle's version and PDK commit have to be read again before M7 (`scripts/versions.env`).
 
 ## How to resume
 
 1. Read `docs/spec.md` (the contract) and this file.
 2. `make env` inside WSL to confirm the tools are still there.
 3. Continue with the first milestone that is not done (spec section 12 has scope and exit
-   criteria). The first steps of M1 are the applicability table for riscv-tests and the architecture tests (spec
-   8.2), pinning the riscv-tests commits, turning the Spike stepping self-test into the
-   lockstep checker (spec 8.1), and the local run of the unmodified Tiny Tapeout template.
+   criteria). At the start of M3: read the sources of `rv32mi` and settle the open rows of
+   `docs/verification.md` 2.3, then write `rvp_csr`.
 
 ## Working rules (from the project brief)
 
@@ -151,3 +162,7 @@ random programs through the models without finding an architectural error. What 
   and the TINY sizing decision.
 - 2026-12-25: The owner approved the specification (rev 1.0), chose TTIHP27a at 12 tiles and a
   public repository, and asked for the work to go on without approval stops.
+- 2026-12-26: M1 finished: RTL, unit tests, testbench with Spike lockstep, directed tests,
+  `rv32ui`, architecture tests on FULL and on both TINY depths, random programs, properties by
+  induction, riscv-formal, seeded faults, the Tiny Tapeout template, a synthesis run and an
+  independent review by four reviewers. Five bugs are in `docs/bugs.md`. Started M2.

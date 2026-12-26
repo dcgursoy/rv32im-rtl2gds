@@ -8,13 +8,13 @@
 #   make reproduce   regenerate every number under results/
 #
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
-# removed from them. The project is at milestone M1: PROGRESS.md says what exists.
+# removed from them. PROGRESS.md says what exists.
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random props formal tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -64,14 +64,23 @@ act4:
 	bash scripts/act4.sh tiny
 
 # Formal verification (docs/formal.md). props: project-owned properties proven by induction,
-# and seeded faults that they have to find, in about a minute. formal: the riscv-formal checks
-# as well, about 45 minutes with JOBS=4. Both write results/formal/.
+# and seeded faults that they have to find, in about a minute. muldiv: the multiply/divide unit
+# against the operators at 8 bits, five minutes. formal: the riscv-formal checks as well, about
+# an hour with JOBS=4. All write results/formal/.
 props:
 	bash scripts/props.sh --save
 	bash scripts/props.sh --mutants --save
 
-formal: props
+muldiv:
+	bash scripts/muldiv_eq.sh --save
+
+formal: props muldiv
 	bash scripts/rvfi.sh --save
+
+# Synthesis of both configurations through LibreLane, a sanity check. Under a minute. Writes
+# results/synth/.
+synth:
+	bash scripts/synth.sh --save
 
 # Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
 # minutes. Writes results/tiny/template.txt.
@@ -86,7 +95,7 @@ ci: lint unit sim
 
 quick: env selftest ci rvtests props
 
-test: env selftest formal-smoke ci rvtests act4 random formal
+test: env selftest formal-smoke ci rvtests act4 random formal synth
 
-reproduce: env selftest formal-smoke formal tt-template
-	@echo "reproduce: results/env/, results/formal/ and results/tiny/ regenerated"
+reproduce: env selftest formal-smoke formal synth tt-template
+	@echo "reproduce: every file under results/ regenerated"

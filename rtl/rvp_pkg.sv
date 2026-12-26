@@ -94,8 +94,10 @@ package rvp_pkg;
   parameter logic [1:0] SZ_WORD = 2'b10;
 
   // --- Decoder output: what EX has to do ------------------------------------------------------
-  // For a carrier every field except cls is at its inactive value, and the operand selection
-  // (x0 + immediate) passes the immediate, which holds the instruction word, to the result.
+  // For a carrier every field except cls and funct3 is at its inactive value, and the operand
+  // selection (x0 + immediate) passes the immediate, which holds the instruction word, to the
+  // result. funct3 is always the field of the instruction word: only class, ct and md give it
+  // a meaning.
   typedef struct packed {
     class_e     cls;
     alu_op_e    alu_op;

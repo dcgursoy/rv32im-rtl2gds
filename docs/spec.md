@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Revision | 1.3 (1.0 approved; section 16 lists what changed since) |
-| Date | 2026-12-25 |
+| Revision | 1.4 (1.0 approved; section 16 lists what changed since) |
+| Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
@@ -67,8 +67,11 @@ which top-level wrapper is used.
 | `RESET_PC` | bits 1:0 zero | PC after reset | `0x8000_0000` | `0x0000_0000` |
 | `TIMER_BASE` (top level only) | bits 15:0 zero | base address of the timer block (section 5.13) | `0x0200_0000` | `0x0200_0000` |
 
-An illegal value or combination stops elaboration with an error: each module checks its
-parameters with an elaboration-time `$error` inside a generate-if (section 7, rule 1).
+An illegal value or combination stops elaboration with an error: `rvp_core`, `rvp_fetch` and
+`rvp_muldiv` check their parameters with an elaboration-time `$error` inside a generate-if
+(section 7, rule 1). In `rvp_core` the switches with the legal values 0 and 1 are declared as
+integers, because a one-bit parameter would cut an illegal 2 down to 0 before any check could
+see it. The modules below it take them as single bits.
 `rvp_muldiv` has one more parameter, the operand width `MD_WIDTH`. It is 32 in both
 configurations; 8 and 16 are used only by the unit-level checks of section 8.4, and `MUL_STEP`
 must divide it.
@@ -85,7 +88,7 @@ Compile-time defines, none of which selects a configuration:
 |---|---|---|
 | `RVP_RVFI` | Adds the trace port of section 4.7 and the observer module that drives it. The pipeline itself is identical with and without it. | simulation, formal |
 | `RISCV_FORMAL_ALTOPS` | The multiply/divide unit returns the riscv-formal substitute function instead of the product or quotient (section 5.11). | riscv-formal M checks only |
-| `RVP_ASSERT` | Enables assertion blocks. They contain no logic. | simulation, formal |
+| `RVP_ASSERT` | Enables assertion blocks. The state some of them keep for a check drives nothing in the design. | simulation, formal |
 
 Synthesis sets none of them.
 
@@ -519,6 +522,9 @@ Conventions:
   instruction bits are.
 - `rvfi_rd_wdata` is 0 whenever `rvfi_rd_addr` is 0, including `rd` = `x0` on a normal
   instruction.
+- `rvfi_mem_addr` and `rvfi_mem_wdata` are 0 in a record without a bus access (including one
+  that traps because its address is misaligned). Lanes outside the mask read 0 in
+  `rvfi_mem_rdata`, and all of it is 0 for a load that gets an error response.
 - `rvfi_mem_addr` is the word address (bits 1:0 zero) and the masks are byte lanes, matching
   the data interface and the framework's `RISCV_FORMAL_ALIGNED_MEM` convention.
 - CSR groups: `rdata` is the architectural value before the reported instruction and `wdata`
@@ -697,7 +703,8 @@ memories; section 5.14 has the other depths):
   CSR hazard logic beyond the hold. The price is three lost cycles per CSR instruction.
 - A trap costs the same four cycles regardless of the stage that detected the exception.
 - The branch redirect from EX is speculative like everything else before WB. If the load or
-  store directly ahead of it then faults, the commit flush in the next cycle overrides it.
+  store directly ahead of it then faults, the commit flush in the cycle after the error response
+  overrides it.
 - Cost of an interrupt round trip with a handler that uses five CSR instructions: 5 cycles for
   the entry, 3 for each CSR instruction and 4 for MRET, 24 lost cycles in all.
 
@@ -891,7 +898,8 @@ interface.
 - A commit flush overrides waits. It can never find an instruction in MEM that is waiting for
   a data response, because rule S1 would not have let that instruction make its request.
 - A redirect from EX and a commit flush never occur in the same cycle (section 5.5); this is
-  asserted. A commit flush can follow a redirect by one cycle (H25). That happens only when
+  asserted. A commit flush can follow a redirect (H25) by one cycle, or by more if the access
+  waits for its response: the target path may then have filled the FIFO. That happens only when
   the load or store directly ahead of a taken transfer gets an error response.
 - A commit flush aborts a mul/div operation in progress.
 
@@ -946,7 +954,7 @@ asserted in the RTL and checked formally.
 | H22 | Taken branch or jump held in EX by `mem_wait` | Redirect raised once, in the first EX cycle | the larger of 2 and the wait: the target is fetched while the branch waits |
 | H23 | Consumer of a load that is still waiting in MEM, two instructions behind it or behind a bubble | Rigid stall: it reaches EX when the load reaches WB | wait states only |
 | H24 | Mul/div finishes while MEM waits; mul/div aborted by a commit flush | The unit holds its result until the instruction leaves EX; an abort returns it to idle | wait states only |
-| H25 | Redirect or commit flush with fetch responses outstanding or arriving in the same cycle; commit flush one cycle after a redirect | Section 5.3, redirect rules 2 to 5 | 0 with one-cycle memories on both interfaces |
+| H25 | Redirect or commit flush with fetch responses outstanding or arriving in the same cycle; commit flush one or more cycles after a redirect | Section 5.3, redirect rules 2 to 5 | 0 with one-cycle memories on both interfaces |
 | H26 | Redirect while a fetch request is presented but not accepted | The old request is completed and its response discarded, then the target is requested | wait states |
 
 ### 5.11 Multiply/divide unit
@@ -978,8 +986,9 @@ the operand signs differ and the divisor is not zero. The remainder takes the si
 dividend. With these two rules the division-by-zero and overflow results of section 3.1 come
 out of the datapath without special cases.
 
-**Latency** (cycles the instruction occupies EX when MEM does not wait; confirmed when
-milestone M2 is done, and any change from this table is recorded in section 16):
+**Latency** (cycles the instruction occupies EX when MEM does not wait; confirmed in M2 by the
+unit test, by proof on the unit and by the cycle costs of the directed test for H8; any change
+from this table is recorded in section 16):
 
 | Operation | Cycles in EX | FULL (`MUL_STEP` = 8) |
 |---|---|---|
@@ -1151,8 +1160,12 @@ access is known to fault, because the gate of section 5.5 uses registered state 
 4.3). If such a branch or jump reads a register that was never written, the fetch address,
 and for a conditional branch the fetch state behind it, are unknown in a four-state
 simulation, although the architectural result is still right. The start-up code therefore
-writes `x1` to `x31` before the first load or store and before anything reads them. Every
-test program obeys this, and check 2 below relies on it. The redirect is deliberately not
+writes `x1` to `x31` before the first load or store and before anything reads them. "Anything"
+includes a squashed instruction: a wrong-path load or store that uses an unwritten register as
+its base, behind any flush-class instruction, makes the stall and fetch state unknown for the
+one or two cycles until the commit flush clears it. No request valid and no qualified output
+becomes unknown then, but some RTL assertions fail in a four-state simulation, because they look
+at that state. Every test program obeys the rule, and check 2 below relies on it. The redirect is deliberately not
 gated on `dmem_rsp_err_i`: that would add an input-to-output path to the instruction request
 (section 4.6). Checks:
 
@@ -1378,9 +1391,10 @@ the same way: decided in advance from the rules, and confirmed by the row's cove
 
 | Case | Rows that cannot occur | Tested instead |
 |---|---|---|
-| Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 until the multiply/divide unit exists | a directed test with ready and response delays fixed by the test |
+| Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 without the M extension | a directed test with ready and response delays fixed by the test |
 | TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11, H12, H21: one instruction enters EX every third cycle, so neighbouring instructions are never in adjacent stages. H25: the next fetch is requested in the cycle the instruction is in EX, so nothing is outstanding when a redirect or a flush happens | the same directed tests with wait states: random, and a fast instruction side with a slow data side, which lets the instructions close up |
 | TINY with `FETCH_DEPTH` = 2, zero-wait | H3: three instructions are never in adjacent stages | the same |
+| `FETCH_DEPTH` = 1 or 2 with the M extension, zero-wait (parameter sweep only) | none of the rows above is impossible, because the instructions behind a multiply or divide close up; a test need not show them either | the same |
 
 A directed test for a hazard row counts as passed only if the row's cover point was hit in
 that run.
@@ -1540,15 +1554,16 @@ Known limits of riscv-formal that this project covers another way:
    the bound, that the unit takes the right operands, delivers its result to the right
    register and stalls the pipeline correctly. They do not establish that the arithmetic is
    right. That is covered by:
-   - an equivalence check of `rvp_muldiv` against the `*`, `/` and `%` operators with explicit
-     sign extension and the two special cases of section 3.1, for `MD_WIDTH` = 8 with every
-     legal `MUL_STEP` (1, 2, 4, 8) and, if solver time allows, `MD_WIDTH` = 16 with
-     `MUL_STEP` = 4 and 8. These cover one iteration, several iterations, and the signed last
-     digit. Each check includes an abort by commit flush in any cycle followed by a new
-     operation;
-   - exhaustive simulation of the same configurations;
-   - at 32 bits, corner-value and random-vector simulation against a C model, the lockstep
-     runs and the architecture tests.
+   - an equivalence proof of `rvp_muldiv` against a reference built from the `*`, `/` and `%`
+     operators with explicit sign extension and the two special cases of section 3.1, for
+     `MD_WIDTH` = 8 with every legal `MUL_STEP` (1, 2, 4, 8). These cover one iteration, several
+     iterations, and the signed last digit. Each check includes an abort by commit flush in any
+     cycle followed by a new operation. In the reference a product is the sum of the digit
+     products; that this equals `*` is checked for all operand pairs by simulation;
+   - simulation of the unit against the same operators: every operand pair of every operation
+     at 8 bits with `MUL_STEP` 1, 2, 4 and 8; corner values and random operands at 16 and 32 bits
+     (all pairs are 2^32 at 16 bits, which is out of reach);
+   - at 32 bits, the lockstep runs against Spike and the architecture tests.
    The claim is: the algorithm is checked at those widths and steps; the 32-bit instance is
    tested, not proven. The checks are rerun for the `MUL_STEP` chosen in M6.
 2. **CSRs with read-only or WARL bits** (`mstatus`, `mie`, `mip`, `mtvec`, `mepc`, `mcause`,
@@ -2094,9 +2109,9 @@ criterion.
 | | Milestone | Scope | Exit criteria |
 |---|---|---|---|
 | M0 | Specification | | This document approved by the owner. Tool environment rebuilt from the setup script; self-test and environment check pass. |
-| M1 | Base ISA | RV32I and FENCE.I, without the SYSTEM opcode; both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing. The device under test is `rvp_core` (section 8.1). | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, the FENCE.I half of H14, H15, H19 to H23, H25 and H26 pass, in both memory modes or as the applicability table of section 8.2 says for rows that need wait states, each with its cover point hit. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. The unmodified Tiny Tapeout template project hardens, packages and passes the precheck and its gate-level test locally with the shuttle's LibreLane version, and the host route that worked is recorded. Independent review done and findings closed. |
+| M1 | Base ISA | RV32I and FENCE.I, without the SYSTEM opcode; both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port without its CSR groups and extension signals, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing, and its cause and `mtval` are visible to no check except the project-owned property on cause 2; both are covered in full from M3. The device under test is `rvp_core` (section 8.1). | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, the FENCE.I half of H14, H15, H19 to H23, H25 and H26 pass, in both memory modes or as the applicability table of section 8.2 says for rows that need wait states, each with its cover point hit. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. The unmodified Tiny Tapeout template project hardens, packages and passes the precheck and its gate-level test locally with the shuttle's LibreLane version, and the host route that worked is recorded. Independent review done and findings closed. |
 | M2 | M extension | `rvp_muldiv` | Unit tests, the reduced-width equivalence checks and exhaustive simulations of section 8.4 pass. `rv32um` and the ACT4 M and Zmmul suites (under the same project start-up header and configuration without CSRs as in M1) and the riscv-formal M checks pass. H8 and H24 tests pass. Latency table of section 5.11 confirmed or corrected. Review. |
-| M3 | Traps | CSRs, all exceptions with their CSR effects, the three interrupts, timer, MRET, WFI; `rvp_full_top` with the address decode and the synchronisers | Directed trap and interrupt tests and H13, the MRET half of H14, H16 to H18 pass. Timer unit tests pass. The ACT4 Zicsr, Zifencei and privileged groups and `rv32mi` under the stock environment pass, per the applicability table. Lockstep with interrupts and random profiles with traps pass. CSR, trap and interrupt properties pass. Privileged-version row of section 2 settled. Review. |
+| M3 | Traps | CSRs and their groups on the trace port, all exceptions with their CSR effects, the three interrupts, timer, MRET, WFI; `rvp_full_top` with the address decode and the synchronisers | Directed trap and interrupt tests and H13, the MRET half of H14, H16 to H18 pass. Timer unit tests pass. The ACT4 Zicsr, Zifencei and privileged groups and `rv32mi` under the stock environment pass, per the applicability table. Lockstep with interrupts and random profiles with traps pass. CSR, trap and interrupt properties pass. Privileged-version row of section 2 settled. Review. |
 | M4 | Formal | Depth calibration, induction attempts, both configurations | Every riscv-formal check and every project property passes, each labelled bounded (depth) or proven (engine, k) in `docs/formal.md`, with cover results. Seeded-fault table for the formal layer recorded. |
 | M5 | Coverage | Random regression, coverage, benchmarks | The fixed-seed random regression passes with its seed count recorded. Code and functional coverage collected; every hole explained in `docs/coverage.md`. Seeded-fault results recorded. CoreMark and Dhrystone numbers in `results/` with valid checksums. The baseline for physical design is tagged. |
 | M6 | FULL GDS | | A signoff-clean macro as defined in section 9.1. Sweep table. At least three counted path-driven RTL changes with their clusters. Gate-level pass criteria met. Power numbers. `docs/formal.md`, `docs/coverage.md` and the results regenerated on the final RTL commit, with its hash recorded. Review of the RTL changes. |
@@ -2212,6 +2227,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.1 | 2026-12-25 | During M1. No change to the design. Section 7: two more constructs without a spelling that all tools accept. Section 8.2: the TINY architecture tests come from ACT4 group E through a project driver, with the ACT3 suite kept as the fallback. |
 | 1.2 | 2026-12-25 | During M1, before the directed tests were first run with the RTL. No change to the design. Section 8.2, rows that cannot occur: with `FETCH_DEPTH` = 1 and zero-wait memory H12, H21 and H25 cannot occur either, for the reason already given for the other rows; the wait-state mode that brings instructions into adjacent stages is named. |
 | 1.3 | 2026-12-25 | During M1. No change to the design. Section 4.7: a faulting store shows its data on `rvfi_mem_wdata`; the text did not say, and the riscv-formal check `bus_dmem_io_write_fault` needs it (`docs/bugs.md`, entry 1). Section 7, rule 4: how the property module of `formal/props/` looks at registers inside the core without a hierarchical reference in the RTL. Section 8.4: the `bus_dmem_io_*` checks do allow every address to be declared I/O and are used. |
+| 1.4 | 2026-12-26 | After the independent RTL review of M1 (four reviewers, `docs/review/rtl-m1-findings.tsv`) and during M2. No change to the design. Section 2: where parameters are checked and why the switches of `rvp_core` are integers (`docs/bugs.md`, entry 4); what `RVP_ASSERT` adds. Sections 5.2, 5.8 and H25: a commit flush can follow a redirect by more than one cycle when the faulting access waits; the text said one. Section 4.7: memory fields of records without an access. Section 6: which internal state can be unknown on a wrong path. Section 5.11: latency table confirmed. Section 8.4: the exhaustive simulation and the equivalence proof of the multiply/divide unit are done at 8 bits only; the reference of that proof is a sum of digit products, itself compared with `*` exhaustively. Section 12: the CSR groups and extension signals of the trace port come with M3. |
 
 ## 17. References
 

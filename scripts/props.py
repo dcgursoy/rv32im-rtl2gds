@@ -31,7 +31,7 @@ CONFIGS = {
     "tiny1": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=1",
     "tiny2": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=2",
 }
-RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_rvfi", "rvp_core"]
+RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_rvfi", "rvp_core"]
 GROUPS = {                            # group: (k, macro)
     "rtl":   (3, "PROPS_RTL"),
     "reg":   (3, "PROPS_REG"),
@@ -48,6 +48,8 @@ MUTANTS = {
     "no_capture":     ("rvp_core", "idex_d.op1 = ex_rs1_val;", "idex_d.op1 = idex_q.op1;", "reg"),
     "no_wb_bypass":   ("rvp_regfile", "if (we_i && (raddr2_i != 5'd0) && (raddr2_i == waddr_i)) rdata2_o = byp_data_i;", "", "reg"),
     "redirect_twice": ("rvp_core", "!older_flush && !redir_done_q;", "!older_flush;", "rtl"),
+    "redirect_flag":  ("rvp_core", "redir_done_q <= idex_q.valid && !ex_adv && !flush;", "redir_done_q <= 1'b0;", "rtl"),
+    "x0_operand":     ("rvp_core", "if (idex_q.rs1 == 5'd0) begin", "if (1'b0) begin", "reg"),
     "redirect_wrong": ("rvp_core", "!ex_target[1] && !older_flush && !redir_done_q;", "!ex_target[1] && !redir_done_q;", "rtl"),
     "keep_discarded": ("rvp_fetch", "disc_d = out_q - CW'(rsp_take) + CW'(xfer_disc);", "disc_d = out_q - CW'(rsp_take);", "insn"),
     "keep_stale":     ("rvp_fetch", "assign push      = rsp_take && (disc_q == '0) && !redirect;", "assign push      = rsp_take && !redirect;", "insn"),
@@ -69,7 +71,7 @@ MUTANT_DEPTH = 16
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full": (59, 101, 66, 78, 69, 84, 17),
+    "full": (63, 105, 70, 82, 73, 88, 17),
     "tiny1": (57, 83, 64, 74, 67, 82, 17),
     "tiny2": (58, 84, 65, 76, 68, 83, 17),
 }.items() for g, n in zip(("rtl", "reg", "pc", "insn", "bus", "trap", "cover"), row)}
@@ -94,12 +96,11 @@ def run(config, group, mutant=None):
         k = MUTANT_DEPTH
     cover = group == "cover"
     mode = "bmc" if mutant else "cover" if cover else "prove"
-    # The parameter default EXT_M = 1 does not elaborate before M2, so the core is read with
-    # -defer. "check -assert" stops on a wire without a driver, which is what a misspelt
+    # "check -assert" stops on a wire without a driver, which is what a misspelt
     # hierarchical name would be.
     (d / f"{name}.sby").write_text(
         f"[options]\nmode {mode}\ndepth {k}\n\n[engines]\nsmtbmc boolector\n\n[script]\n"
-        f"read_verilog -formal -sv -defer -DRVP_RVFI -DRVP_ASSERT -D{macro} {CONFIGS[config]} "
+        f"read_verilog -formal -sv -DRVP_RVFI -DRVP_ASSERT -D{macro} {CONFIGS[config]} "
         + " ".join(f.name for f in files)
         + "\nprep -flatten -nordff -top core_props\ncheck -assert\n"
         # Cover runs carry no assertion. A mutant has to be found by the properties themselves,

@@ -268,7 +268,9 @@ module rvp_fetch #(
       a_fifo_no_overflow: assert (!push || (push_idx < CW'(FETCH_DEPTH)));
       a_fifo_room:        assert ((SW'(count_q) + SW'(out_q)) <= SW'(FETCH_DEPTH));
       a_pop_valid:        assert (!id_pop_i || id_valid_o);
-      // Section 4.3: at most FETCH_DEPTH requests outstanding, discarded ones included.
+      // Section 4.3: at most FETCH_DEPTH requests outstanding, discarded ones included. With a
+      // depth of 1 or 3 the counter cannot hold more; there it is a_xfer_room that looks at a
+      // transfer which would make it wrap.
       a_outstanding:      assert (SW'(out_q) <= SW'(FETCH_DEPTH));
       a_xfer_room:        assert (!xfer || (a_out_idx < CW'(FETCH_DEPTH)));
       a_discard:          assert (disc_q <= out_q);

@@ -1,7 +1,8 @@
 // H6: an instruction waits in EX while the producers of its operands leave MEM and WB, so the
 //     forwarded values have to be captured.
 // H9: a data request is not accepted at once. H10: a data response is late.
-// All three need wait states: this test runs with fixed delays and in the random mode.
+// All three need wait states, except that a multiply or divide also holds its operands in EX:
+// this test runs with fixed delays and in the random mode as well.
 #include "test_m1.h"
 TEST_BEGIN
   ROW(6)
@@ -74,5 +75,29 @@ TEST_BEGIN
   lw   x12, 16(x9)
   bne  x12, x7, fail
   .endr
+#ifdef EXT_M
+  TEST(8)                       // both producers leave while the operation runs
+  li   x7, 1
+  li   x8, 1
+  nop
+  nop
+  addi x7, x0, 21
+  addi x8, x0, 5
+  mul  x10, x7, x8
+  addi x7, x0, 43
+  addi x8, x0, 6
+  divu x11, x7, x8
+  lw   x12, 0(x9)
+  mul  x12, x12, x8             // from a load, through WB
+  lw   x13, 0(x9)
+  add  x13, x13, x13
+  add  x13, x13, x13
+  add  x13, x13, x13
+  CHECK(x10, 105)
+  CHECK(x11, 7)
+  lw   x13, 0(x9)
+  mul  x13, x13, x8
+  CHECK_REG(x12, x13)
+#endif
 TEST_END
 buf: .word 0, 0, 0, 0, 0, 0, 0, 0

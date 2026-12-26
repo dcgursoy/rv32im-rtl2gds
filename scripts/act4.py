@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """RISC-V architecture tests (ACT4) on rvp_core.
 
-  act4.py full   the suites the framework selects for sw/act4/m1 (I, Zifencei), on FULL
+  act4.py full   the suites the framework selects for sw/act4/m1 (I, M, Zmmul, Zifencei), on FULL
   act4.py tiny   group E, on both TINY configurations
 
 FULL uses the framework's own build. Its configuration database has no RV32E, so for TINY this
@@ -35,7 +35,7 @@ CONFIG = sim.REPO / "sw/act4/m1"
 MODES = (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7))
 
 
-def sail_config(rv32e, ram_base):
+def sail_config(rv32e, ext_m, ram_base):
     """Sail's default configuration reduced to rvp_core without CSRs. The model still needs its
     own CLINT and interrupt generator for the framework's macros; no test here uses them."""
     text = subprocess.run(["sail_riscv_sim", "--print-default-config"], capture_output=True, text=True, check=True).stdout
@@ -72,6 +72,7 @@ def sail_config(rv32e, ram_base):
     for name in ("hgatp_modes", "vsatp_modes"):
         ext["H"][name] = {k: k.startswith("Sv32") for k in ext["H"][name]}
     ext["Zifencei"]["supported"] = True
+    ext["M"]["supported"] = ext["Zmmul"]["supported"] = ext_m
 
     m = c["memory"]
     m["physaddr_bits"] = 32
@@ -98,7 +99,7 @@ def build_full(jobs):
     work, cfg = OUT / "full", OUT / "full/config"
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(CONFIG, cfg)
-    (cfg / "sail.json").write_text(json.dumps(sail_config(False, 0x80000000), indent=1))
+    (cfg / "sail.json").write_text(json.dumps(sail_config(False, True, 0x80000000), indent=1))
     # "make" would also regenerate the tests, which the pinned checkout already contains.
     cmd = ["uv", "run", "--frozen", "act", cfg / "test_config.yaml", "--workdir", work / "act", "--jobs", str(jobs)]
     if not sh(cmd, work / "build.log", cwd=ACT):
@@ -180,7 +181,7 @@ def main():
     work = OUT / "tiny"
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(CONFIG, work / "config")
-    (work / "config/sail.json").write_text(json.dumps(sail_config(True, 0), indent=1))
+    (work / "config/sail.json").write_text(json.dumps(sail_config(True, False, 0), indent=1))
     env = work / "env"
     shutil.copytree(sim.REPO / "sw/act4/tiny", env)
     tests = sorted((ACT / "tests/rv32e/E").glob("*.S"))

@@ -2,7 +2,7 @@
 """Builds the simulators and runs test programs on them (docs/spec.md sections 8.1 and 8.2).
 
   sim.py directed [NAME...]     the directed tests of sw/directed, every configuration and mode
-  sim.py rvtests                riscv-tests (rv32ui) on the FULL configuration
+  sim.py rvtests                riscv-tests (rv32ui, rv32um) on the FULL configuration
   sim.py random [--seeds A:B]   constrained-random programs in lockstep, several memory timings each
   sim.py xsim [--seeds A:B]     the same programs on both simulators; the retirement logs must agree
   sim.py inject                 the lockstep checker finds a corrupted result at the right record
@@ -35,31 +35,39 @@ RUN_TIMEOUT = 600                       # seconds of wall-clock time for one sim
 # The two products, TINY with both depths under consideration, and the parameter sweep of
 # section 8.2.
 CONFIGS = {
-    "full":       dict(RV32E=0, EXT_M=0, FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000),
-    "tiny1":      dict(RV32E=1, EXT_M=0, FETCH_DEPTH=1, RF_RESET=1, RESET_PC=0),
-    "tiny2":      dict(RV32E=1, EXT_M=0, FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
-    "full_d1":    dict(RV32E=0, EXT_M=0, FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0x80000000),
-    "full_d2":    dict(RV32E=0, EXT_M=0, FETCH_DEPTH=2, RF_RESET=0, RESET_PC=0x80000000),
-    "full_rst":   dict(RV32E=0, EXT_M=0, FETCH_DEPTH=3, RF_RESET=1, RESET_PC=0x80000000),
-    "tiny1_nrst": dict(RV32E=1, EXT_M=0, FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0),
+    "full":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000),
+    "tiny1":      dict(RV32E=1, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=1, RF_RESET=1, RESET_PC=0),
+    "tiny2":      dict(RV32E=1, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
+    "full_i":     dict(RV32E=0, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000),
+    "full_d1":    dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0x80000000),
+    "full_d2":    dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=2, RF_RESET=0, RESET_PC=0x80000000),
+    "full_rst":   dict(RV32E=0, EXT_M=1, MUL_STEP=32, FETCH_DEPTH=3, RF_RESET=1, RESET_PC=0x80000000),
+    "tiny1_nrst": dict(RV32E=1, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0),
+    "tiny2_m":    dict(RV32E=1, EXT_M=1, MUL_STEP=1,  FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
 }
 MAIN = ["full", "tiny1", "tiny2"]
 
 RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch.sv",
-       "rvp_rvfi.sv", "rvp_core.sv"]
+       "rvp_muldiv.sv", "rvp_rvfi.sv", "rvp_core.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
 TB_VERILATOR = ["hazard_cover.sv", "hazard_bind.sv"]
 
 # --- Hazard rows that cannot occur ----------------------------------------------------------------
 # The applicability table of section 8.2: rows that need wait states, and rows that need two or
 # three instructions in adjacent stages.
-ROWS_NEED_WAITS = {6, 9, 10, 22, 23, 26}
-ROWS_NEED_NEIGHBOURS = {1: {1, 2, 3, 5, 11, 12, 21, 25}, 2: {3}, 3: set()}
+ROWS_NEED_WAITS = {9, 10, 22, 23, 24, 26, 28}
+ROWS_NEED_NEIGHBOURS = {1: {1, 2, 3, 5, 6, 11, 12, 21, 25, 27}, 2: {3}, 3: set()}
 
 
 def rows_na(config):
-    """Rows that cannot occur in the zero-wait mode."""
-    return ROWS_NEED_WAITS | ROWS_NEED_NEIGHBOURS[CONFIGS[config]["FETCH_DEPTH"]]
+    """Two sets for the zero-wait mode: rows that cannot occur, and rows that no test has to
+    show. The second set is for the combination of a short FIFO with the M extension, which is
+    not a product: the instruction behind a multiply is next to it, all others are not."""
+    c = CONFIGS[config]
+    apart = ROWS_NEED_NEIGHBOURS[c["FETCH_DEPTH"]]
+    if c["EXT_M"]:
+        return ROWS_NEED_WAITS, apart
+    return ROWS_NEED_WAITS | apart | {6}, set()     # EX waits for nothing but the memory: no H6
 
 
 def march(config):
@@ -139,13 +147,18 @@ def build_program(src, out, config, defines=()):
     origin = 0x80000000 if c["RESET_PC"] else 0x100
     cmd = [PREFIX + "gcc", f"-march={march(config)}", "-mabi=" + ("ilp32e" if c["RV32E"] else "ilp32"),
            "-mcmodel=medany", "-mno-relax", "-nostdlib", "-nostartfiles", "-static", "-Wl,--no-warn-rwx-segments",
-           f"-DDEPTH={c['FETCH_DEPTH']}", *defines, "-I", REPO / "sw/common",
+           f"-DDEPTH={c['FETCH_DEPTH']}", f"-DMUL_STEP={c['MUL_STEP']}", *defines, "-I", REPO / "sw/common",
            "-T", REPO / "sw/common/link.ld", f"-Wl,--defsym=TEXT_ORIGIN={origin}", src, "-o", elf]
     if c["EXT_M"]:
         cmd.insert(1, "-DEXT_M")
     if not sh(cmd, out / (src.stem + ".build.log")):
         raise SystemExit(f"sim.py: assembling {src.name} for {config} failed, see {out}/{src.stem}.build.log")
     return elf_to_hex(elf)
+
+
+def applies(src, config):
+    """A directed test with the comment "needs: M" runs only where the M extension exists."""
+    return bool(CONFIGS[config]["EXT_M"]) or "\n// needs: M\n" not in src.read_text()
 
 
 def elf_to_hex(elf):
@@ -213,7 +226,8 @@ def summary(suite, results, extra_failures=0, what="instructions compared with S
 # --- The directed tests -----------------------------------------------------------------------------
 # Memory modes: name -> (plusargs, seeds). The fixed delays make the rows that need wait states
 # occur by construction; "dslow" has a fast instruction side and a slow data side, which brings
-# instructions into adjacent stages at every FETCH_DEPTH.
+# instructions into adjacent stages at every FETCH_DEPTH; in "dlate" a response takes longer than
+# a divide.
 MODES = {
     "zero":   (["+mode=0", "+cycles"], [1]),
     "random": (["+mode=1"], [1, 2, 3, 4]),
@@ -222,6 +236,7 @@ MODES = {
     "fix03":  (["+mode=3", "+rdy=0", "+rsp=3"], [1]),
     "fix21":  (["+mode=3", "+rdy=2", "+rsp=1"], [1]),
     "dslow":  (["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"], [1]),
+    "dlate":  (["+imode=0", "+dmode=3", "+drdy=3", "+drsp=40"], [1]),
 }
 
 
@@ -233,7 +248,8 @@ def directed(args):
     sims = build_sims([("verilator", c) for c in configs] + [("iverilog", c) for c in configs if c in MAIN])
     jobs = []
     with cf.ThreadPoolExecutor(JOBS) as pool:
-        programs = {(c, s): pool.submit(build_program, s, WORK / "directed" / c, c) for c in configs for s in sources}
+        programs = {(c, s): pool.submit(build_program, s, WORK / "directed" / c, c)
+                    for c in configs for s in sources if applies(s, c)}
         programs = {k: v.result() for k, v in programs.items()}
     for (config, src), hexfile in programs.items():
         for mode, (plus, seeds) in MODES.items():
@@ -262,7 +278,10 @@ def directed(args):
             e[1] |= int(m.group(2), 16)
     for (config, test, kind), (need, got) in sorted(rows.items()):
         for row in (r for r in range(32) if need >> r & 1):
-            impossible = kind == "zero" and row in rows_na(config)
+            never, free = rows_na(config) if kind == "zero" else (set(), set())
+            if row in free:
+                continue
+            impossible = row in never
             if bool(got >> row & 1) == impossible:
                 print(f"ROW  {config}/{test}/{kind}: H{row} " +
                       ("occurred but is listed as impossible" if impossible else "did not occur"))
@@ -272,11 +291,11 @@ def directed(args):
 
 # --- riscv-tests ------------------------------------------------------------------------------------
 # Not applicable, decided from the test sources (docs/verification.md section 2).
-RVTESTS_NA = {"rv32ui": ["ma_data"]}
+RVTESTS_NA = {"rv32ui": ["ma_data"], "rv32um": []}
 
 
 def rvtests(args):
-    """rv32ui under the project's start-up header, FULL in zero-wait and random timing."""
+    """rv32ui and rv32um under the project's start-up header, FULL in zero-wait and random timing."""
     root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
     exe = build_sims([("verilator", "full")])[("verilator", "full")]
     out = WORK / "rvtests"
@@ -302,7 +321,7 @@ def rvtests(args):
                 jobs.append((f"{suite}/{src.stem}/{mode}",
                              lambda a=(suite, src, mode, plus, seed): one(*a)))
     for suite, na in RVTESTS_NA.items():
-        print(f"{suite}: not applicable: {', '.join(na)}")
+        print(f"{suite}: not applicable: {', '.join(na) or 'none'}")
     return summary("rvtests", run_all(jobs))
 
 
@@ -323,6 +342,8 @@ def random_program(seed, config, out):
     cmd = [sys.executable, "-I", REPO / "scripts/gen_random.py", str(seed), src]
     if CONFIGS[config]["RV32E"]:
         cmd.append("--rv32e")
+    if CONFIGS[config]["EXT_M"]:
+        cmd.append("--m")
     subprocess.run(cmd, check=True)
     return build_program(src, out, config)
 
@@ -434,7 +455,7 @@ def pins(args):
         return r
 
     jobs = [(f"{c}/{s.stem}/{m}", lambda a=(c, s, m, p): one(*a)) for c in configs
-            for s in sorted((REPO / "sw/directed").glob("*.S")) for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
+            for s in sorted((REPO / "sw/directed").glob("*.S")) if applies(s, c) for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
     return summary("pins", run_all(jobs), what="cycles with identical pins")
 
 

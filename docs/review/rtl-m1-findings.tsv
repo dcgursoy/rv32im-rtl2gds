@@ -1,0 +1,20 @@
+review	id	severity given	verdict	place; spec section	finding	resolution
+fetch	F-1	minor	confirmed	RTL assertions; 6	In a four-state simulation some RTL assertions fail when a wrong-path load or store behind a flush-class instruction uses a register that was never written. No output becomes unknown.	Spec 6 says so. The start-up rule keeps programs away from it.
+fetch	F-2	minor	confirmed	rvp_core parameters; 2	An illegal value of RV32E, EXT_M or RF_RESET is cut to one bit and accepted (same as D-1, T-1).	Fixed: integers with a check each; docs/bugs.md entry 4; three lint cases.
+fetch	F-3	minor	confirmed	rvp_fetch a_outstanding; 4.3	At depth 1 and 3 the counter cannot hold more than FETCH_DEPTH, so the assertion cannot fail there; a_xfer_room guards the rule.	Comment corrected.
+fetch	F-4	minor	confirmed	2, RVP_ASSERT	The text says assertion blocks contain no logic; they keep shadow state (same as T-7).	Spec 2 corrected.
+fetch	F-5	minor	confirmed	rvp_core EXT_M default	The default parameters do not elaborate before rvp_muldiv exists (same as T-6).	Closed by M2.
+control	C-1	minor	confirmed	5.2, 5.8, 5.10 H25	A commit flush can follow a redirect by more than one cycle when the faulting access waits. The spec says one; the RTL is right.	Spec corrected; cover row 28 added and required of the H21/H25 test.
+control	C-2	minor	confirmed	rvp_core, CSR stub comment	The comment says that only this block changes when the CSR unit arrives (same as D-2).	Comment corrected.
+control	C-3	minor	confirmed	4.7, 12 M1	The spec does not say that the CSR groups and extension signals of the trace port are missing in M1 (same as T-5).	Spec 12 says so.
+decode	D-1	major	confirmed	rvp_core parameters; 2, 8.2	Same as F-2.	See F-2.
+decode	D-2	minor	confirmed	rvp_core, rvp_decode comments; 3.1	Same as C-2; the decoder header does not say that SYSTEM is illegal until M3.	Comments corrected.
+decode	D-3	minor	confirmed	rvp_pkg ctrl_t comment; 5.4	The comment says that every field of a carrier except cls is inactive; funct3 is not.	Comment corrected.
+decode	D-4	minor	confirmed	rvp_regfile comment; 3.1, 5.4	The comment says that no register address above 15 is presented with RV32E; read addresses can be, and the value is not used.	Comment corrected.
+trace	T-1	major	confirmed	rvp_core parameters; 2, 8.2	Same as F-2.	See F-2.
+trace	T-2	minor	confirmed	rvp_core a_redirect_first; 5.5, 8.8	The assertion compares the redirect with the flag that masks it and cannot fail if that flag breaks.	Fixed: a_redirect_once with a flag of its own; docs/bugs.md entry 5; seeded fault redirect_flag.
+trace	T-3	minor	confirmed	RTL assertions; 6	Same as F-1.	See F-1.
+trace	T-4	minor	confirmed	rvp_rvfi; 4.7	The observer forces the operand of x0 to 0 instead of showing what the core used.	Fixed; docs/bugs.md entry 5; seeded fault x0_operand.
+trace	T-5	minor	confirmed	4.7, 8.4, 12 M1	In M1 most causes and every mtval value are visible to no check. The reviewer compared them with a model and found them right.	Spec 12 says so; covered from M3 by lockstep and properties.
+trace	T-6	minor	confirmed	rvp_core EXT_M default	Same as F-5.	Closed by M2.
+trace	T-7	minor	confirmed	2; 4.7	Same as F-4; and the values of the memory fields in records without an access are not specified.	Spec 2 and 4.7 corrected.

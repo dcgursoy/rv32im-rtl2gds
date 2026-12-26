@@ -13,8 +13,8 @@ OUT="$RVP_WORK/lint"; rm -rf "$OUT"; mkdir -p "$OUT"
 JOBS="${JOBS:-4}"
 
 cd "$RVP_REPO/rtl"
-SRC=(rvp_pkg.sv rvp_alu.sv rvp_decode.sv rvp_regfile.sv rvp_fetch.sv rvp_rvfi.sv rvp_core.sv)
-EXT_M_VALUES="0"          # EXT_M = 1 needs rvp_muldiv (milestone M2)
+SRC=(rvp_pkg.sv rvp_alu.sv rvp_decode.sv rvp_regfile.sv rvp_fetch.sv rvp_muldiv.sv
+     rvp_rvfi.sv rvp_core.sv)
 
 lint_one() {  # lint_one NAME DEFINES... -- PARAMS...
   local name="$1"; shift
@@ -28,7 +28,7 @@ lint_one() {  # lint_one NAME DEFINES... -- PARAMS...
 
 throttle() { while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n; done; }
 
-for d in 1 2 3; do for e in 0 1; do for r in 0 1; do for m in $EXT_M_VALUES; do
+for d in 1 2 3; do for e in 0 1; do for r in 0 1; do for m in 0 1; do
   P=(-GFETCH_DEPTH=$d -GRV32E=$e -GRF_RESET=$r -GEXT_M=$m)
   for v in plain rvfi assert both; do
     case $v in
@@ -50,11 +50,14 @@ reject() {  # reject NAME MESSAGE PARAM...
 throttle; reject bad-depth0 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=0 &
 throttle; reject bad-depth4 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=4 &
 throttle; reject bad-resetpc "RESET_PC must have" -GEXT_M=0 "-GRESET_PC=32'h2" &
+throttle; reject bad-rv32e "RV32E must be" -GRV32E=2 &
+throttle; reject bad-extm "EXT_M must be" -GEXT_M=2 &
+throttle; reject bad-rfreset "RF_RESET must be" -GRF_RESET=2 &
 throttle; reject bad-mulstep "MUL_STEP must be" -GEXT_M=1 -GMUL_STEP=3 &
 
 for d in 1 2 3; do
   throttle
-  { iverilog -g2012 -Wall -DRVP_RVFI -DRVP_ASSERT -s rvp_core -Prvp_core.EXT_M=0 -Prvp_core.FETCH_DEPTH=$d \
+  { iverilog -g2012 -Wall -DRVP_RVFI -DRVP_ASSERT -s rvp_core -Prvp_core.FETCH_DEPTH=$d \
       -o /dev/null "${SRC[@]}" > "$OUT/iverilog-d$d.log" 2>&1
     if [[ $? -eq 0 ]] && ! grep -v "constant selects in always_\* processes" "$OUT/iverilog-d$d.log" | grep -q .; then
       echo pass >> "$OUT/pass"; else echo "iverilog-d$d" >> "$OUT/fail"; fi; } &

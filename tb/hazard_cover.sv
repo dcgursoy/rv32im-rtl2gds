@@ -5,6 +5,8 @@
 // of the resolution, so that a missing resolution does not hide the row. The testbench reads
 // rows_hit at the end of a directed test (tb_top.sv, +rows).
 //
+// H24 is two situations; the abort of an operation by a commit flush is counted as row 27,
+// and a commit flush that follows a redirect by more than one cycle (part of H25) as row 28.
 // Rows that need units of later milestones are added with those units.
 
 module hazard_cover (
@@ -24,6 +26,8 @@ module hazard_cover (
   input logic            ex_adv,
   input logic            ex_taken,        // a control transfer that is taken
   input logic            ex_misaligned,
+  input logic            ex_md,           // a multiply or divide
+  input logic            ex_md_done,      // in its last cycle, or past it
 
   input logic            mem_valid,
   input rvp_pkg::class_e mem_cls,
@@ -91,7 +95,10 @@ module hazard_cover (
 
   // Remembered for the instruction that sits in EX
   logic ex_fwd_seen_q;      // an earlier cycle in EX had a producer in MEM or WB
+  logic ex_md_busy_q;       // the multiply or divide in EX was there in the last cycle too
   logic redir_prev_q;
+  logic redir_early_q;      // the transfer in EX redirected while the access ahead was waiting
+  logic late_flush_q;       // that access got its response in the last cycle
   logic last_store_q;       // the last transferred data access was a store to this word
   logic [31:2] last_word_q;
 
@@ -106,6 +113,7 @@ module hazard_cover (
     // H6: it leaves EX now, and a producer seen earlier has gone, so only the capture has it.
     now[6]  = ex_valid && ex_adv && ex_fwd_seen_q && !ex_uses_mem && !ex_uses_wb;
     now[7]  = redirect;
+    now[8]  = ex_valid && ex_md && !ex_md_done;
     now[9]  = dreq_valid && !dreq_ready;
     now[10] = mem_wait;
     now[11] = ex_valid && is_mem(ex_cls) && !ex_misaligned && mem_valid && is_mem(mem_cls) &&
@@ -123,6 +131,9 @@ module hazard_cover (
     now[22] = redirect && mem_wait;
     now[23] = mem_wait && (mem_cls == rvp_pkg::CLS_LOAD) && (mem_rd != 0) && id_valid &&
               ((mem_rd == id_rs1) || (mem_rd == id_rs2));
+    now[24] = ex_valid && ex_md && ex_md_done && mem_wait;
+    now[27] = ex_valid && ex_md && ex_md_busy_q && flush;
+    now[28] = flush && late_flush_q;
     now[25] = ((redirect || flush) && ((fetch_out != 0) || irsp_valid)) || (flush && redir_prev_q);
     now[26] = (redirect || flush) && ireq_held;
   end
@@ -131,14 +142,20 @@ module hazard_cover (
     if (!rst_ni) begin
       rows_hit       <= 32'd0;
       ex_fwd_seen_q  <= 1'b0;
+      ex_md_busy_q   <= 1'b0;
       redir_prev_q   <= 1'b0;
+      redir_early_q  <= 1'b0;
+      late_flush_q   <= 1'b0;
       last_store_q   <= 1'b0;
       last_word_q    <= '0;
     end else begin
       rows_hit <= rows_hit | now;
       if (ex_adv || flush || !ex_valid) ex_fwd_seen_q <= 1'b0;
       else if (ex_uses_mem || ex_uses_wb) ex_fwd_seen_q <= 1'b1;
+      ex_md_busy_q <= ex_valid && ex_md && !ex_adv && !flush;
       redir_prev_q <= redirect;
+      redir_early_q <= mem_wait && (redirect || redir_early_q);
+      late_flush_q  <= !mem_wait && redir_early_q;
       if (dreq_valid && dreq_ready) begin
         last_store_q <= dreq_we;
         last_word_q  <= dreq_word;
@@ -146,7 +163,7 @@ module hazard_cover (
     end
   end
 
-  for (genvar r = 1; r <= 26; r++) begin : g_row
+  for (genvar r = 1; r <= 28; r++) begin : g_row
     c_row: cover property (@(posedge clk_i) disable iff (!rst_ni) now[r]);
   end
 endmodule

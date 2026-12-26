@@ -50,7 +50,7 @@ module rvfi_wrapper (
     .RESET_PC   (32'h0000_0000),
 `else
     .RV32E      (1'b0),
-    .EXT_M      (1'b0),
+    .EXT_M      (1'b1),
     .RF_RESET   (1'b0),
     .RESET_PC   (32'h8000_0000),
 `endif

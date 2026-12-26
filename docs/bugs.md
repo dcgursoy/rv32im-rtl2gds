@@ -50,5 +50,32 @@ Each entry has the same five parts:
   the reason shows in the run.
 - **Why it escaped:** the first run built everything and had no cache.
 
+## 4. An illegal `RV32E`, `EXT_M` or `RF_RESET` built a different core (2026-12-26, M1)
+
+- **Symptom:** `rvp_core` with `RV32E` = 2 elaborates without a message in Yosys and Icarus
+  Verilog and is an RV32I core with 31 registers. Section 2 of the specification says that an
+  illegal value stops elaboration. Found independently by three of the four RTL reviewers.
+- **Root cause:** the three parameters were single bits. The value is cut to its low bit when it
+  is assigned, so there was nothing left to check, and no check existed.
+- **Fix:** in `rvp_core` they are integers with a check each.
+- **Caught by:** three new cases in `scripts/lint.sh`, which ask for the module's own message.
+- **Why it escaped:** the lint script tried illegal values only for the parameters that had a
+  check.
+
+## 5. Two checks that could not fail (2026-12-26, M1)
+
+- **Symptom:** with the redirect-done flag removed from the RTL, a branch held in EX raises its
+  redirect again in every cycle and no RTL assertion fires. With the forcing of `x0` to 0 removed
+  from the operand path, the trace port still shows 0 for `x0`.
+- **Root cause:** `a_redirect_first` compared the redirect with the very flag that masks it. The
+  observer `rvp_rvfi` put the 0 for `x0` in by itself instead of passing on what the core used.
+- **Fix:** `a_redirect_once` keeps a flag of its own. The observer passes the operand on, so the
+  comparisons with `x0` in the lockstep checker, in riscv-formal and in the property group `reg`
+  now look at the core.
+- **Caught by:** the reviewers' seeded faults, now `redirect_flag` and `x0_operand` in
+  `scripts/props.py`.
+- **Why it escaped:** the seeded fault for this rule removed the term from the redirect equation,
+  which the assertion does see, and not the flag behind the term. No seeded fault touched `x0`.
+
 Problems found in the specification before any RTL existed are not bugs in this sense. They
 are recorded in the changelog at the end of `docs/spec.md`.

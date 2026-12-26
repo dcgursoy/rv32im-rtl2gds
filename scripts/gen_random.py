@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Constrained-random programs for lockstep simulation (docs/spec.md section 8.3).
 
-  gen_random.py SEED OUT.S [--rv32e] [--blocks N] [--no-traps]
+  gen_random.py SEED OUT.S [--rv32e] [--m] [--blocks N] [--no-traps]
 
 The output is assembly text for sw/common/link.ld. The same seed and options always give the
 same program. Nothing is predicted here: every instruction is checked against Spike while the
@@ -23,7 +23,8 @@ Registers
   x5, x6   resume address and trap count, never written, may be read
   others   free
 
-This is the profile of milestone M1: RV32I and FENCE.I, no SYSTEM opcode.
+This is the profile of milestones M1 and M2: RV32I and FENCE.I, with --m also the M extension;
+no SYSTEM opcode.
 """
 import argparse
 import random
@@ -35,6 +36,7 @@ UNMAPPED = (0x40000, 0x20000, 0xC0000, 0x80400, 0x00400)   # LUI values outside 
 VALUES = [0, 1, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 2, 0xFFFFFFFE, 0x55555555, 0xAAAAAAAA,
           0xFFFF, 0xFFFF0000, 0x8000, 0x80, 0xFF]
 OPS_R = ["add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and"]
+OPS_M = ["mul", "mulh", "mulhsu", "mulhu", "div", "divu", "rem", "remu"]
 OPS_I = ["addi", "slti", "sltiu", "xori", "ori", "andi"]
 OPS_SH = ["slli", "srli", "srai"]
 BRANCHES = ["beq", "bne", "blt", "bge", "bltu", "bgeu"]
@@ -44,14 +46,15 @@ STORES = {"sb": 1, "sh": 2, "sw": 4}
 # Category weights. Every seed scales each of them by its own random factor, so that some
 # programs are full of memory accesses, others of branches, and so on.
 WEIGHTS = {"alu": 30, "alui": 20, "value": 6, "load": 16, "store": 13, "pointer": 5, "branch": 12,
-           "jump": 4, "jalr": 3, "loop": 2, "fence": 1, "fencei": 1, "patch": 1, "trap": 1.5, "chase": 2}
+           "jump": 4, "jalr": 3, "loop": 2, "fence": 1, "fencei": 1, "patch": 1, "trap": 1.5, "chase": 2, "muldiv": 9}
 
 
 class Gen:
-    def __init__(self, seed, rv32e, blocks, traps):
+    def __init__(self, seed, rv32e, ext_m, blocks, traps):
         self.r = random.Random(seed)
         self.nreg = 16 if rv32e else 32
         self.rv32e = rv32e
+        self.ext_m = ext_m
         self.blocks = blocks
         self.lines = []
         self.data = []
@@ -63,7 +66,8 @@ class Gen:
         self.ptrs = dict(self.fixed_ptrs)   # register -> offset in the data region
         self.pending = []                   # forward labels: [distance, label, known pointers]
         self.depth = 0
-        self.weights = {k: w * self.r.choice([0.3, 1, 1, 3]) for k, w in WEIGHTS.items()}
+        self.weights = {k: w * self.r.choice([0.3, 1, 1, 3]) for k, w in WEIGHTS.items()
+                        if ext_m or k != "muldiv"}
         if not traps:
             self.weights["trap"] = 0
         self.hot = [self.r.randrange(0, REGION, 4) for _ in range(6)]     # words used often
@@ -175,6 +179,15 @@ class Gen:
         self.emit(f"{self.r.choice(OPS_R)} x{rd}, x{a}, x{b}")
         self.wrote(rd)
 
+    def do_muldiv(self):
+        """One to three of them; often on a small, a special or the same value."""
+        for _ in range(self.r.choice([1, 1, 1, 2, 3])):
+            if self.r.random() < 0.3:
+                self.do_value()
+            rd, a, b = self.dest(), self.src(), self.src()
+            self.emit(f"{self.r.choice(OPS_M)} x{rd}, x{a}, x{b}")
+            self.wrote(rd)
+
     def do_alui(self):
         rd, x = self.dest(), self.r.random()
         if x < 0.6:
@@ -273,7 +286,8 @@ class Gen:
 
     def simple(self):
         """One instruction that neither transfers control nor traps."""
-        self.r.choice([self.do_alu, self.do_alui, self.do_load, self.do_store, self.do_alu])()
+        self.r.choice([self.do_alu, self.do_alui, self.do_load, self.do_store,
+                       self.do_muldiv if self.ext_m else self.do_alu])()
 
     def do_loop(self):
         if self.depth:
@@ -376,12 +390,14 @@ class Gen:
             (b << 20) | (a << 15) | (r.choice([2, 3]) << 12) | 0x63,
             (a << 15) | (r.randrange(1, 8) << 12) | (rd << 7) | 0x67,
             (r.choice([2, 3, 4, 5, 6, 7]) << 12) | 0x0F,
-            (0x01 << 25) | (b << 20) | (a << 15) | (r.randrange(8) << 12) | (rd << 7) | 0x33,   # M extension
         ]
+        if not self.ext_m:
+            forms.append((0x01 << 25) | (b << 20) | (a << 15) | (r.randrange(8) << 12) | (rd << 7) | 0x33)
         if self.rv32e:                                                              # upper registers
             hi = r.randrange(16, 32)
             forms += [(b << 20) | (a << 15) | (hi << 7) | 0x33, (b << 20) | (hi << 15) | (rd << 7) | 0x33,
-                      (hi << 20) | (a << 15) | (rd << 7) | 0x33]
+                      (hi << 20) | (a << 15) | (rd << 7) | 0x33,
+                      (0x01 << 25) | (b << 20) | (a << 15) | (hi << 7) | 0x33]
         return r.choice(forms)
 
     # --- Program ---------------------------------------------------------------------------------------
@@ -452,11 +468,12 @@ def main():
     ap.add_argument("seed", type=int)
     ap.add_argument("out")
     ap.add_argument("--rv32e", action="store_true")
+    ap.add_argument("--m", action="store_true")
     ap.add_argument("--blocks", type=int, default=40)
     ap.add_argument("--no-traps", action="store_true")
     a = ap.parse_args()
     with open(a.out, "w") as f:
-        f.write(Gen(a.seed, a.rv32e, a.blocks, not a.no_traps).program())
+        f.write(Gen(a.seed, a.rv32e, a.m, a.blocks, not a.no_traps).program())
 
 
 if __name__ == "__main__":
