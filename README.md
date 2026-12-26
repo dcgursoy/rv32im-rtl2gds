@@ -1,19 +1,22 @@
 # rv32im-rtl2gds
 
-A five-stage RV32IM RISC-V core written from scratch in SystemVerilog, to be verified with
-simulation, lockstep comparison against a reference model and bounded formal checks, and
-taken through an open-source RTL-to-GDS flow in two configurations built from one codebase.
+A five-stage RV32IM RISC-V core written from scratch in SystemVerilog, verified with simulation,
+lockstep comparison against a reference model and formal checks, and to be taken through an
+open-source RTL-to-GDS flow in two configurations built from one codebase.
 
-**Status: work in progress.** The specification is approved and the RTL is being written.
-There are no results yet. What exists:
+**Status: work in progress.** The core is written and runs: RV32IM with machine-mode CSRs, traps
+and interrupts. Physical design has not started. [PROGRESS.md](PROGRESS.md) says which milestone
+is done and where its evidence is.
 
 | | |
 |---|---|
-| [docs/spec.md](docs/spec.md) | The specification the RTL will be written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans. |
-| [docs/review/](docs/review) | Findings of the two independent reviews of the specification, with verdicts, and a reviewer's cycle model of the control rules. |
-| [scripts/setup.sh](scripts/setup.sh) | Rebuilds the whole tool environment from pinned versions ([scripts/versions.env](scripts/versions.env)). |
-| [PROGRESS.md](PROGRESS.md) | Where the work stands and how to resume it. |
-| [docs/bugs.md](docs/bugs.md) | The bug log (empty until there is something to break). |
+| [docs/spec.md](docs/spec.md) | The specification the RTL is written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans. |
+| [rtl/](rtl) | The core, the timer block and the FULL macro. |
+| [docs/verification.md](docs/verification.md) | Which tests run, what applies to this core and the results. |
+| [docs/formal.md](docs/formal.md) | What is proven, what is checked to a bounded depth only, and under which assumptions. |
+| [docs/bugs.md](docs/bugs.md) | The bug log: symptom, root cause, fix, and the test that catches it. |
+| [docs/review/](docs/review) | Findings of the independent reviews of the specification and of the RTL, with verdicts. |
+| [results/](results) | The recorded runs. Each file names the RTL it belongs to. |
 
 This README is replaced at the end of the project by the real one: block diagram, layout
 image, results table and limitations. Until then it makes no claims about the design.

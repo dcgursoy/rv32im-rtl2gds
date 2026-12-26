@@ -16,9 +16,9 @@ makes it so. It is never the answer to a test that failed.
 ## 2. riscv-tests
 
 Selection rule for every row: the `-p-` (physical memory, one hart) variant of each test named
-in the suite's own `Makefrag`. In M1 and M2 the tests are assembled with the project's start-up
-header `sw/riscv-tests/m1/riscv_test.h`, because the stock one needs CSRs, `mret` and `ecall`;
-results from it are labelled "modified environment". From M3 on the stock environment is used.
+in the suite's own `Makefrag`. The tests run with the suite's own environment
+(`riscv-test-env`, `env/p`), unmodified. In M1 and M2, before the core had CSRs, `rv32ui` and `rv32um`
+ran with a start-up header of this project instead ("modified environment").
 No test of this suite applies to TINY: the stock environment and the test macros use `x16` to
 `x31` (spec 8.2).
 
@@ -35,9 +35,6 @@ No test of this suite applies to TINY: the stock environment and the test macros
 
 `mul` `mulh` `mulhsu` `mulhu` `div` `divu` `rem` `remu`: all 8 applicable.
 
-Result in M2: `rv32ui` and `rv32um` together 50 tests, each once with zero-wait memories and once
-with random wait states: 100 runs, 0 failed.
-
 ### 2.3 `rv32mi` (first run in M3)
 
 | Tests | Status | Reason |
@@ -45,7 +42,18 @@ with random wait states: 100 runs, 0 failed.
 | `zicntr` | not applicable | Zicntr is not claimed (spec 3.6) |
 | `pmpaddr` | not applicable | no PMP (spec 1.2) |
 | `breakpoint` | not applicable | writes `tselect` and expects no trap; no trigger module (spec 3.6) |
-| `csr` `mcsr` `illegal` `ma_fetch` `ma_addr` `scall` `sbreak` `shamt` `lw-misaligned` `lh-misaligned` `sh-misaligned` `sw-misaligned` `instret_overflow` | to be settled by reading each source at the start of M3, before the first run | several contain optional parts for supervisor mode or the C extension that they skip by probing |
+| `ma_addr` `scall` `sbreak` `shamt` `lw-misaligned` `lh-misaligned` `sh-misaligned` `sw-misaligned` | applicable | none uses anything section 3 of the spec declares absent |
+| `csr` `illegal` `ma_fetch` | applicable | the parts for user and supervisor mode and for compressed instructions are skipped by the tests themselves after they probe for them |
+| `mcsr` `instret_overflow` | applicable, without the comparison with Spike | `mcsr` reads `marchid` and `mimpid`, `instret_overflow` writes `mcountinhibit`: rows of the reconciliation table in spec 8.1. The tests check themselves |
+
+This table was completed from the sources before the first run in M3.
+
+### 2.4 Result
+
+`rv32ui` 42, `rv32um` 8, `rv32mi` 13: 63 tests, each once with zero-wait memories and once with
+random wait states: 126 runs, 0 failed. The stock environment ends a test by storing to
+`tohost` over and over; the testbench takes the first store as the result, accepts no request
+after it and lets the instructions already under way retire.
 
 ## 3. Architecture tests (ACT4)
 
@@ -64,13 +72,33 @@ Each program runs with zero-wait memories and once with random wait states.
 
 | Group | Tests | Milestone | Configuration |
 |---|---|---|---|
-| `I` | 39 | M1 | without CSRs: `include_priv_tests: False`, `STANDARD_SM_SUPPORTED` undefined. Labelled "configuration without CSRs" |
+| `I` | 39 | M1 | machine mode with CSRs, `sw/act4/full` |
 | `M`, `Zmmul` | 8 + 4 | M2 | the same |
-| `Zifencei` | 1 | M1 | without CSRs |
-| `Zicsr` | 6 | M3 | full machine-mode configuration |
-| `Sm`, `Exceptions_Sm`, `Interrupts_Sm` | counted when generated | M3 | full machine-mode configuration |
+| `Zifencei` | 1 | M1 | the same |
+| `Zicsr` | 6 | M3 | the same |
+| `Sm` and its parts, `Exceptions_Sm`, `Interrupts_Sm` | 27 + 4 + 12 | M3 | the same |
 
-Result in M2: 52 tests, 104 runs, 0 failed (M1, without `M` and `Zmmul`: 40 tests).
+Result: 101 tests, 202 runs, 0 failed. In M1 and M2 the first three rows ran under a configuration
+without CSRs, with the same result.
+
+The groups of the last row are not in the framework's default set. `scripts/act4.py` generates
+them with the framework's own generator (`testgen`) for exactly these three names.
+
+**Tests without Spike.** Five tests touch a row of the reconciliation table in spec 8.1, where
+Spike makes another legal choice than this core. They run without the lockstep comparison. The
+comparison with the signature of the Sail model, which is told what this core does, stays.
+
+| Test | Row |
+|---|---|
+| `Sm_mcsr_access-00`, `Sm_mcsr_walk-01` | mode bits of `mtvec` |
+| `Sm_mcsr_walk-10`, `Sm_mcsr_cntr-00` | `mcountinhibit` |
+| `Sm_misa-00` | writes to `misa` |
+
+**`mcause` and unsupported codes** (list settled before the first run, spec 8.2). Only the test
+`Sm_mcause` depends on it; the CSR walks leave `mcause` out. It writes the exception codes 8, 9,
+12, 13, 15 and 19 and the interrupt codes 1, 5 and 9, which this core never raises. All fit in the
+five bits the core keeps, so they read back as written, and Sail says the same. No bin had to be
+excluded.
 
 All 39 tests of group `I` name only the extension `I` and `MXLEN` 32 as requirements; none is
 excluded.
@@ -103,12 +131,13 @@ for every parameter combination listed.
 | Test | Block | What it checks |
 |---|---|---|
 | `alu` | `rvp_alu` | every operation on all pairs of 12 corner values, every shift amount, 20,000 random pairs, against the language operators |
-| `decode_*` | `rvp_decode` | 180,000 words per configuration (legal patterns with random fields, the same with one bit flipped, uniform random) against a table of whole 32-bit encodings; class, ALU operation, operand selection, immediates, register fields, illegal words, fetch errors; all four combinations of `RV32E` and `EXT_M` |
+| `decode_*` | `rvp_decode` | 180,000 words per configuration (legal patterns with random fields, the same with one bit flipped, uniform random) against a table of whole 32-bit encodings; class, ALU operation, operand selection, immediates, register fields, illegal words, fetch errors; all 4096 CSR addresses with every operation against the table of spec 3.2, and every SYSTEM word one bit away from a legal one; all four combinations of `RV32E` and `EXT_M` |
 | `regfile_*` | `rvp_regfile` | random traffic against an array, write-through with its separate bypass data, `x0`, reset values with `RF_RESET` = 1 |
 | `muldiv_w*_s*` | `rvp_muldiv` | widths 8, 16 and 32 with every legal `MUL_STEP` at 8 and 32 bits; at 8 bits under Verilator every operand pair of every operation, otherwise all pairs of corner values and random pairs, against the operators; the exact latency of spec 5.11; results held while the instruction cannot leave; aborts in random cycles |
+| `timer` | `rvp_timer` | 330,000 checks against a model written on whole 64-bit numbers: random reads and writes with every strobe pattern, offsets with and without a register, the compare walked across the 32-bit boundary, both interrupt outputs in every cycle |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
 
-## 5. Simulation of `rvp_core`
+## 5. Simulation of the macro and the core
 
 `scripts/sim.sh` builds and runs everything in this section; `scripts/sim.sh -h` lists the
 commands. The testbench is `tb/tb_top.sv`. In every run the protocol checkers sit on both
@@ -116,6 +145,23 @@ interfaces, the bus scoreboard matches bus transfers with retired instructions, 
 assertions are on. Under Verilator every retired instruction is compared with Spike
 (`tb/lockstep.cc`); Icarus Verilog runs check themselves, with unknown values on every input
 the core has to ignore.
+
+The device is `rvp_full_top` with the parameters of the configuration. The tests that drive all
+three interrupt inputs run on `rvp_core` alone, written `full@core` and so on.
+
+**CSRs and traps in lockstep.** Every record also carries the value of every CSR before and after
+the instruction. The checker compares them with Spike's, and `mcycle`, `minstret` and `mip` with a
+model of its own. An interrupt entry steps Spike once with the pending bits of the decision cycle
+and has to enter the same handler with the same cause, `mepc` and `mstatus`. What is copied from
+the device instead of compared (reads of `mcycle`, `mip` and the timer) is counted and printed.
+
+**Interrupt latency.** In every run with zero-wait memories, whatever the test,
+`tb/irq_latency.sv` predicts the commit cycle of each interrupt from the table of spec 3.4 when
+the request becomes visible, and any other cycle fails the run. The directed set also has to show
+each row of the table in each configuration, unless the row cannot occur there: with one fetch
+entry decode is empty while the instruction ahead is in EX or MEM, so there is no load-use hold
+and no CSR instruction in EX or MEM; without M there is no multiply. In M3: 5,586 interrupts
+checked in the directed set.
 
 Configurations:
 
@@ -145,7 +191,17 @@ stages hold.
 | `h11_back_to_back` | H11, H19 | sub-word access to every lane, partial overwrites |
 | `h12_suppressed_access` | H12 | stores behind every kind of flush leave memory alone |
 | `h14_fence_i` | H14 (FENCE.I) | code patched in the instruction behind the FENCE.I and in each of the next slots |
-| `h15_exceptions` | H15 | every cause that exists in M1, 16 to 20 illegal encodings, priorities, wrong-path faults |
+| `h15_exceptions` | H15 | every cause of loads, stores, fetches and jumps, 16 to 20 illegal encodings, priorities, wrong-path faults |
+| `h13_csr` | H13, H17 | a CSR read or write directly behind and ahead of its users; cost of 3 cycles, with one fetch entry 1 |
+| `h14_mret` | H14 (MRET) | MRET with both values of `MPIE`; cost; WFI |
+| `h15_trap_csrs` | H15 | `mcause`, `mepc`, `mtval` and `mstatus` of every exception; the cost of an entry |
+| `h16_irq_sweep` | H16, H18 | on `rvp_core`: each of the three inputs raised in every cycle of a sequence with loads, CSR instructions, branches and a divide, held or withdrawn after a few cycles; two inputs at once with every small distance between them |
+| `h18_irq_enable` | H18 | on `rvp_core`: enabling and disabling writes and MRET next to a pending interrupt |
+| `h16_irq_top` | H16 | on the macro: timer registers and error responses, a timer interrupt placed on every cycle of a sequence, the software interrupt, the external one |
+| `csr_walk` | | reset value and writable bits of every CSR, absent addresses, read-only ones |
+| `csr_rules` | | without Spike: what differs there (`misa`, `mtvec` mode bits, `mcountinhibit`, identification, trigger CSRs) |
+| `counters` | | `mcycle` and `minstret`: 64 bits, writes, carries |
+| `rv32e_csr` | | RV32E, without Spike: a CSR instruction with a register above 15 changes no CSR |
 | `h20_x0` | H20 | results, loads and links to `x0` read by the next instructions |
 | `h21_transfer_behind_flush` | H21, H25, 28 | a taken transfer behind an access that faults |
 | `h24_muldiv_wait` | H24 | an operation that finishes while the access ahead waits; the same when that access then faults (only where M exists) |
@@ -167,10 +223,12 @@ occurs where the table says it cannot is reported as an error too.
 
 `scripts/gen_random.py` (spec 8.3) writes the programs; its header explains how they are kept
 terminating and inside their own memory. Each program runs under five memory timings: both
-sides zero-wait, both random, only one side random (each way), and the slow data side. The
-profile of M1 and M2 has no SYSTEM instructions; multiplies and divides with corner operands are
-part of it where M exists. Traps are deliberate: illegal words, misaligned and
-unmapped data addresses, misaligned and unmapped jump targets.
+sides zero-wait, both random, only one side random (each way), and the slow data side, once on
+the macro and once on `rvp_core`. Traps are deliberate: illegal words, misaligned and unmapped
+data addresses, misaligned and unmapped jump targets, ECALL, EBREAK, absent and read-only CSRs.
+CSR instructions, MRET and WFI are part of the mix. In four of the five timings the testbench
+raises interrupts at random: the external one on the macro, all three on `rvp_core`. On the macro
+the program also sets the timer and `msip`. The handlers return to the interrupted instruction.
 
 ### 5.3 Checks of the checkers and of the trace port
 

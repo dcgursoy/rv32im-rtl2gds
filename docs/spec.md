@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.4 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.5 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -96,12 +96,15 @@ Synthesis sets none of them.
 |---|---|---|
 | ISA | RV32I 2.1, M 2.0 (which includes Zmmul), Zicsr 2.0, Zifencei 2.0 | RV32E 2.0, Zicsr 2.0, Zifencei 2.0 |
 | ISA string | `RV32IM_Zicsr_Zifencei` | `RV32E_Zicsr_Zifencei` |
-| Privileged architecture | Machine ISA 1.12, machine mode only | the same |
+| Privileged architecture | Machine ISA 1.13, machine mode only | the same |
 | Top level | `rvp_full_top` (section 4.8) | the Tiny Tapeout wrapper (section 10) |
 
-Version 1.13 of the Machine ISA is ratified. Whether the core also meets it is checked in
-milestone M3 and this table is updated then; 1.12 is what the text of section 3 was written
-and reviewed against, and what is declared to the architecture tests.
+Section 3 was written and reviewed against version 1.12 of the Machine ISA. Version 1.13 lists
+its changes in the preface of the privileged specification [1]. The one that concerns this core
+is not a new duty: `misa.MXL` is read-only, which a constant `misa` satisfies. The others concern
+supervisor or hypervisor mode, extensions this core does not have, or exception codes it never
+raises. The core therefore meets both versions. 1.13 is what is declared to the architecture
+tests.
 
 ## 3. Architecture: what software sees
 
@@ -975,9 +978,11 @@ first. The multiplicand is extended by one bit (sign-extended for MULH and MULHS
 extended for MULHU; for MUL it does not matter). Each cycle adds `multiplicand * digit` to the
 high part of the product register and shifts the whole register right by `MUL_STEP` bits
 (arithmetic shift). Every digit is unsigned except the last one, which is taken as a signed
-two's-complement digit when the multiplier is signed (MULH). After `MD_WIDTH / MUL_STEP`
-iterations the register holds the double-width product; MUL returns the low half, the others
-the high half.
+two's-complement digit when the multiplier is signed (MULH). The last of the
+`MD_WIDTH / MUL_STEP` iterations completes the double-width product; MUL returns the low half,
+the others the high half. That iteration is not written back: its result goes through the
+multiplier, the adder and the result multiplexers straight to EX/MEM, and while the
+instruction is held the register keeps its value and the same path delivers the result again.
 
 **Divide.** Restoring division on magnitudes, one quotient bit per cycle. After the latch
 cycle, a preparation cycle takes absolute values for DIV and REM; `MD_WIDTH` iterations
@@ -1101,8 +1106,9 @@ formula. The measured figure comes from the benchmark runs in milestone M5.
 instruction every three cycles (section 5.3). The base is then 1.5 or 3 cycles per
 instruction, and the idle fetch slots absorb part of each cost. With one entry the costs are
 fixed: 0 for a taken transfer and for a load-use pair, 1 for a CSR instruction, 2 for MRET,
-FENCE.I and an exception entry, 5 for an interrupt entry, and two cycles less than in the
-table for a multiply or a divide. With two entries each cost is the three-entry figure or one
+FENCE.I and an exception entry, 5 for an interrupt entry, and for a multiply or a divide the
+cycles in EX less three, but not less than 0 (two cycles less than in the table; 0 for a
+multiply with `MUL_STEP` = 16 or 32). With two entries each cost is the three-entry figure or one
 less, depending on where the instruction falls in the fetch pattern of two requests and a
 gap, so no fixed figure is specified. These figures come from cycle models of the rules
 written during the review of revision 0.2, not from RTL. The one-entry figures are checked by
@@ -1200,6 +1206,7 @@ evidence of a different kind: they start every unreset flop from an arbitrary va
 | `rtl/rvp_rvfi.sv` | `rvp_rvfi` | RVFI observer: the registers that carry trace data to the port. Instantiated only with `RVP_RVFI` |
 | `rtl/rvp_timer.sv` | `rvp_timer` | `mtime`, `mtimecmp`, `msip` as a data-bus slave |
 | `rtl/rvp_rst_sync.sv` | `rvp_rst_sync` | Two-flop reset synchroniser |
+| `rtl/rvp_sync2.sv` | `rvp_sync2` | Two-flop synchroniser for the external interrupt |
 | `rtl/rvp_full_top.sv` | `rvp_full_top` | FULL macro (section 4.8) |
 | `rtl/tiny/*` | `tt_um_...` and helpers | TINY: Tiny Tapeout wrapper, serial-memory bridge, GPIO (section 10) |
 
@@ -1272,7 +1279,7 @@ covered by which layer. Detailed test lists live in `docs/verification.md`, writ
 
 | Layer | Device under test |
 |---|---|
-| riscv-formal and project properties | `rvp_core` in both configurations; `rvp_fetch`, `rvp_muldiv` and `rvp_timer` alone for unit properties |
+| riscv-formal and project properties | `rvp_core` in both configurations; `rvp_muldiv` and `rvp_timer` alone; the wrapper logic of `rvp_full_top` with the core replaced by any core that keeps the interface rules |
 | RTL simulation: directed tests, architecture tests, random lockstep, benchmarks | `rvp_full_top` with `RVP_RVFI` from M3 on. `rvp_core` with `RVP_RVFI` in M1 and M2, before the CSRs and the timer exist, and afterwards for the tests that drive all three interrupt inputs directly (section 8.2). For the TINY core configuration, the same two devices with the TINY parameters |
 | TINY system tests | the Tiny Tapeout top with flash and RAM models |
 | Gate level | the `rvp_full_top` netlist (no RVFI); the Tiny Tapeout top netlist |
@@ -1330,7 +1337,7 @@ a specification change recorded in section 16.
 | `misa` writes | ignored | can clear extension bits | never generated in lockstep; a self-checking directed test covers it |
 | `mtvec` bit 0 | reads 0, direct mode | kept, vectored mode works | generator writes only values with bits 1:0 zero; self-checking test for the read-back |
 | `mcause` values with unsupported codes | low five bits kept | all bits kept | never generated; rule in section 3.2 |
-| `mcountinhibit` | `CY`, `IR` writable | read-only zero without Zicntr | writes, and counter reads after an inhibit, are kept out of lockstep; self-checking directed tests |
+| `mcountinhibit` | `CY`, `IR` writable | read-only zero without Zicntr | writes, and counter reads after an inhibit, are kept out of lockstep; self-checking directed tests. The external tests that do so run without the comparison (`docs/verification.md`) |
 | `marchid`, `mimpid` | 0 and 1 | 5 and 0 | reads kept out of lockstep; self-checking test of the constants |
 | Trigger CSRs `0x7A0` to `0x7A8` | absent, trap | present, read 0 | never generated in lockstep; self-checking test that they trap |
 | `mip` reads | registered inputs | not driven by the testbench except at an interrupt | value copied from the DUT and counted; a property checks that `mip` equals the registered inputs |
@@ -1584,7 +1591,7 @@ Known limits of riscv-formal that this project covers another way:
    instructions their specified effect.
 5. **RV32E.** riscv-formal has no RV32E model. TINY is checked with the RV32I models under the
    assumption that the instructions a check looks at name only `x0` to `x15` (the checked
-   instruction in the `insn` checks; every CSR-instruction record in `csrc_any`, which
+   instruction in the `insn` and `csrw` checks; every CSR-instruction record in `csrc_any`, which
    otherwise takes a trapping `csrrw x17, mscratch, x1` for a write), plus a property that an
    instruction whose register fields, as listed per format in section 3.1, exceed 15 traps
    with cause 2 and changes no register and no CSR.
@@ -1633,6 +1640,11 @@ and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
   presented no later than the table says, plus the remaining mul/div cycles and the fairness
   bounds.
 - Mul/div handshake at full length: start, busy, done and abort.
+- Timer block: registers, responses and interrupt outputs equal a model of section 5.13 for any
+  sequence of requests.
+- Wrapper: no request for the timer's region appears on the pins and every other one does; to
+  the core the timer and the pins together keep rules P4 and P5; the reset is released at the
+  second clock edge; the external interrupt arrives two cycles late.
 
 **Rules outside what simulation or bounded checks can see.** P3 and the claim of section 4.6
 are structural. `make test` extracts every combinational input-to-output path from the
@@ -2228,6 +2240,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.2 | 2026-12-25 | During M1, before the directed tests were first run with the RTL. No change to the design. Section 8.2, rows that cannot occur: with `FETCH_DEPTH` = 1 and zero-wait memory H12, H21 and H25 cannot occur either, for the reason already given for the other rows; the wait-state mode that brings instructions into adjacent stages is named. |
 | 1.3 | 2026-12-25 | During M1. No change to the design. Section 4.7: a faulting store shows its data on `rvfi_mem_wdata`; the text did not say, and the riscv-formal check `bus_dmem_io_write_fault` needs it (`docs/bugs.md`, entry 1). Section 7, rule 4: how the property module of `formal/props/` looks at registers inside the core without a hierarchical reference in the RTL. Section 8.4: the `bus_dmem_io_*` checks do allow every address to be declared I/O and are used. |
 | 1.4 | 2026-12-26 | After the independent RTL review of M1 (four reviewers, `docs/review/rtl-m1-findings.tsv`) and during M2. No change to the design. Section 2: where parameters are checked and why the switches of `rvp_core` are integers (`docs/bugs.md`, entry 4); what `RVP_ASSERT` adds. Sections 5.2, 5.8 and H25: a commit flush can follow a redirect by more than one cycle when the faulting access waits; the text said one. Section 4.7: memory fields of records without an access. Section 6: which internal state can be unknown on a wrong path. Section 5.11: latency table confirmed. Section 8.4: the exhaustive simulation and the equivalence proof of the multiply/divide unit are done at 8 bits only; the reference of that proof is a sum of digit products, itself compared with `*` exhaustively. Section 12: the CSR groups and extension signals of the trace port come with M3. |
+| 1.5 | 2026-12-26 | During M3. No change to the design. Section 2: the Machine ISA version is settled as 1.13. Section 5.11: the last multiply iteration is not written back (review finding M-2). Section 5.14: the cost of a multiply with one fetch entry for every `MUL_STEP` (M-3). Section 7: `rvp_sync2` is a module of its own. Section 8.1: external tests that touch a row of the reconciliation table run without the comparison with Spike. Section 8.4: properties of the timer block and of the wrapper logic; the assumption on `x0` to `x15` also belongs to the `csrw` checks of TINY. |
 
 ## 17. References
 

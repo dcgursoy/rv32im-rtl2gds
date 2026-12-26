@@ -3,7 +3,8 @@
 
 It answers three questions early: does the flow's own front end read the RTL without a
 warning, are there latches or unmapped cells, and roughly how large is the design. The timing is
-from before placement, with no wires, and is shown only to notice a gross problem.
+from before placement, with no wires, and is shown only to notice a gross problem. Large nets have no
+buffers yet, so the reset, which ends at every flop, gets a line of its own.
 
   synth.py [--save]     --save writes results/synth/rvp.txt
 
@@ -68,6 +69,18 @@ def run(name):
     return rc, metrics, states[-1].parent.name if states else "-"
 
 
+def worst_slack(report):
+    """The worst setup slack of the data paths and of the reset, which ends at the flops' reset pins
+    (group "asynchronous") and, in the macro, at the output rst_sync_no."""
+    worst = {}
+    for path in report.read_text().split("Startpoint:")[1:]:
+        reset = "Path Group: asynchronous" in path or "rst_sync_no" in path
+        group = "reset" if reset else "data"
+        slack = float(re.search(r"(-?[\d.]+)\s+slack", path).group(1))
+        worst[group] = min(slack, worst.get(group, slack))
+    return worst
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--save", action="store_true")
@@ -90,7 +103,11 @@ def main():
             lines.append(f"  {key:36s} {m.get(key)}")
         for key in sorted(m):
             if key.startswith("timing__setup__ws__corner"):
-                lines.append(f"  {key:52s} {m[key]:.2f} ns at a {period:g} ns clock, no wires")
+                corner = key.split(":")[1]
+                worst = worst_slack(OUT / name / "runs/run" / last / corner / "max.rpt")
+                assert abs(min(worst.values()) - m[key]) < 0.001, (key, worst)
+                lines.append(f"  worst setup slack {corner:20s} data {worst['data']:.2f} ns, "
+                             f"reset {worst['reset']:.2f} ns at a {period:g} ns clock, no wires")
         lines.append(f"  {'as required' if ok else 'NOT AS REQUIRED'} (exit status {rc}, last step {last})")
         bad += not ok
     text = "\n".join(lines) + "\n"
