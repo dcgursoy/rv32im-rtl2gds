@@ -9,7 +9,7 @@ configuration each copy goes through
 
   directed   the directed tests in every memory mode, under Verilator
   random     the fixed-seed random programs, seed by seed from 1, until one fails
-  rvfi       a fixed selection of riscv-formal checks
+  rvfi       every riscv-formal check of the configuration
 
 The project's own properties see the same faults in props.py --mutants, whose result file is
 quoted in the last column. The question is which layer notices what, so nothing here has to be
@@ -42,8 +42,6 @@ FAULTS = {
     "irq_cause_late": "H16", "redirect_wrong": "H21", "redirect_twice": "H22", "keep_discarded": "H25, H26",
     "inst_on_trap": "section 3.2",
 }
-RVFI = ("insn_(add|addi|sra|lui|jal|jalr|beq|bltu|lw|lb|sw|sb|mul)_ch0$|reg_|pc_fwd_|ill_|fault_|causal|bus_dmem|"
-        "csrw_(mscratch|mtval|minstret)|csrc_any")
 RANDOM_SEEDS, BATCH = 200, 10
 MAX_CYCLES = 1_000_000                # the longest directed run on FULL takes 764,205
 KINDS = [("lockstep", r"LOCKSTEP MISMATCH"), ("assertion", r"Assertion failed"), ("bus checker", r"TB ERROR|scoreboard|bus_checker"),
@@ -95,7 +93,7 @@ def random_programs(env, d):
 
 
 def rvfi(env, d):
-    out = script("rvfi.sh", ["--configs", "full", "--only", RVFI], env, d / "rvfi.txt")
+    out = script("rvfi.sh", ["--configs", "full"], env, d / "rvfi.txt")
     m = re.search(r"rvfi full: (\d+) checks, (\d+) pass", out)
     if not m:
         return False, "no result"
@@ -111,7 +109,7 @@ def save(blocks):
     (REPO / "results/faults.txt").write_text(
         "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on\n"
         f"# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
-        f"# after the first {BATCH} seeds with a failure. rvfi: the selection of riscv-formal checks in scripts/faults.py.\n"
+        f"# after the first {BATCH} seeds with a failure. rvfi: every riscv-formal check of FULL.\n"
         f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(blocks) + "\n")
 
 
