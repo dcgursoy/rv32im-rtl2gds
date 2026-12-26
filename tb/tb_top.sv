@@ -304,6 +304,7 @@ module tb_top;
             if ((sb_we[sb_rd % SB] ? rvfi_mem_fault_wmask : rvfi_mem_fault_rmask) != sb_strb[sb_rd % SB] ||
                 !rvfi_mem_fault || !rvfi_trap || (rvfi_mem_rmask != 0) || (rvfi_mem_wmask != 0))
               sb_fail("error response not reported as a fault");
+            if (sb_we[sb_rd % SB] && (rvfi_mem_wdata != sb_wdata[sb_rd % SB])) sb_fail("data of a faulting store");
           end else if (sb_we[sb_rd % SB]) begin
             if ((rvfi_mem_wmask != sb_strb[sb_rd % SB]) || (rvfi_mem_rmask != 0)) sb_fail("store lanes");
             if (rvfi_mem_wdata != sb_wdata[sb_rd % SB]) sb_fail("store data");

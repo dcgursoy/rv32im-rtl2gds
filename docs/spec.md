@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.2 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.3 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-25 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -503,7 +503,8 @@ Conventions:
   and both memory masks 0. `rvfi_pc_wdata` is the handler address.
 - A data access fault (causes 5 and 7) additionally has `rvfi_mem_fault` = 1, `rvfi_mem_addr`
   equal to the word address, and the fault mask (`_rmask` for a load, `_wmask` for a store)
-  equal to the lanes requested. A fetch fault (cause 1) has `rvfi_insn` = 0, `rvfi_mem_fault`
+  equal to the lanes requested; for a store `rvfi_mem_wdata` shows the data that was to be
+  written. A fetch fault (cause 1) has `rvfi_insn` = 0, `rvfi_mem_fault`
   = 1, both fault masks 0 and all register fields 0.
 - An instruction displaced by an interrupt is not reported, because it did not execute. The
   interrupt itself is reported on the extension signals.
@@ -1237,7 +1238,9 @@ Coding rules:
 4. Assertions are guarded by `RVP_ASSERT` and use the form measured under rule 1.
    Pipeline-event coverage lives in a separate module that the testbench attaches to the core
    with a `bind` statement in a file only the Verilator build reads; nothing that Yosys or
-   Icarus reads uses a hierarchical reference. The protocol checker is an ordinary module
+   Icarus reads uses a hierarchical reference. The property module of
+   `formal/props/` declares wires under the hierarchical names of the registers it looks at,
+   with the Yosys attribute `hierconn`, which `flatten` connects; the RTL knows nothing of it. The protocol checker is an ordinary module
    instantiated on the interface pins. The synthesised design contains none of these. The
    number of assertions in the elaborated formal design is checked against the expected
    count, so a wrong macro name cannot silently remove them.
@@ -1498,7 +1501,7 @@ constant `misa` of section 3.2 says.
 | `fault` | A faulting access traps, writes nothing, reports the fault masks and sets `mcause` to 1, 5 or 7 |
 | `bus_imem`, `bus_dmem` and their fault variants | What RVFI reports about fetched instructions and memory data is what was on the bus |
 | `csrw` | CSR instruction semantics for `mscratch`, `mtval`, `mcycle`, `minstret` |
-| `bus_dmem_io_read`, `bus_dmem_io_write`, `bus_dmem_io_order` with every data address declared I/O, if the check sources allow that configuration (settled in M1) | Each retired access is one bus access, in order. The project-owned property under rule S1 below states the same and does not depend on this |
+| `bus_dmem_io_read`, `bus_dmem_io_write`, `bus_dmem_io_order` and the two fault variants, with every data address declared I/O | Each retired access is one bus access, in order. The project-owned property under rule S1 below states the same and does not depend on this |
 | `csrc_any` | `mscratch` reads back what was written |
 | `cover` | Reachability of the checked events, to show the assumptions are not vacuous |
 
@@ -2208,6 +2211,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.0 | 2026-12-25 | Approved by the owner without changes to the design. Decisions of section 10.4 recorded: TTIHP27a, 12 tiles, no UART transmitter, public repository under Apache-2.0. The edits of revision 0.3 were not reviewed again independently; the RTL reviews of M1 to M3, which work from this document, cover them. The cycle model of the largest review run is kept in `docs/review/cycle_model/`. |
 | 1.1 | 2026-12-25 | During M1. No change to the design. Section 7: two more constructs without a spelling that all tools accept. Section 8.2: the TINY architecture tests come from ACT4 group E through a project driver, with the ACT3 suite kept as the fallback. |
 | 1.2 | 2026-12-25 | During M1, before the directed tests were first run with the RTL. No change to the design. Section 8.2, rows that cannot occur: with `FETCH_DEPTH` = 1 and zero-wait memory H12, H21 and H25 cannot occur either, for the reason already given for the other rows; the wait-state mode that brings instructions into adjacent stages is named. |
+| 1.3 | 2026-12-25 | During M1. No change to the design. Section 4.7: a faulting store shows its data on `rvfi_mem_wdata`; the text did not say, and the riscv-formal check `bus_dmem_io_write_fault` needs it (`docs/bugs.md`, entry 1). Section 7, rule 4: how the property module of `formal/props/` looks at registers inside the core without a hierarchical reference in the RTL. Section 8.4: the `bus_dmem_io_*` checks do allow every address to be declared I/O and are used. |
 
 ## 17. References
 

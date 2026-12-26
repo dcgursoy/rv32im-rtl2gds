@@ -62,11 +62,9 @@ module bus_checker #(
   end
 
   if (SLAVE_ASSUME) begin : g_assume
-`ifdef FORMAL
     always @(posedge clk_i) begin
       if (rst_ni) m_p4_p5: assume (!rsp_valid_i || (out_q != 8'd0));
     end
-`endif
   end else begin : g_assert
     always @(posedge clk_i) begin
       if (rst_ni) a_p4_p5: assert (!rsp_valid_i || (out_q != 8'd0));

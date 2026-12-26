@@ -167,12 +167,13 @@ module rvp_rvfi (
   assign rvfi_pc_rdata = {wb_pc_i, 2'b00};
   assign rvfi_pc_wdata = {wb_flush_i ? wb_target_i : wb_q.next_pc, 2'b00};
 
-  // A faulting access reports its lanes in the fault masks instead of the memory masks.
+  // A faulting access reports its lanes in the fault masks instead of the memory masks. The
+  // data of a faulting store is still shown: it is what the bus was asked to write.
   assign rvfi_mem_addr  = {wb_q.addr, 2'b00};
   assign rvfi_mem_rmask = access_fault ? 4'b0  : wb_q.rmask;
   assign rvfi_mem_wmask = access_fault ? 4'b0  : wb_q.wmask;
   assign rvfi_mem_rdata = access_fault ? 32'b0 : wb_rdata_q;
-  assign rvfi_mem_wdata = access_fault ? 32'b0 : wb_q.wdata;
+  assign rvfi_mem_wdata = wb_q.wdata;
 
   assign rvfi_mem_fault       = access_fault || fetch_fault;
   assign rvfi_mem_fault_rmask = access_fault ? wb_q.rmask : 4'b0;
