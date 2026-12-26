@@ -177,7 +177,7 @@ stage_spike() {
   git -C "$src" submodule update -q --init --recursive --depth 1
   mkdir -p "$src/build"
   ( cd "$src/build" && ../configure --prefix="$prefix" && make -j"$JOBS" && make install )
-  "$prefix/bin/spike" --help 2>&1 | head -n1 || true
+  [[ -x "$prefix/bin/spike" ]] || die "spike was not installed"
 }
 
 stage_sail() {
@@ -257,7 +257,7 @@ stamp_name() {  # the stamp changes when the pinned version changes, so a new pi
 # been parsed before the first stage starts, so editing the script during a long stage
 # cannot change what the running copy does.
 main() {
-  local FORCE=0 ARGS=() a s stamp start
+  local FORCE=0 ARGS=() a s stamp start rc
   for a in "$@"; do
     case "$a" in
       --list)  printf '%s\n' "${STAGES[@]}"; exit 0 ;;
@@ -276,12 +276,15 @@ main() {
     fi
     say "$s"
     start=$SECONDS
-    if "stage_$s" > >(tee "$LOGS/$s.log") 2>&1; then
-      [[ -n "$stamp" ]] && mark "$stamp"
-      echo "$s: ok in $((SECONDS - start)) s (log: $LOGS/$s.log)"
-    else
-      die "stage '$s' failed, see $LOGS/$s.log"
-    fi
+    # Not "if stage_...": bash ignores "set -e" inside a condition, so a stage whose build
+    # failed half way would run on and be stamped as done.
+    set +e
+    ( set -euo pipefail; "stage_$s" ) > >(tee "$LOGS/$s.log") 2>&1
+    rc=$?
+    set -e
+    [[ $rc -eq 0 ]] || die "stage '$s' failed, see $LOGS/$s.log"
+    if [[ -n "$stamp" ]]; then mark "$stamp"; fi
+    echo "$s: ok in $((SECONDS - start)) s (log: $LOGS/$s.log)"
   done
 }
 

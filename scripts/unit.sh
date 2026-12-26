@@ -71,6 +71,10 @@ main() {
   wait
   sort "$res"
   if [[ ! -s "$res" ]] || grep -q 'UNIT FAIL' "$res"; then
+    # On a hosted runner the logs are gone afterwards, so show the end of each.
+    for t in $(sed -n 's/.*UNIT FAIL (see \(.*\))$/\1/p' "$res"); do
+      echo "--- $t"; tail -qn 5 "$t/build.log" "$t/run.log" 2>/dev/null
+    done
     echo "unit: FAILED" >&2; return 1
   fi
   echo "unit: $(wc -l < "$res") runs, all pass"

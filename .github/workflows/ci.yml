@@ -29,8 +29,11 @@ jobs:
             !~/tools/rvp/dl
           key: tools-sim-${{ hashFiles('scripts/versions.env', 'scripts/setup.sh') }}
 
+      # The cache holds the setup stamps too, but a new runner never has the system packages.
       - name: Install tools
-        run: bash scripts/setup.sh apt verilator iverilog gcc spike
+        run: |
+          bash scripts/setup.sh --force apt
+          bash scripts/setup.sh verilator iverilog gcc spike
 
       - name: Lint and tests
         run: make ci
