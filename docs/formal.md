@@ -2,13 +2,12 @@
 
 What is checked, with which tool, and what each result means. The plan is section 8.4 of
 [`spec.md`](spec.md); the recorded runs are in [`../results/formal`](../results/formal).
-State: milestone M4, the complete core: RV32IM in `full`, RV32E in `tiny1` and `tiny2`, both with
+State: the complete core on the final RTL: RV32IM in `full`, RV32E in `tiny1` and `tiny2`, both with
 CSRs, traps and interrupts, and the serial-memory bridge of TINY.
 
-Every result file names the git tree of `rtl/` it belongs to. The property tables are of the RTL of M3
-and M4. The riscv-formal tables (`rvfi_*.txt`, 176 checks) and `muldiv.txt` are still those of M2. The
-191 checks that riscv-formal has for the complete core all passed when M3 was closed, but that run was
-not recorded as a table. All of them are run and recorded again on the final RTL, at the end of M6.
+Every result file names the git tree of `rtl/` it belongs to, and all of them belong to the final RTL:
+the timing changes of M6 are in it. riscv-formal has 191 checks for the three configurations (69, 61
+and 61), and all of them pass at the depths in the tables.
 
 Two words are used strictly:
 

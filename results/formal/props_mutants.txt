@@ -1,14 +1,15 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
-# counterexample from reset within 24 cycles.
-# git tree of rtl/: 1d283da05439
+# counterexample from reset within 24 cycles (400 for the bridge).
+# git tree of rtl/: f8d3cb254b96
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     a_no_load_fwd at step 7
-  no_capture       reg    FAIL     p_ex_rs1 at step 9
+  no_capture       reg    FAIL     a_dreq_stable at step 8
   no_wb_bypass     reg    FAIL     p_id_wb2 at step 8
   redirect_twice   rtl    FAIL     a_redirect_once at step 8
   redirect_flag    rtl    FAIL     a_redirect_once at step 8
-  x0_operand       reg    FAIL     a_dreq_stable at step 8
+  x0_operand       sem    FAIL     insn_check.sv:164 at step 7
+  x0_forward       sem    FAIL     a_fwd1_mem at step 7
   redirect_wrong   rtl    FAIL     a_redirect_not_flush at step 8
   keep_discarded   insn   FAIL     a_push_addr at step 7
   keep_stale       insn   FAIL     a_push_addr at step 7
@@ -22,10 +23,10 @@
   e_register       trap   FAIL     a_e_waddr at step 8
   sra_fill         sem    FAIL     insn_check.sv:177 at step 7
   slt_overflow     sem    FAIL     insn_check.sv:177 at step 7
-  bgeu_signed      sem    FAIL     insn_check.sv:198 at step 7
+  bgeu_signed      sem    FAIL     insn_check.sv:178 at step 7
   lbu_signed       sem    FAIL     insn_check.sv:177 at step 7
   lh_half          sem    FAIL     insn_check.sv:177 at step 7
-  sb_lane          sem    FAIL     insn_check.sv:186 at step 7
+  sb_lane          sem    FAIL     insn_check.sv:155 at step 7
   jalr_misalign    sem    FAIL     insn_check.sv:198 at step 7
   md_operand       sem    FAIL     insn_check.sv:177 at step 12
   jalr_bit0        csr    FAIL     p_n_mtval at step 8
@@ -34,7 +35,7 @@
   csr_no_hold      csr    FAIL     a_csr_ex_bubble at step 7
   csr_hold_short   csr    FAIL     a_csr_id_hold at step 8
   csr_new_value    csr    FAIL     p_rd at step 8
-  csr_clear        csr    FAIL     p_n_mtval at step 8
+  csr_clear        csr    FAIL     p_n_minstret at step 8
   trap_mpie        csr    FAIL     p_n_mstatus at step 8
   trap_mtval       csr    FAIL     p_n_mtval at step 8
   mret_mie         csr    FAIL     p_n_mstatus at step 8
@@ -48,8 +49,13 @@
   timer_one_late   timer  FAIL     p_t_irq at step 5
   time_high_adds   timer  FAIL     p_t_rdata at step 4
   region_size      top    FAIL     p_t_pins at step 4
-  timer_ready      top    FAIL     p_t_timer at step 4
+  timer_ready      top    FAIL     p_t_timer at step 5
   merge_source     top    FAIL     p_t_noreg at step 5
   error_hangs      live   FAIL     p_progress at step 20
   irq_slow         lat    FAIL     p_latency at step 20
-# 50 runs, 50 as required
+  ram_cut_read     bridge FAIL     a_ram_clocks at step 167
+  ram_left_open    bridge FAIL     a_ram_low at step 167
+  fetch_first      bridge FAIL     a_d_bound at step 223
+  no_gap           bridge FAIL     a_cs0_high at step 109
+  answer_unasked   bridge FAIL     a_d_rsp at step 165
+# 56 runs, 56 as required
