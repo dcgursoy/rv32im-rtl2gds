@@ -1,0 +1,14 @@
+{
+  "//": "Settings on top of config.json for the runs that aim at the shortest clock period (scripts/harden.py run --with timing). The reasons come from the sweeps in docs/physical.md.",
+
+  "//placement": "Placement looks at the timing and not only at the wire length.",
+  "PL_TIMING_DRIVEN": true,
+
+  "//setup": "Setup is repaired once more after global routing, when the wires are known better. Neither repair may insert buffers: where the target is missed this move builds chains of small buffers that are slower than what they replace.",
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "PL_RESIZER_SETUP_BUFFERING": false,
+  "GRT_RESIZER_SETUP_BUFFERING": false,
+
+  "//slew": "The timing repair changes cells after the last slew repair and leaves a few pins over the limit, so the slew repair runs again behind it.",
+  "meta": {"version": 3, "flow": "Classic", "substituting_steps": {"+OpenROAD.ResizerTimingPostGRT": "OpenROAD.RepairDesignPostGRT"}}
+}

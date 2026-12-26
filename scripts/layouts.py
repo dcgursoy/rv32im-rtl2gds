@@ -5,6 +5,9 @@
   layouts.py items [GROUP...]   the same as a JSON list, for `gh workflow run batch.yml -f kind=layout -f items=...`
   layouts.py run [GROUP...]     runs them here one after the other; finished runs are left alone
   layouts.py missing            the runs without a result in $RVP_WORK/full
+  layouts.py report             results/full/: the clusters side by side, and one row for every run
+  layouts.py final              the reported run (group "final"): the layout if there is none yet, the netlist against the RTL by
+                                proof and by simulation, the power of CoreMark; writes results/full/final/. About three hours
 
 A run takes 30 to 90 minutes on four cores, so all of them take days here and an hour or two on hosted
 runners. Run through scripts/layouts.sh.
@@ -35,10 +38,10 @@ def runs(groups=()):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["list", "items", "run", "missing"])
+    ap.add_argument("command", choices=["list", "items", "run", "missing", "report", "final"])
     ap.add_argument("groups", nargs="*")
     args = ap.parse_args()
-    todo = runs(args.groups)
+    todo = runs(["final"] if args.command == "final" else args.groups)
     if args.command == "items":
         print(json.dumps([f"{name} {rest}" for _, name, rest in todo]))
         return 0
@@ -46,6 +49,23 @@ def main():
         print("\n".join(" ".join(r) for r in todo))
         return 0
     done = pathlib.Path(os.environ["RVP_WORK"]) / "full"
+    if args.command == "report":
+        harden = ["bash", REPO / "scripts/harden.sh"]
+        for group in sorted({g for g, _, _ in todo if g.startswith("clusters")}):
+            members = {}
+            for g, name, _ in todo:
+                if g == group:
+                    members.setdefault(name.split("_")[1], []).append(name)
+            subprocess.run([*harden, "compare", *(f"{rtl}={','.join(names)}" for rtl, names in members.items())], check=True)
+        subprocess.run([*harden, "record", *(name for _, name, _ in todo)], check=True)
+        return 0
+    if args.command == "final":
+        (_, name, rest), = todo
+        script = lambda s, *a: subprocess.run(["bash", REPO / f"scripts/{s}.sh", *map(str, a)], stdin=subprocess.DEVNULL).returncode
+        if not (done / name / "summary.json").exists():
+            script("harden", "run", name, *shlex.split(rest))
+        return (script("harden", "power", name) or script("harden", "save", name) or script("equiv", name, "--faults", 20, "--save")
+                or script("gls", name, "--coremark", "--save", REPO / "results/full/final/gates.txt"))
     todo = [r for r in todo if not (done / r[1] / "summary.json").exists()]
     if args.command == "missing":
         print("\n".join(" ".join(r) for r in todo))

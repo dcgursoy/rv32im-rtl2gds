@@ -2,7 +2,8 @@
 """Place and route of the FULL macro with LibreLane (docs/spec.md section 9.1).
 
   harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--latency FILE]
-                     [--variant N] [--set KEY=VALUE...] [--timing-only]
+                     [--variant N] [--with timing] [--set KEY=VALUE...] [--timing-only]
+                                    --with adds the settings of flow/full/timing.json
   harden.py resume NAME             goes on with a run that was interrupted
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
@@ -11,7 +12,7 @@
                                     results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
                                     of the changes, and which differences the ranges support
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
-  harden.py save NAME               results/full/final/: configuration, metrics and summary of the reported run
+  harden.py save NAME               results/full/final/: configuration, metrics, summary, paths and power of the reported run
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
@@ -37,7 +38,9 @@ Only compare, record and save write into the repository. Run through scripts/har
 """
 import argparse
 import collections
+import contextlib
 import hashlib
+import io
 import json
 import os
 import pathlib
@@ -348,6 +351,14 @@ def registers(d):
     return {i: q.strip().lstrip("\\") for i, q in re.findall(r"^\s*sky130_fd_sc_hd__\w*df\w+ (\S+) \(.*?\.Q\((.*?)\)", synth, re.M | re.S)}
 
 
+def flops(d):
+    """({cell type: count}, registers without a reset outside the register file) of the synthesised netlist
+    (docs/spec.md section 6, check 4)."""
+    synth = next((d / "runs/run").glob("*-yosys-synthesis/*.nl.v")).read_text()
+    found = re.findall(r"^\s*sky130_fd_sc_hd__(\w*df\w+?)_\d+ \S+ \(.*?\.Q\((.*?)\)", synth, re.M | re.S)
+    return collections.Counter(k for k, _ in found), [q for k, q in found if not re.search("dfr|dfs|dfb", k) and ".u_regfile." not in q]
+
+
 def paths(d, corner, step=None):
     """The worst setup path of each class."""
     names = registers(d)
@@ -423,6 +434,8 @@ def run(args):
     config.update({"VERILOG_FILES": [f"dir::rtl/{s}.sv" for s in sources], "CLOCK_PERIOD": args.period, "FP_CORE_UTIL": args.util})
     if args.density:
         config["PL_TARGET_DENSITY_PCT"] = args.density
+    if args.more:
+        config.update(json.loads((d / f"{args.more}.json").read_text()))
     for item in args.set:
         key, value = item.split("=", 1)
         try:
@@ -430,7 +443,7 @@ def run(args):
         except json.JSONDecodeError:
             config[key] = value
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-    info = {"name": args.name, "period": args.period, "util": args.util, "settings": args.set, "variant": args.variant, "timing_only": args.timing_only,
+    info = {"name": args.name, "period": args.period, "util": args.util, "settings": [f"{args.more}.json"] * bool(args.more) + args.set, "variant": args.variant, "timing_only": args.timing_only,
             "rtl_tree": str(tree or provenance.rtl_tree())}
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
     return finish(d, info)
@@ -523,9 +536,20 @@ def save(name):
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
     shutil.copy(d / "config.json", out)
     shutil.copy(d / "latency.tcl", out)
-    (out / "summary.txt").write_text(f"# Written by scripts/harden.py. git tree of rtl/: {r['rtl_tree']}\n{show(r)}\n")
+    kinds, odd = flops(d)
+    (out / "summary.txt").write_text(f"# Written by scripts/harden.py. git tree of rtl/: {r['rtl_tree']}\n{show(r)}\n"
+                                     "  flops of the synthesised netlist: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+                                     + f"; without a reset outside the register file: {len(odd)}\n")
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text):
+        paths(d, "max_ss_100C_1v60")
+    (out / "paths.txt").write_text("# Written by scripts/harden.py: the slowest path of every class at max_ss_100C_1v60, time in ns from the clock\n"
+                                   "# source, one line per cell; buffers in a row are one line.\n" + text.getvalue())
+    if (d / "power.txt").exists():
+        (out / "power.txt").write_text(f"# Written by scripts/harden.py: CoreMark at {r['period']:g} ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.\n"
+                                       + (d / "power.txt").read_text())
     print((out / "summary.txt").read_text(), end="")
-    return 0 if r["clean"] else 1
+    return 0 if r["clean"] and not odd else 1
 
 
 def cluster(names):
@@ -671,6 +695,7 @@ def main():
     p.add_argument("--density", type=float)
     p.add_argument("--rtl")
     p.add_argument("--latency")
+    p.add_argument("--with", dest="more", choices=["timing"])
     p.add_argument("--set", nargs="*", default=[])
     p.add_argument("--timing-only", action="store_true")
     p.add_argument("--variant", type=int, default=0)
