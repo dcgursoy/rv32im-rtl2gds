@@ -136,6 +136,7 @@ for every parameter combination listed.
 | `muldiv_w*_s*` | `rvp_muldiv` | widths 8, 16 and 32 with every legal `MUL_STEP` at 8 and 32 bits; at 8 bits under Verilator every operand pair of every operation, otherwise all pairs of corner values and random pairs, against the operators; the exact latency of spec 5.11; results held while the instruction cannot leave; aborts in random cycles |
 | `timer` | `rvp_timer` | 330,000 checks against a model written on whole 64-bit numbers: random reads and writes with every strobe pattern, offsets with and without a register, the compare walked across the 32-bit boundary, both interrupt outputs in every cycle |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
+| `models` | the flash and RAM models of `tb/models` | every command and limit they model, from the data sheets; 109 deliberate violations (96 under Verilator, which has no unknown levels) are each reported with the right class |
 
 ## 5. Simulation of the macro and the core
 

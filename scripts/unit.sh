@@ -5,7 +5,8 @@
 #   scripts/unit.sh alu        only tests whose name starts with "alu"
 #
 # A test passes when its log has a "UNIT PASS" line and no failed assertion (Icarus prints a
-# failed assertion and still exits with status 0). Exit status is non-zero if any test fails.
+# failed assertion and still exits with status 0). Lines "MODEL ERROR" of the memory models are
+# judged by the testbench. Exit status is non-zero if any test fails.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/env.sh"
@@ -43,6 +44,7 @@ TESTS=(
   "muldiv_w32_s16|muldiv_tb|MD_WIDTH=32 MUL_STEP=16|rvp_muldiv.sv"
   "muldiv_w32_s32|muldiv_tb|MD_WIDTH=32 MUL_STEP=32|rvp_muldiv.sv"
   "timer|timer_tb||rvp_timer.sv"
+  "models|models_tb||../tb/models/spi_flash_model.sv ../tb/models/spi_psram_model.sv"
 )
 
 run_one() {  # run_one SIM SPEC
@@ -55,16 +57,17 @@ run_one() {  # run_one SIM SPEC
   files+=("$TB/$top.sv")
   if [[ $sim == verilator ]]; then
     for p in $params; do args+=("-G$p"); done
+    [[ $top != models_tb ]] || args+=(-fno-reorder)       # minutes with eleven memories on their buses
     verilator --binary --timing --assert -DRVP_ASSERT -Wall -Wno-fatal -Werror-USERERROR \
       -O1 --top-module "$top" "${args[@]}" -Mdir "$dir/obj" -o sim "${files[@]}" \
-      > "$dir/build.log" 2>&1 && "$dir/obj/sim" > "$dir/run.log" 2>&1
+      > "$dir/build.log" 2>&1 && cd "$dir" && obj/sim > "$dir/run.log" 2>&1
   else
     for p in $params; do args+=("-P$top.$p"); done
     iverilog -g2012 -DRVP_ASSERT -s "$top" "${args[@]}" -o "$dir/sim.vvp" "${files[@]}" \
-      > "$dir/build.log" 2>&1 && vvp "$dir/sim.vvp" > "$dir/run.log" 2>&1
+      > "$dir/build.log" 2>&1 && cd "$dir" && vvp sim.vvp > "$dir/run.log" 2>&1
   fi
   if grep -q '^UNIT PASS' "$dir/run.log" 2>/dev/null &&
-     ! grep -qE 'UNIT FAIL|ERROR|Assertion failed' "$dir/run.log"; then
+     ! grep -qE 'UNIT FAIL|^ERROR|%Error|Assertion failed' "$dir/run.log"; then
     printf '%-10s %-18s %s\n' "$sim" "$name" "$(grep -m1 '^UNIT PASS' "$dir/run.log")"
   else
     printf '%-10s %-18s UNIT FAIL (see %s)\n' "$sim" "$name" "$dir"
