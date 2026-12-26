@@ -54,6 +54,14 @@ jobs:
             !~/tools/rvp/dl
           key: tools-sim-${{ hashFiles('scripts/versions.env', 'scripts/setup.sh') }}
 
+      # One small file from a server that does not always answer. setup.sh checks its hash.
+      - name: Dhrystone source
+        if: inputs.kind != 'layout'
+        uses: actions/cache@v4
+        with:
+          path: ~/tools/rvp/dl/dhry-c.shar
+          key: dhrystone-${{ hashFiles('scripts/versions.env') }}
+
       - name: Install tools
         env:
           KIND: ${{ inputs.kind }}
@@ -79,7 +87,7 @@ jobs:
         if: inputs.kind == 'layout'
         run: |
           mkdir out
-          read -ra args <<< "$ITEM"
+          mapfile -t args < <(xargs -n 1 printf '%s\n' <<< "$ITEM")    # splits like a shell, quotes included
           bash scripts/harden.sh run "${args[@]}" || echo "not clean"
           bash scripts/harden.sh show "${args[0]}"
           bash scripts/harden.sh pack "${args[0]}" "out/${args[0]}.tar.gz"
