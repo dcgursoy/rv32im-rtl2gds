@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.0 (approved) |
+| Revision | 1.1 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-25 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1205,6 +1205,11 @@ Coding rules:
      signed multiplication, an elaboration-time `$error` inside generate-if (the parameter
      checks of section 2), and immediate `assert` and `cover` statements in a block clocked
      by `clk_i` and enabled by `rst_ni`.
+   - No common spelling, so not used: a package constant inside a package function (Yosys
+     needs the scope and otherwise makes an undriven wire with only a warning; Icarus
+     rejects the scope there), and a conditional operator with two enumeration literals as
+     its arms (Icarus asks for a cast). The scripts treat the Yosys warnings "implicitly
+     declared" and "used but has no driver" as errors.
    - Rejected by the Yosys front end, so not used: `import` in any position, `return` in a
      function (the result is assigned to the function name instead), and
      `assert (...) else $error(...)`.
@@ -1399,9 +1404,11 @@ pass or fail.
   `mcause` treats unsupported codes are listed; if any exist they go into the applicability
   table with the reason and are reported.
 - TINY: ACT4 contains RV32E tests but cannot yet be configured for an E base (its
-  configuration database has no E). The route is decided in M1. If the framework still
-  cannot do it, TINY runs the RV32E suite of the frozen ACT3 branch with reference signatures
-  from the same Sail version, and the write-up says that this is the deprecated suite.
+  configuration database has no E). Route, decided in M1: a project driver calls the
+  framework's own per-test build steps for every test of group E and replaces only the
+  selection step that needs the database (`docs/verification.md` 3.2). If that fails, TINY
+  runs the RV32E suite of the frozen ACT3 branch with reference signatures from the same Sail
+  version, and the write-up says that this is the deprecated suite.
   The privileged groups use only `x0` to `x15`; whether they can be run on TINY under an
   I-base description (labelled as such) is settled at the same time. What has no
   architecture-test source for TINY is covered by the directed and random layers and listed.
@@ -2199,6 +2206,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 0.2 | 2026-12-25 | After independent review of 0.1 (eight reviewers, 93 findings; the 78 findings of seven reviewers were each checked by a second reviewer, 61 confirmed and 17 confirmed in part, and the second reviewers added 11; the 15 findings of the interview-defence reviewer were not second-checked; the findings table is `docs/review/spec-rev0.1-findings.tsv`) and after the tool self-test. Changes to the design: CSR instructions are serialised by a hold in decode instead of a commit flush; the interrupt decision is made once in decode and no longer re-checked at commit; outstanding fetch requests are capped at `FETCH_DEPTH` including discarded ones, with rules for events in the same cycle; a fetch-enable flop keeps the request low in reset; the EX redirect is suppressed behind a flush-class instruction; forwarding sources are registers only; the multiply/divide unit's behaviour under `mem_wait` is defined; the hazard table is renumbered and extended from H1 to H20 to H1 to H26; `FETCH_DEPTH` is limited to 1 to 3; `rvp_full_top` gets an interface definition and a synchronised-reset output; TINY keeps the 64-bit counters and timer (`CNT_WIDTH` removed); `MD_WIDTH` added. Corrections: interrupt latency stated as a table; the trace port defined in full; section 2 made normative with legal values; reset domain and area arithmetic; coding rules from measurements. Plans: reference-model reconciliation table, applicability rule, checker self-tests, corrected riscv-formal descriptions and depth minimums, milestone exit criteria that can only be met by passing results, SDC contents, two Fmax quantities, expanded signoff definition, noise method with equivalent variants, baseline tagging; the statement about what the Tiny Tapeout flow enforces was wrong and is corrected; TINY size estimate redone. |
 | 0.3 | 2026-12-25 | After a second independent review, of 0.2 (six reviewers, 56 findings, every one checked by a second reviewer: 50 confirmed, 6 confirmed in part, none rejected; no blocker, 13 major, several of them the same point seen by more than one reviewer; `docs/review/spec-rev0.2-findings.tsv`). Three reviewers wrote cycle models of the control rules and ran them against random programs; none found an architectural error (the largest run: 36,000 programs over the three FIFO depths and four bus timing modes, no failure, and seven seeded rule faults all detected). The design is unchanged. Corrections to normative text: the interrupt latency table and its precondition (a request can be withdrawn by an instruction already past decode); rule P8 now requires slaves to be reset with the core; P7 is a rule for the core; one way of counting cycles after reset; the over-fetch bounds are `FETCH_DEPTH` - 1 and + 1; the statement that a squashed instruction raises no redirect has one exception, with a software rule that follows from it; the cycle costs hold for `FETCH_DEPTH` = 3 only, and the other depths are stated; `mtime` and counter writes, `mtval` sources, the load-use hold, the write-through value under a CSR instruction and the redirect flag are made unambiguous; a redirect and a commit flush cannot coincide. Plans: the riscv-formal checks `csrc_inc`, `csrc_zero` and `csrc_const` are replaced by project-owned properties (the first fails on a correct core, the second cannot fail, the third lacks trace groups); FENCE.I moves to M1 so that `rv32ui` can pass there; TINY runs with both FIFO depths from M1; parameter sweep; per-corner virtual clock latency; numeric design-rule limits; TINY gate-level recipe; TINY address map; the Tiny Tapeout template is tried locally in M1. Coding rules from new measurements: `bind`, two assertion forms and assertions in asynchronous-reset blocks are rejected by one tool or another; the assertion form, the parameter check, `casez` and signed multiplication are now in the self-test. The count of the first review is corrected (93 findings, not 86). |
 | 1.0 | 2026-12-25 | Approved by the owner without changes to the design. Decisions of section 10.4 recorded: TTIHP27a, 12 tiles, no UART transmitter, public repository under Apache-2.0. The edits of revision 0.3 were not reviewed again independently; the RTL reviews of M1 to M3, which work from this document, cover them. The cycle model of the largest review run is kept in `docs/review/cycle_model/`. |
+| 1.1 | 2026-12-25 | During M1. No change to the design. Section 7: two more constructs without a spelling that all tools accept. Section 8.2: the TINY architecture tests come from ACT4 group E through a project driver, with the ACT3 suite kept as the fallback. |
 
 ## 17. References
 

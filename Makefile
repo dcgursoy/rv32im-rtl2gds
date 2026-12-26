@@ -4,21 +4,20 @@
 #   make env         print tool versions and compare them with the pins
 #   make test        run every test that exists at the current milestone
 #   make quick       the part of `make test` that finishes in a few minutes
+#   make ci          the part of `make quick` that a hosted runner does on every push
 #   make reproduce   regenerate every number under results/
 #
-# The project is at milestone M0 (specification under review). There is no RTL yet, so
-# `test` and `reproduce` cover only what exists: the tool environment and the tool self-test.
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
-# removed from them.
+# removed from them. The project is at milestone M1: PROGRESS.md says what exists.
 
 SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke test quick reproduce
+.PHONY: help setup env selftest formal-smoke unit ci test quick reproduce
 
 help:
-	@sed -n '3,7p' Makefile | sed 's/^# //'
+	@sed -n '3,8p' Makefile | sed 's/^# //'
 
 setup:
 	bash scripts/setup.sh
@@ -38,9 +37,15 @@ selftest:
 formal-smoke:
 	bash scripts/selftest/riscv_formal_smoke.sh
 
-quick: env selftest
+# Block-level tests under Verilator and Icarus Verilog.
+unit:
+	bash scripts/unit.sh
 
-test: env selftest formal-smoke
+ci: unit
+
+quick: env selftest ci
+
+test: env selftest formal-smoke ci
 
 reproduce: env selftest formal-smoke
-	@echo "reproduce: results/env/ regenerated (the only recorded results at M0)"
+	@echo "reproduce: results/env/ regenerated"

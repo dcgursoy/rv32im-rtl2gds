@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Unit tests: builds and runs every block test in tb/unit under Verilator and Icarus Verilog.
+#
+#   scripts/unit.sh            all tests
+#   scripts/unit.sh alu        only tests whose name starts with "alu"
+#
+# A test passes when its log has a "UNIT PASS" line and no failed assertion (Icarus prints a
+# failed assertion and still exits with status 0). Exit status is non-zero if any test fails.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/env.sh"
+
+RTL="$RVP_REPO/rtl"
+TB="$RVP_REPO/tb/unit"
+OUT="$RVP_WORK/unit"
+JOBS="${JOBS:-4}"
+
+# name | top module | parameter settings | sources besides the package and the testbench
+TESTS=(
+  "alu|alu_tb||rvp_alu.sv"
+  "decode_full|decode_tb|RV32E=0 EXT_M=1|rvp_decode.sv"
+  "decode_i|decode_tb|RV32E=0 EXT_M=0|rvp_decode.sv"
+  "decode_tiny|decode_tb|RV32E=1 EXT_M=0|rvp_decode.sv"
+  "decode_em|decode_tb|RV32E=1 EXT_M=1|rvp_decode.sv"
+  "regfile_full|regfile_tb|RV32E=0 RF_RESET=0|rvp_regfile.sv"
+  "regfile_tiny|regfile_tb|RV32E=1 RF_RESET=1|rvp_regfile.sv"
+  "regfile_e_norst|regfile_tb|RV32E=1 RF_RESET=0|rvp_regfile.sv"
+  "regfile_rst|regfile_tb|RV32E=0 RF_RESET=1|rvp_regfile.sv"
+)
+
+run_one() {  # run_one SIM SPEC
+  local sim="$1" name top params srcs dir files=() args=() p s
+  IFS='|' read -r name top params srcs <<<"$2"
+  dir="$OUT/$sim/$name"
+  rm -rf "$dir" && mkdir -p "$dir"
+  files=("$RTL/rvp_pkg.sv")
+  for s in $srcs; do files+=("$RTL/$s"); done
+  files+=("$TB/$top.sv")
+  if [[ $sim == verilator ]]; then
+    for p in $params; do args+=("-G$p"); done
+    verilator --binary --timing --assert -DRVP_ASSERT -Wall -Wno-fatal -Werror-USERERROR \
+      -O1 --top-module "$top" "${args[@]}" -Mdir "$dir/obj" -o sim "${files[@]}" \
+      > "$dir/build.log" 2>&1 && "$dir/obj/sim" > "$dir/run.log" 2>&1
+  else
+    for p in $params; do args+=("-P$top.$p"); done
+    iverilog -g2012 -DRVP_ASSERT -s "$top" "${args[@]}" -o "$dir/sim.vvp" "${files[@]}" \
+      > "$dir/build.log" 2>&1 && vvp "$dir/sim.vvp" > "$dir/run.log" 2>&1
+  fi
+  if grep -q '^UNIT PASS' "$dir/run.log" 2>/dev/null &&
+     ! grep -qE 'UNIT FAIL|ERROR|Assertion failed' "$dir/run.log"; then
+    printf '%-10s %-18s %s\n' "$sim" "$name" "$(grep -m1 '^UNIT PASS' "$dir/run.log")"
+  else
+    printf '%-10s %-18s UNIT FAIL (see %s)\n' "$sim" "$name" "$dir"
+  fi
+}
+
+main() {
+  local t sim res
+  mkdir -p "$OUT"
+  res="$OUT/summary.txt"; : > "$res"
+  for t in "${TESTS[@]}"; do
+    [[ -z "${1:-}" || "$t" == "$1"* ]] || continue
+    for sim in verilator iverilog; do
+      while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n; done
+      run_one "$sim" "$t" >> "$res" &
+    done
+  done
+  wait
+  sort "$res"
+  if [[ ! -s "$res" ]] || grep -q 'UNIT FAIL' "$res"; then
+    echo "unit: FAILED" >&2; return 1
+  fi
+  echo "unit: $(wc -l < "$res") runs, all pass"
+}
+main "$@"; exit $?

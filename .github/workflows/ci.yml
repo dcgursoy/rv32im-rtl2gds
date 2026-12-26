@@ -1,0 +1,36 @@
+# What a hosted runner can do in a few minutes on every push: lint, unit tests and simulation.
+# Formal checks, the architecture tests, long random runs and place and route are run with
+# `make test` on the development machine; their results are recorded under results/.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The tools are the pinned versions of scripts/versions.env, built by the same setup
+      # script as on the development machine and cached until a pin or a recipe changes.
+      - name: Tool cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/tools/rvp
+            !~/tools/rvp/src
+            !~/tools/rvp/dl
+          key: tools-sim-${{ hashFiles('scripts/versions.env', 'scripts/setup.sh') }}
+
+      - name: Install tools
+        run: bash scripts/setup.sh apt verilator iverilog
+
+      - name: Lint and tests
+        run: make ci
