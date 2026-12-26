@@ -43,6 +43,7 @@ import sys
 import time
 
 import bench
+import provenance
 import sim
 
 REPO = sim.REPO
@@ -175,6 +176,19 @@ def compare(exes, name, hexfile, plus, seed=3, reset_at=0, expected=None):
     return r
 
 
+def header(netlist):
+    """What was simulated: the hash of the file and, for the layout of harden.py, the identity that its other results name."""
+    text = ("# Written by scripts/gls.py: Icarus Verilog, functional sky130_fd_sc_hd models, no timing checks.\n"
+            f"# git tree of rtl/: {provenance.rtl_tree()}; the netlist file has the sha256 {hashlib.sha256(netlist.read_bytes()).hexdigest()[:12]}")
+    path = str(netlist.resolve())
+    if "/runs/run/" in path:
+        import harden
+        d = pathlib.Path(path.split("/runs/run/", 1)[0])
+        if harden.netlist_file(d).read_bytes() == netlist.read_bytes():
+            text += f"\n# and is netlist {harden.netlist_hash(d)} of the layout {d.name}"
+    return text + "\n"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("netlist")
@@ -188,6 +202,7 @@ def main():
     netlist, start = find_netlist(args.netlist), time.time()
     if args.activity:
         return activity(netlist, args.activity, args.period, args.window)
+    head = header(netlist) if args.save else ""
     sim.RUN_TIMEOUT = 20000
     exes = {"rtl": sim.build_sim("iverilog", CONFIG, rvfi=False), "gates": build(netlist)}
     jobs = []
@@ -224,8 +239,7 @@ def main():
     text = "\n".join(lines) + "\n"
     print(text + f"gate level: {len(results)} runs, {bad} failed, {(time.time() - start) / 60:.0f} min")
     if args.save:
-        args.save.write_text("# Written by scripts/gls.py: Icarus Verilog, functional sky130_fd_sc_hd models, no timing checks.\n"
-                             f"# netlist {hashlib.sha256(netlist.read_bytes()).hexdigest()[:12]}\n" + text)
+        args.save.write_text(head + text)
     return 1 if bad or not results else 0
 
 
