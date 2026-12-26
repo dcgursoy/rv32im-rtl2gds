@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capacitance per micrometre of wire, fitted from an extracted layout.
 
-  wire_rc.py RUN_DIR [--json]      RUN_DIR: a LibreLane run, for example $RVP_WORK/full/NAME/runs/run
+  wire_rc.py RUN_DIR [--json] [--save FILE]     RUN_DIR: a LibreLane run, for example $RVP_WORK/full/NAME/runs/run
 
 Before the wires are routed, place and route estimates their capacitance from their length. By default the
 flow takes the values of the technology LEF, which leave out the coupling to neighbouring wires. This script
@@ -12,6 +12,7 @@ kohm/um), with the resistances of the LEF, for flow/full/config.json and flow/ti
 """
 import argparse
 import json
+import os
 import pathlib
 import re
 
@@ -24,6 +25,24 @@ def resistances(path):
         if re.search(r"TYPE\s+ROUTING", body) and width and res:
             found[layer] = float(res.group(1)) / float(width.group(1))
     return found
+
+
+def lef_capacitances(path):
+    """{routing layer: picofarad per micrometre at its default width}: the plate and both edges, without neighbours."""
+    found = {}
+    for layer, body in re.findall(r"^LAYER (\S+)\n(.*?)^END \1", path.read_text(), re.M | re.S):
+        width, plate, edge = (re.search(rf"^\s*{key}\s+([\d.eE+-]+)", body, re.M) for key in ("WIDTH", "CAPACITANCE CPERSQDIST", "EDGECAPACITANCE"))
+        if width and plate and edge:
+            found[layer] = float(plate.group(1)) * float(width.group(1)) + 2 * float(edge.group(1))
+    return found
+
+
+def here(path):
+    """The same PDK file on this machine, if the run was made on another one."""
+    path = pathlib.Path(path)
+    if not path.exists() and "/ciel/" in str(path):
+        path = pathlib.Path(os.environ["PDK_ROOT"]) / "ciel" / str(path).split("/ciel/", 1)[1]
+    return path
 
 
 def lengths(path, layers):
@@ -71,14 +90,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run", type=pathlib.Path)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--save", type=pathlib.Path, help="write the text report to this file as well")
     args = ap.parse_args()
+    lines = []
     rcx = max(args.run.glob("*-openroad-rcx"), key=lambda p: int(p.name.split("-")[0]))
     lefs = json.loads((rcx / "config.json").read_text())["TECH_LEFS"]
-    ohm = resistances(pathlib.Path(lefs.get("nom_*") or lefs["*"]))
-    wires = lengths(pathlib.Path(json.loads((rcx / "state_in.json").read_text())["def"]), ohm)
+    lef = here(lefs.get("nom_*") or lefs["*"])
+    ohm = resistances(lef)
+    routed = pathlib.Path(json.loads((rcx / "state_in.json").read_text())["def"])
+    if not routed.exists():     # a run fetched from another machine; no step after the extraction moves a wire
+        routed = next((args.run / "final/def").glob("*.def"))
+    wires = lengths(routed, ohm)
     used = [i for i, layer in enumerate(ohm) if sum(w[i] for w in wires.values()) > 0.01 * sum(map(sum, wires.values()))]
     layers = [list(ohm)[i] for i in used]
     table = {}
+    if not args.json:
+        plate = lef_capacitances(lef)
+        lines.append("technology LEF, default width: " + ", ".join(f"{layer} {1000 * plate[layer]:.4f}" for layer in layers if layer in plate) + " fF/um")
     for spef in sorted(rcx.glob("*/*.spef")):
         corner = spef.parent.name.rstrip("_*")
         cap = {n: c for n, c in capacitances(spef).items() if sum(wires.get(n, [0])) > 10}
@@ -88,11 +116,16 @@ def main():
         if not args.json:
             est = [sum(a * b for a, b in zip(r, c)) for r in rows]
             ratio = sorted(e / v for e, v in zip(est, values))
-            print(f"{corner}: {len(rows)} nets above 10 um, {sum(map(sum, rows)) / 1000:.0f} mm, {sum(values):.1f} pF extracted, {sum(est):.1f} pF with "
+            lines.append(f"{corner}: {len(rows)} nets above 10 um, {sum(map(sum, rows)) / 1000:.0f} mm, {sum(values):.1f} pF extracted, {sum(est):.1f} pF with "
                   + ", ".join(f"{layer} {1000 * v:.4f}" for layer, v in zip(layers, c)) + " fF/um")
-            print(f"     estimate over extracted: median {ratio[len(ratio) // 2]:.2f}, 5 % of the nets below {ratio[len(ratio) // 20]:.2f}, 5 % above {ratio[-(len(ratio) // 20)]:.2f}")
+            lines.append(f"     estimate over extracted: median {ratio[len(ratio) // 2]:.2f}, 5 % of the nets below {ratio[len(ratio) // 20]:.2f}, 5 % above {ratio[-(len(ratio) // 20)]:.2f}")
     if args.json:
         print(json.dumps(table, indent=2))
+        return
+    print("\n".join(lines))
+    if args.save:
+        args.save.write_text(f"# Written by scripts/wire_rc.py: capacitance of a wire per micrometre, fitted from the extracted layout {args.run.parts[-3]}.\n"
+                             + "\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@
                                     of the changes, and which differences the ranges support
   harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
-  harden.py save NAME               results/full/final/: configuration, metrics, summary, paths and power of the reported run
+  harden.py save NAME               results/full/final/: configuration, metrics, summary, paths, power and GDS of the reported run
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
@@ -40,6 +40,7 @@ Only compare, depth, record and save write into the repository. Run through scri
 import argparse
 import collections
 import contextlib
+import gzip
 import hashlib
 import io
 import json
@@ -577,6 +578,11 @@ def save(name):
     if (d / "power.txt").exists():
         (out / "power.txt").write_text(f"# Written by scripts/harden.py: CoreMark at {r['period']:g} ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.\n"
                                        + (d / "power.txt").read_text())
+    gds = next((d / "runs/run/final/gds").glob("*.gds")).read_bytes()
+    with open(out / "rvp_full_top.gds.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:    # the same bytes every time
+        z.write(gds)
+    with open(out / "summary.txt", "a") as f:
+        f.write(f"  rvp_full_top.gds.gz: {len(gds)} bytes unpacked, sha256 {hashlib.sha256(gds).hexdigest()}\n")
     print((out / "summary.txt").read_text(), end="")
     return 0 if r["clean"] and not odd else 1
 

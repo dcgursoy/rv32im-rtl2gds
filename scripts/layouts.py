@@ -71,10 +71,12 @@ def main():
         script = lambda s, *a: subprocess.run(["bash", REPO / f"scripts/{s}.sh", *map(str, a)], stdin=subprocess.DEVNULL).returncode
         if not (done / name / "summary.json").exists():
             script("harden", "run", name, *shlex.split(rest))
-        # `save` empties results/full/final, so the picture comes after it.
+        # `save` empties results/full/final, so the picture and the wire fit come after it.
         picture = lambda: subprocess.run([sys.executable, REPO / "scripts/layout_image.py", name, REPO / "docs/img/layout.png",
                                           "--save", REPO / "results/full/final/blocks.txt"]).returncode
-        return (script("harden", "power", name) or script("harden", "save", name) or picture() or script("equiv", name, "--faults", 20, "--save")
+        wires = lambda: subprocess.run([sys.executable, REPO / "scripts/wire_rc.py", done / name / "runs/run",
+                                        "--save", REPO / "results/full/final/wire_rc.txt"]).returncode
+        return (script("harden", "power", name) or script("harden", "save", name) or picture() or wires() or script("equiv", name, "--faults", 20, "--save")
                 or script("gls", name, "--coremark", "--save", REPO / "results/full/final/gates.txt"))
     todo = [r for r in todo if not (done / r[1] / "summary.json").exists()]
     if args.command == "missing":
