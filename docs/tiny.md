@@ -98,7 +98,7 @@ shuttle's steps, and then two scripts of this project.
 
 - The shuttle's runner builds from a clean checkout in its container. A layout made here can differ
   from the one made there, although versions and inputs are the same. The run that would count for a
-  submission is the one of the action in the project's public repository, which M7 can set up without
-  submitting.
+  submission is the one of the action in a project repository made from the shuttle's template. That has
+  not been set up.
 - The estimate of the cell area against the tiles is one placement's. A build with another fetch depth
   or density has to be checked by itself.
