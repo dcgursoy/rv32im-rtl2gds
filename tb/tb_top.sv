@@ -68,7 +68,15 @@ module tb_top;
   logic rst_n;                        // the reset the core uses; the memories use it as well
   int   cycle = 0;                    // cycle 0 is the first full cycle out of reset
 
+`ifdef RVP_DUMP
+  // Gate-level runs for the power estimate (scripts/gls.py): any clock period, and a dump of all
+  // signals of the netlist for a window of cycles, after which the run ends.
+  real half = 5.0;
+  initial void'($value$plusargs("half=%f", half));
+  always #(half) clk = !clk;
+`else
   always #5 clk = !clk;
+`endif
 
   initial begin
     #1 rst_pad_n = 1'b0;
@@ -806,6 +814,24 @@ module tb_top;
       end
     end
   end
+
+`ifdef RVP_DUMP
+  string vcdfile;
+  int    vcd_from = 0, vcd_len = 0;
+  initial begin
+    if ($value$plusargs("vcd=%s", vcdfile)) begin
+      void'($value$plusargs("vcdfrom=%d", vcd_from));
+      void'($value$plusargs("vcdlen=%d", vcd_len));
+      wait (rst_n && (cycle == vcd_from));
+      $dumpfile(vcdfile);
+      $dumpvars(1, g_top.dut.u_netlist);           // nets only, not the inside of the cells
+      wait (cycle == vcd_from + vcd_len);
+      $dumpflush;
+      $display("TB window of %0d cycles dumped, %0d in all", vcd_len, cycle);
+      $finish;
+    end
+  end
+`endif
 
   // --- Pin trace ------------------------------------------------------------------------------
   // Sampled at the end of each cycle, before the clock edge changes anything.
