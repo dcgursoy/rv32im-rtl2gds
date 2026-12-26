@@ -140,3 +140,14 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Fix:** the script copies the file once, before it starts the runs.
 - **Caught by:** the check for a run without a record, which is a failure and not an empty comparison.
 - **Why it escaped:** it depends on the timing of the processes, and the copy had always won.
+
+## 11. The netlist of TINY was simulated without the delays of its wires (2026-12-26, M7)
+
+- **Symptom:** none in the result. The run "with the delays of the layout" passed on the earlier layouts. Its log held some
+  10,000 lines "SDF ERROR: Could not find net. Did you run iverilog with '-ginterconnect'?", which nothing looked at.
+- **Root cause:** Icarus Verilog places the wire delays of an SDF file only if the model was compiled with
+  `-ginterconnect`. Without it the simulation has the delays of the cells alone.
+- **Fix:** the option is in `flow/tiny/test/Makefile`. `scripts/tt_gates.sh` counts the delays in the file and the errors from
+  reading it, and one error is a failure. No result had been recorded with the incomplete delays.
+- **Caught by:** reading the log while looking for entry 10.
+- **Why it escaped:** the check looked at the outputs only. A simulation with too few delays passes more easily, not less.

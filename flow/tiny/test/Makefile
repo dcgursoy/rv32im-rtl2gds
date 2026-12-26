@@ -27,7 +27,8 @@ VERILOG_SOURCES += $(PDK_LIBS_REF)/$(PDK_CELL_PREFIX)_stdcell/verilog/$(PDK_CELL
 VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
 ifneq ($(SDF),)
 SIM_BUILD        = sim_build/sdf
-COMPILE_ARGS    += -gspecify -Ttyp -DSDF_FILE=\"$(SDF)\"
+# Without -ginterconnect Icarus Verilog leaves out the delays of the wires and only says so in the log.
+COMPILE_ARGS    += -gspecify -ginterconnect -Ttyp -DSDF_FILE=\"$(SDF)\"
 endif
 
 endif

@@ -5,8 +5,8 @@
 #
 # Runs the project's cocotb test three times: on the RTL, on the final netlist without delays, and on
 # the netlist with the delays of the layout (SDF, typical corner; Icarus makes no setup and hold
-# checks). Every run has to pass by itself, and the chip's outputs in the middle of every clock cycle
-# have to be the same in all three. --save writes results/tiny/NAME_gates.txt.
+# checks). Every delay in the file has to find its place, every run has to pass by itself, and the chip's
+# outputs in the middle of every clock cycle have to be the same in all three. --save writes results/tiny/NAME_gates.txt.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/env.sh"
@@ -18,7 +18,10 @@ rm -rf "$G"; mkdir -p "$G"
 cp "$P"/test/*.{sv,v,py,hex} "$G/"; cp "$RVP_REPO/flow/tiny/test/Makefile" "$G/"
 cp "$P"/tt_submission/*.v "$G/gate_level_netlist.v"
 ln -s "$P/src" "$G/src"; cp "$P/info.yaml" "$G/"      # the Makefile looks for them in the parent directory
-SDF="$(ls "$P"/runs/wokwi/final/sdf/nom_typ_*/*.sdf)"
+# The header gives voltage and temperature without a typical value, which the simulator reports as an
+# error. It uses neither, so they are left out, and every error that is reported counts.
+SDF="$G/layout.sdf"
+grep -Ev '^ *\((VOLTAGE|PROCESS|TEMPERATURE) ' "$P"/runs/wokwi/final/sdf/nom_typ_*/*.sdf > "$SDF"
 
 run() ( # NAME OPTION...
   local name="$1"; shift
@@ -35,6 +38,7 @@ pins() { [[ -f "$G/$1.pins" ]] && grep '^[01]' "$G/$1.pins" || true; }
 report() {
   local n lines want
   want="$(pins rtl | wc -l)"
+  echo "delays: $(grep -c '(INTERCONNECT ' "$SDF") of wires and $(grep -c '(IOPATH ' "$SDF") of cells in the file, $(grep -aoE 'SDF ERROR|Could not find' "$G/sdf.log" | wc -l) error messages from reading it"
   for n in rtl gates sdf; do
     lines="$(pins $n | wc -l)"
     echo "$n: $(grep -h 'TESTS=' "$G/$n.log" | sed 's/.*\(TESTS=[^*]*SKIP=[0-9]*\).*/\1/' | tail -n 1), $lines cycles, $(pins $n | grep -ci '[xz]' || true) with an undefined output"
@@ -47,6 +51,7 @@ report() {
 }
 OUT="$(report)"; echo "$OUT"
 grep -q "DIFFER\|NO RECORD\|FAIL=[1-9]" <<< "$OUT" && status=1
+grep -q "^delays: [1-9][0-9]* of wires and [1-9][0-9]* of cells in the file, 0 error" <<< "$OUT" || status=1
 if [[ $SAVE -eq 1 ]]; then
   { echo "# Written by scripts/tt_gates.sh: the firmware test on the RTL, on the netlist of the layout of '$NAME',"
     echo "# and on that netlist with the delays of the layout (typical corner). Outputs sampled at the falling clock edge."
