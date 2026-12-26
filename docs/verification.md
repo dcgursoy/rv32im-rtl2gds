@@ -312,10 +312,29 @@ The same firmware is the test of the Tiny Tapeout project, on the RTL and on its
 ## 6. Seeded faults: can the tests find a bug?
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on
-it, each on its own: the directed tests, the fixed-seed random programs, and a selection of the
-riscv-formal checks. The faults are small changes taken from the hazard table of spec section 5.10,
+it, each on its own: the directed tests, the fixed-seed random programs, and all 69
+riscv-formal checks of FULL. The faults are small changes taken from the hazard table of spec section 5.10,
 such as swapped forwarding priority or a flush condition that misses one case. The project's own
 properties see the same faults in `scripts/props.sh --mutants`. The first entry of the table is a
 control: the RTL without a fault, on which every layer has to stay silent.
 
-The campaign takes several hours and is not finished; its table will be `results/faults.txt`.
+| Layer | Faults found, of 19 | Reports without a fault |
+|---|---|---|
+| Directed tests (337 runs) | 19 | 0 |
+| Random programs (seeds 1 to 200) | 19: 18 with the first seed, one with the second | 0 |
+| riscv-formal (69 checks) | 11 | 0 |
+| Own properties (`props.sh --mutants`) | 19 | 0 |
+
+`results/faults.txt` says for each fault which tests and checks reported it. The random programs miss
+none, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
+
+The eight faults that riscv-formal does not see are not a weakness of its solver, they are outside what it
+asks. Five are in the entry to traps and interrupts (`mepc`, `mcause` and `mstatus.MPIE` on entry, an
+instruction counted although it trapped, a store that executes although an interrupt took its place):
+riscv-formal compares instructions with their definition, and has no check for what an interrupt does.
+One makes FENCE.I an ordinary instruction, and riscv-formal has no notion of a stale fetched word. Two let the
+fetch unit be redirected when it must not be, or twice; here the assertions in the RTL report it. This is
+the reason for the project's own properties and for the lockstep comparison next to riscv-formal.
+
+A first campaign had used 29 of the 69 checks and found 10 faults. The eleventh, stale words kept after
+a redirect, is seen by `bus_imem`, which was not among them.

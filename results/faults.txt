@@ -1,0 +1,103 @@
+# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on
+# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to 200, stopped
+# after the first 10 seeds with a failure. rvfi: every riscv-formal check of FULL.
+# git tree of rtl/: f8d3cb254b96
+none: control, the RTL without a fault
+    directed   NOT FOUND  not found  [29 s]
+    random     NOT FOUND  not found in 200 seeds  [45 s]
+    rvfi       NOT FOUND  not found by 69 checks  [945 s]
+fwd_priority: H3
+    directed   found      255 of 337 runs, 27 tests (lockstep 246, program 5, timeout 4)  [29 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      reg  [888 s]
+    properties found      p_ex_rs1 at step 8
+no_wb_bypass: H4
+    directed   found      269 of 337 runs, 27 tests (lockstep 260, program 9)  [21 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      reg  [790 s]
+    properties found      p_id_wb2 at step 8
+no_load_use: H5
+    directed   found      244 of 337 runs, 19 tests (assertion 244)  [20 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 19, latency 1)  [1 s]
+    rvfi       found      reg  [805 s]
+    properties found      a_no_load_fwd at step 7
+no_capture: H6
+    directed   found      179 of 337 runs, 27 tests (assertion 136, lockstep 43)  [26 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [1335 s]
+    properties found      a_dreq_stable at step 8
+wrong_head_pc: H7
+    directed   found      337 of 337 runs, 27 tests (assertion 337)  [18 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault, pc_fwd  [619 s]
+    properties found      a_push_addr at step 7
+md_operand: H1, H2 for mul/div
+    directed   found      33 of 337 runs, 4 tests (lockstep 33)  [21 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      insn_div, insn_divu, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_rem, insn_remu  [644 s]
+    properties found      insn_check.sv:177 at step 12
+s1_error: H11, H12
+    directed   found      11 of 337 runs, 1 tests (assertion 11)  [26 s]
+    random     found      seed 2; 5 of the 10 seeds from 1 (assertion 6)  [2 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [745 s]
+    properties found      a_flush_mem_idle at step 8
+s1_older_flush: H12
+    directed   found      94 of 337 runs, 10 tests (assertion 94)  [29 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, ill, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [604 s]
+    properties found      a_s1_older_flush at step 7
+csr_no_hold: H13, H17
+    directed   found      109 of 337 runs, 10 tests (assertion 109)  [22 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      reg  [787 s]
+    properties found      a_csr_ex_bubble at step 7
+csr_hold_short: H13, H17
+    directed   found      109 of 337 runs, 10 tests (assertion 109)  [17 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      reg  [676 s]
+    properties found      a_csr_id_hold at step 8
+fence_i_plain: H14
+    directed   found      7 of 337 runs, 3 tests (lockstep 4, latency 2, cycle cost 1)  [26 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 15, latency 3)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [669 s]
+    properties found      p_fencei at step 9
+trap_mpie: H15
+    directed   found      172 of 337 runs, 12 tests (lockstep 161, program 11)  [31 s]
+    random     found      seed 1; 8 of the 10 seeds from 1 (lockstep 14)  [2 s]
+    rvfi       NOT FOUND  not found by 69 checks  [933 s]
+    properties found      p_n_mstatus at step 8
+irq_mepc: H16
+    directed   found      44 of 337 runs, 4 tests (lockstep 44)  [26 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [636 s]
+    properties found      p_irq_pc at step 16
+irq_executes: H16
+    directed   found      2 of 337 runs, 2 tests (latency 2)  [27 s]
+    random     found      seed 1; 9 of the 10 seeds from 1 (latency 15)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [817 s]
+    properties found      p_irq_next at step 16
+irq_cause_late: H16
+    directed   found      11 of 337 runs, 1 tests (lockstep 11)  [28 s]
+    random     found      seed 1; 9 of the 10 seeds from 1 (lockstep 14)  [2 s]
+    rvfi       NOT FOUND  not found by 69 checks  [902 s]
+    properties found      p_s_mcause at step 17
+redirect_wrong: H21
+    directed   found      72 of 337 runs, 12 tests (assertion 72)  [27 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 16)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [828 s]
+    properties found      a_redirect_not_flush at step 8
+redirect_twice: H22
+    directed   found      208 of 337 runs, 27 tests (assertion 208)  [24 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [834 s]
+    properties found      a_redirect_once at step 8
+keep_discarded: H25, H26
+    directed   found      168 of 337 runs, 27 tests (assertion 168)  [34 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault  [714 s]
+    properties found      a_push_addr at step 7
+inst_on_trap: section 3.2
+    directed   found      205 of 337 runs, 15 tests (lockstep 194, bus checker 11)  [26 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [868 s]
+    properties found      p_s_minstret at step 9
