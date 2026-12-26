@@ -270,6 +270,12 @@ random values in such words.
 functional cell models of the sky130 library under Icarus Verilog (spec section 9.1). A program
 passes if it reports success, no checker of the testbench complains, and the values of all output pins
 are the same, cycle by cycle, as in the RTL run of the same program with the same memory timing.
+For this comparison memory outside the program and the response fields that the core ignores hold numbers.
+
+Each program except CoreMark runs again with unknown values there. An unknown word that was fetched and thrown away
+then shows on the write enable, the strobes and the data of the data port of the netlist, in cycles without a
+request, where the RTL shows a number (spec section 6 has the analysis). Any other difference is a failure.
+The result file gives the number of these cycles.
 Flops start with unknown values, so the runs also show that the reset reaches everything it has to.
 
 The programs are the directed tests of the macro with zero-wait and with random memory timing,

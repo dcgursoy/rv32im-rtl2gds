@@ -10,8 +10,15 @@ which only flops have a delay (1 ns). Timing is not checked here; that is the jo
 analysis.
 
 A program passes if it reports success, no checker of the testbench complains (among them: no
-request valid and no qualified output is ever unknown), and the trace of all output pins is
-identical, cycle by cycle, to the RTL run of the same program with the same memory timing.
+request valid and no qualified output is ever unknown), and the trace of all output pins is that
+of the RTL run of the same program with the same memory timing. Every program runs twice:
+
+  defined    memory outside the program and the response fields that the core has to ignore are
+             numbers. The traces have to be identical, every pin in every cycle
+  unknown    the same are unknown (x). RTL turns an unknown into a number wherever it decides with
+             it, gates pass it on. So the netlist may show x on the write enable, the strobes and the
+             data of the data port where the RTL shows a number, in cycles without a data request
+             and nowhere else. These cycles are counted
 
   smoke      a few directed tests; with --quick nothing else
   directed   every directed test of the macro, zero-wait and random memory timing
@@ -27,6 +34,7 @@ Run through scripts/gls.sh.
 """
 import argparse
 import hashlib
+import itertools
 import os
 import pathlib
 import re
@@ -127,29 +135,43 @@ def build(netlist, defines=()):
     return exe
 
 
+COLUMNS = "imem_req_valid imem_req_addr dmem_req_valid dmem_req_addr dmem_req_we dmem_req_strb dmem_req_wdata".split()
+
+
+def meaningless(rtl, gates):
+    """True if two different lines of the traces differ only by an x of the gates in fields that say nothing."""
+    a, b = rtl.split(), gates.split()
+    if len(a) != len(COLUMNS) or len(b) != len(COLUMNS) or not a[2] == b[2] == "0" or a[:4] != b[:4]:
+        return False
+    return all(len(p) == len(q) and all(c == d or d in "xX" for c, d in zip(p, q)) for p, q in zip(a[4:], b[4:]))
+
+
 def compare(exes, name, hexfile, plus, seed=3, reset_at=0, expected=None):
     """The same program on the RTL and on the gates; returns the gate-level Result."""
-    traces, r = [], None
+    traces, r = {}, None
     for kind in ("rtl", "gates"):
-        t = WORK / "runs" / f"{name.replace('/', '.')}.{kind}.pins"
+        t = traces[kind] = WORK / "runs" / f"{name.replace('/', '.')}.{kind}.pins"
         t.parent.mkdir(parents=True, exist_ok=True)
         extra = [f"+pintrace={t}"] + ([f"+midreset={reset_at}"] if reset_at and kind == "gates" else [])
         r = sim.run("iverilog", exes[kind], hexfile, t.with_suffix(".log"), plus + extra, seed, expected)
         if not r.ok:
             r.note = f"{kind}: {r.note}"
             return r
-        h, n = hashlib.sha256(), 0
-        with open(t, "rb") as f:
-            for line in f:
-                h.update(line)
-                n += 1
-        traces.append((h.hexdigest(), n))
-        if kind == "gates" and traces[0] == traces[1]:
-            for k in ("rtl", "gates"):
-                (WORK / "runs" / f"{name.replace('/', '.')}.{k}.pins").unlink()
-    if traces[0] != traces[1] or not traces[0][1]:
-        r.ok, r.note = False, "the pins differ from the RTL"
-    r.text = f"records={traces[0][1]}"
+    lines = unknown = wrong = 0
+    with open(traces["rtl"]) as f, open(traces["gates"]) as g:
+        for a, b in itertools.zip_longest(f, g, fillvalue=""):
+            lines += 1
+            if a != b:
+                if "+defined" not in plus and meaningless(a, b):
+                    unknown += 1
+                else:
+                    wrong += 1
+    if wrong or not lines:
+        r.ok, r.note = False, f"the pins differ from the RTL in {wrong} of {lines} cycles"
+    else:
+        for t in traces.values():
+            t.unlink()
+    r.text = f"records={lines} unknown={unknown}"
     return r
 
 
@@ -171,7 +193,8 @@ def main():
     jobs = []
 
     def add(name, hexfile, plus, **kw):
-        jobs.append((name, lambda: compare(exes, name, hexfile, plus, **kw)))
+        for kind, more in (("defined", ["+defined"]), ("unknown", []))[:kw.pop("kinds", 2)]:
+            jobs.append((f"{name}/{kind}", lambda kind=kind, more=more: compare(exes, f"{name}/{kind}", hexfile, plus + more, **kw)))
     tests = [s for s in sorted((REPO / "sw/directed").glob("*.S")) if sim.applies(s, CONFIG) and sim.device_for(s, CONFIG) == CONFIG]
     for s in tests:
         if args.quick and s.stem not in SMOKE:
@@ -187,12 +210,16 @@ def main():
             add(f"rvtests/{suite}-{src.stem}/zero", sim.rvtests_program(src, WORK / "programs" / f"{suite}-{src.stem}.elf"), ["+mode=0", "+timeout=300000"])
     if args.coremark:
         h = bench.compile_program("coremark", CONFIG, "-O2", 1)
-        add("coremark/zero", h, ["+mode=0", "+zeroram", "+timeout=2000000"], expected=bench.SHORT)
+        add("coremark/zero", h, ["+mode=0", "+zeroram", "+timeout=2000000"], expected=bench.SHORT, kinds=1)
     results = sim.run_all(jobs)
     lines = []
+    total = lambda rs, key: sum(r.number(key) for r in rs if r.ok)
     for suite in dict.fromkeys(n.split("/")[0] for n, _ in jobs):
-        rs = [r for r in results if r.name.startswith(suite + "/")]
-        lines.append(f"{suite}: {len(rs)} runs, {sum(not r.ok for r in rs)} failed, {sum(r.number('records') for r in rs)} cycles with the pins of the RTL")
+        rs = [r for r in results if r.name.startswith(suite + "/") and r.name.endswith("/defined")]
+        lines.append(f"{suite}: {len(rs)} runs, {sum(not r.ok for r in rs)} failed, {total(rs, 'records')} cycles with the pins of the RTL")
+    rs = [r for r in results if r.name.endswith("/unknown")]
+    lines.append(f"the same with unknown values in the environment: {len(rs)} runs, {sum(not r.ok for r in rs)} failed, {total(rs, 'records')} cycles; "
+                 f"in {total(rs, 'unknown')} of them, all without a data request, the write enable, strobes or data are unknown in the netlist only")
     bad = sum(not r.ok for r in results)
     text = "\n".join(lines) + "\n"
     print(text + f"gate level: {len(results)} runs, {bad} failed, {(time.time() - start) / 60:.0f} min")

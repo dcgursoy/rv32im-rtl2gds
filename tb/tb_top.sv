@@ -34,6 +34,9 @@
 //                    under Verilator and unknown under Icarus, and Spike's are 0: a test that
 //                    reads what nobody wrote is reported. Compiled C does so legitimately (it
 //                    copies the padding of a structure along)
+//   +defined         nothing in the environment is unknown under Icarus: words outside the image and the
+//                    response fields the core has to ignore are numbers that look random and are the same
+//                    for every device under test
 //   +nolockstep      run without the reference model
 //   +inject=N        corrupt the reported result of record N (checks the lockstep checker)
 //   +cycles          evaluate the cycle-cost markers of the program (zero-wait runs)
@@ -90,12 +93,16 @@ module tb_top;
   string       hexfile, tracefile, retirefile;
   logic [31:0] tohost;
   int          imode, dmode, irdy, irsp, drdy, drsp, seed, timeout, inject;
-  bit          check_cycles, check_rows, use_lockstep, irq_random;
+  bit          check_cycles, check_rows, use_lockstep, irq_random, all_defined;
   int          trace_fd, retire_fd;
   int          midreset = 0;
   logic [31:0] iseed, dseed;
 
   logic [31:0] mem [0:2*BANK_WORDS-1];
+
+  task automatic fill_defined();
+    for (int i = 0; i < 2 * BANK_WORDS; i++) mem[i] = (32'(i) + 32'd1) * 32'h9E37_79B1;
+  endtask
 
   initial begin
     if (!$value$plusargs("hex=%s", hexfile)) begin
@@ -105,6 +112,8 @@ module tb_top;
     if ($test$plusargs("zeroram") != 0) begin
       for (int i = 0; i < 2 * BANK_WORDS; i++) mem[i] = 32'd0;
     end
+    all_defined = ($test$plusargs("defined") != 0);
+    if (all_defined && ($test$plusargs("zeroram") == 0)) fill_defined();
     $readmemh(hexfile, mem);
     if (!$value$plusargs("tohost=%h", tohost)) tohost = 32'hFFFF_FFFC;
     imode = 0; irdy = 0; irsp = 1; seed = 1; timeout = 2000000; inject = -1;
@@ -143,6 +152,7 @@ module tb_top;
       #(1 + (cycle % 8)) rst_pad_n = 1'b0;
       midreset = 0;
       repeat (4) @(posedge clk);
+      if (all_defined) fill_defined();
       $readmemh(hexfile, mem);
       if (trace_fd != 0) begin
         $fclose(trace_fd);
@@ -377,6 +387,7 @@ module tb_top;
 
   mem_port u_imem (
     .clk_i(clk), .rst_ni(rst_n), .seed_i(iseed), .mode_i(imode), .cfg_rdy_i(irdy), .cfg_rsp_i(irsp),
+    .defined_i(all_defined),
     .req_valid_i(imem_req_valid), .req_ready_o(imem_req_ready),
     .acc_rdata_i(in_ram(imem_req_addr) ? mem[widx(imem_req_addr)] : 32'd0),
     .acc_err_i  (!in_ram(imem_req_addr)),
@@ -388,6 +399,7 @@ module tb_top;
 
   mem_port u_dmem (
     .clk_i(clk), .rst_ni(rst_n), .seed_i(dseed), .mode_i(dmode), .cfg_rdy_i(drdy), .cfg_rsp_i(drsp),
+    .defined_i(all_defined),
     .req_valid_i(dmem_req_valid && !done), .req_ready_o(dmem_port_ready),
     .acc_rdata_i(dacc_rdata), .acc_err_i(dacc_err),
     .rsp_valid_o(dmem_rsp_valid), .rsp_rdata_o(dmem_rsp_rdata), .rsp_err_o(dmem_rsp_err));

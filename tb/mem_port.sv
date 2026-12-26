@@ -15,7 +15,8 @@
 // cycle behaviour under every simulator and its pin trace can be compared across them.
 //
 // While rsp_valid_o is 0 the response data and error are garbage, and with an error the data
-// is garbage (rule P7): random under Verilator, unknown under Icarus.
+// is garbage (rule P7): random under Verilator, unknown under Icarus. With defined_i the garbage is a
+// number derived from the generator, the same under every simulator and for every device under test.
 
 module mem_port #(
   parameter int DEPTH = 8
@@ -26,6 +27,7 @@ module mem_port #(
   input  int          mode_i,
   input  int          cfg_rdy_i,
   input  int          cfg_rsp_i,
+  input  logic        defined_i,
   input  logic        req_valid_i,
   output logic        req_ready_o,
   input  logic [31:0] acc_rdata_i,     // response for the request transferred at this edge
@@ -43,16 +45,16 @@ module mem_port #(
   int          cycle;
   int          wait_cnt;               // cycles until ready rises, modes 2 and 3
 
-  function automatic logic [31:0] garbage();
-`ifdef __ICARUS__
-    garbage = 32'hxxxx_xxxx;
-`else
-    garbage = $urandom;
-`endif
-  endfunction
-
   // One random word per cycle (xorshift32). Ready and the response delay use separate bits.
   logic [31:0] rnd;
+
+  function automatic logic [31:0] garbage();
+`ifdef __ICARUS__
+    garbage = defined_i ? rnd * 32'h9E37_79B1 : 32'hxxxx_xxxx;
+`else
+    garbage = defined_i ? rnd * 32'h9E37_79B1 : $urandom;
+`endif
+  endfunction
 
   function automatic logic [31:0] next_rnd(input logic [31:0] x);
     logic [31:0] t;
@@ -118,9 +120,9 @@ module mem_port #(
       rsp_valid_o <= 1'b0;
       rsp_rdata_o <= garbage();
 `ifdef __ICARUS__
-      rsp_err_o   <= 1'bx;
+      rsp_err_o   <= defined_i ? rnd[21] : 1'bx;
 `else
-      rsp_err_o   <= 1'($urandom);
+      rsp_err_o   <= defined_i ? rnd[21] : 1'($urandom);
 `endif
       if (count > 0) begin
         if (q_due[rd_ptr] <= cycle + 1) begin

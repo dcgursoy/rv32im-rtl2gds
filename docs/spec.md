@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.14 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.15 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1250,6 +1250,16 @@ An unknown value at gate level is treated as a bug until a written analysis show
 simulator pessimism; such an analysis is recorded with the limitations. The formal runs add
 evidence of a different kind: they start every unreset flop from an arbitrary value.
 
+One such analysis was needed. In the final netlist `dmem_req_we_o`, `dmem_req_strb_o` and
+`dmem_req_wdata_o` are unknown in some cycles in which `dmem_req_valid_o` is 0 and the RTL shows
+numbers. The data fields of ID/EX load whenever the stage can take something (section 5.8), also a word
+that was fetched behind the end of the program or came with an error response, and in a four-state
+simulation these words are unknown. The RTL decodes an unknown word by the default branches of
+its case statements and gets a number; gates pass the unknown on. On silicon the word is some number,
+and so are the three outputs, with no meaning while the valid is 0. The evidence: with numbers in place
+of the unknown words the netlist and the RTL agree on every pin in every cycle, and the equivalence
+proof of section 9.1 holds for every value of the inputs. The comparison in section 9.1 is made both ways.
+
 ## 7. Modules and coding rules
 
 | File | Module | Contents |
@@ -1998,7 +2008,11 @@ macro only.
 **Gate-level simulation.** The testbench of section 8.1 runs on the final netlist with the
 sky130 cell models in functional, unit-delay mode under Icarus Verilog 13.0, with the memory
 models at the macro pins. Pass criteria: the self-check result of each program, and a pin
-trace (every macro output, every cycle) identical to the RTL run of the same program. Test
+trace (every macro output, every cycle) identical to the RTL run of the same program, when memory
+outside the program and the response fields that the core ignores are filled with numbers. Each program
+except CoreMark runs a second time with unknown values there. Then the netlist may differ by an
+unknown value on the write enable, the strobes or the write data in a cycle without a data request, for the
+reason given in section 6, and in nothing else; the number of these cycles is reported. Test
 set: smoke tests, a subset of the directed and architecture tests, the reset tests of
 section 6, and one or two CoreMark iterations for the checksums. Longer runs and the activity
 capture may use Verilator once it has matched Icarus on the short tests. This checks function
@@ -2367,6 +2381,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.12 | 2026-12-26 | During M6, a sixth change to the RTL for the same reason as in 1.9, with no effect on any cycle count or output. Section 5.4: the adder for `pc + imm` in ID no longer waits for the check for illegal instructions. The comparison layouts at 17 ns had shown that the change of 1.9 that put the adder there made the longest path of the synthesised logic deeper. |
 | 1.13 | 2026-12-26 | During M6, a seventh change to the RTL, without an effect on any cycle count. Sections 5.4, 5.8, 5.9: the fields of ID/EX and EX/MEM load whenever their stage can take something, and only the valid bit depends on the holds, the redirect, the flush and the wait of EX. Before, the enable of about 270 flops waited for all of these, and that was the slowest path from a pin into a register. While its valid is 0, the payload of a data request and the record of the trace port can differ from before. Section 6: in a four-state simulation two more valid bits can be unknown in the cases described there. An independent review of this change and the one before proved the old and the new RTL equal. |
 | 1.14 | 2026-12-26 | During M6. No change to the design. Section 9.1: a third set of clusters at 16 ns with the settings of the reported layout, how a change is reported whose gain does not hold at every clock, and the real number of layout runs. |
+| 1.15 | 2026-12-26 | During M6. No change to the design. Sections 6 and 9.1: the gate-level comparison is made with defined and with unknown values in the environment. The first gate-level run of the final netlist failed the old criterion in 24 programs, because three outputs without a meaning are unknown there while the RTL shows 0; section 6 has the analysis. The comparison with defined values has no exception. |
 
 ## 17. References
 
