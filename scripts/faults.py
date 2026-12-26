@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Seeded faults against each layer of the verification on its own (docs/spec.md section 8.8).
+
+  faults.py [--layers directed random rvfi] [--only FAULT...] [--save]
+
+Every fault is one small change in a copy of the RTL, taken from the hazard table. On the FULL
+configuration each copy goes through
+
+  directed   the directed tests in every memory mode, under Verilator
+  random     the fixed-seed random programs, seed by seed from 1, until one fails
+  rvfi       a fixed selection of riscv-formal checks
+
+The project's own properties see the same faults in props.py --mutants, whose result file is
+quoted in the last column. The question is which layer notices what, so nothing here has to be
+found by every layer; the exit status is non-zero if a fault is found by none of them. The first
+entry, `none`, is the RTL as it is: there every layer has to stay silent. --save writes
+results/faults.txt. Run through scripts/faults.sh.
+"""
+import argparse
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import provenance
+from props import MUTANTS
+
+REPO = pathlib.Path(os.environ["RVP_REPO"])
+WORK = pathlib.Path(os.environ["RVP_WORK"]) / "faults"
+# Fault -> rows of the hazard table (section 5.10) it breaks
+FAULTS = {
+    "none": "control, the RTL without a fault",
+    "fwd_priority": "H3", "no_wb_bypass": "H4", "no_load_use": "H5", "no_capture": "H6", "wrong_head_pc": "H7",
+    "md_operand": "H1, H2 for mul/div", "s1_error": "H11, H12", "s1_older_flush": "H12", "csr_no_hold": "H13, H17",
+    "csr_hold_short": "H13, H17", "fence_i_plain": "H14", "trap_mpie": "H15", "irq_mepc": "H16", "irq_executes": "H16",
+    "irq_cause_late": "H16", "redirect_wrong": "H21", "redirect_twice": "H22", "keep_discarded": "H25, H26",
+    "inst_on_trap": "section 3.2",
+}
+RVFI = ("insn_(add|addi|sra|lui|jal|jalr|beq|bltu|lw|lb|sw|sb|mul)_ch0$|reg_|pc_fwd_|ill_|fault_|causal|bus_dmem|"
+        "csrw_(mscratch|mtval|minstret)|csrc_any")
+RANDOM_SEEDS, BATCH = 200, 10
+MAX_CYCLES = 1_000_000                # the longest directed run on FULL takes 764,205
+KINDS = [("lockstep", r"LOCKSTEP MISMATCH"), ("assertion", r"Assertion failed"), ("bus checker", r"TB ERROR|scoreboard|bus_checker"),
+         ("latency", r"irq_latency:"), ("cycle cost", r"TB cycle cost"), ("program", r"TB program reported"), ("timeout", r"TB FAIL timeout|TIMEOUT")]
+
+
+def script(name, args, env, log):
+    """Runs one of the other scripts of this directory; returns its output."""
+    r = subprocess.run(["bash", REPO / "scripts" / name, *args], env={**os.environ, **env}, capture_output=True, text=True)
+    log.write_text(r.stdout + r.stderr)
+    return r.stdout
+
+
+def noticed_by(out):
+    """Which mechanism reported the failures: from the logs the runner names."""
+    kinds = {}
+    for log in re.findall(r"^     log: (\S+)", out, re.M):
+        text = pathlib.Path(log).read_text(errors="replace") if pathlib.Path(log).exists() else ""
+        for kind, pattern in KINDS:
+            if re.search(pattern, text):
+                kinds[kind] = kinds.get(kind, 0) + 1
+                break
+        else:
+            kinds["other"] = kinds.get("other", 0) + 1
+    return ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda t: -t[1]))
+
+
+def directed(env, d):
+    out = script("sim.sh", ["directed", "--configs", "full"], env, d / "directed.txt")
+    m = re.search(r"directed: (\d+) runs, (\d+) failed", out)
+    tests = {x.split("/")[1] for x in re.findall(r"^FAIL (\S+):", out, re.M)}
+    if not m:
+        return False, "no result"
+    rows = len(re.findall(r"^(ROW|LATENCY) ", out, re.M))
+    found = int(m.group(2)) > 0 or rows > 0
+    return found, (f"{m.group(2)} of {m.group(1)} runs, {len(tests)} tests ({noticed_by(out)})" if found else "not found")
+
+
+def random_programs(env, d):
+    for first in range(1, RANDOM_SEEDS + 1, BATCH):
+        out = script("sim.sh", ["random", "--seeds", f"{first}:{first + BATCH}", "--configs", "full", "full@core"], env, d / "random.txt")
+        m = re.search(r"random: (\d+) runs, (\d+) failed", out)
+        if not m:
+            return False, "no result"
+        if int(m.group(2)):
+            seeds = {int(s) for s in re.findall(r"^FAIL \S+/seed(\d+):", out, re.M)}
+            return True, f"seed {min(seeds)}; {len(seeds)} of the {BATCH} seeds from {first} ({noticed_by(out)})"
+    return False, f"not found in {RANDOM_SEEDS} seeds"
+
+
+def rvfi(env, d):
+    out = script("rvfi.sh", ["--configs", "full", "--only", RVFI], env, d / "rvfi.txt")
+    m = re.search(r"rvfi full: (\d+) checks, (\d+) pass", out)
+    if not m:
+        return False, "no result"
+    failed = [n.removesuffix("_ch0") for n in re.findall(r"^FAIL +full/(\S+) at", out, re.M)]
+    others = int(m.group(1)) - int(m.group(2)) - len(failed)
+    return bool(failed), (", ".join(sorted(failed)) if failed else f"not found by {m.group(1)} checks") + (f"; {others} inconclusive" if others else "")
+
+
+LAYERS = {"directed": directed, "random": random_programs, "rvfi": rvfi}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--layers", nargs="*", default=list(LAYERS), choices=list(LAYERS))
+    ap.add_argument("--only", nargs="*", default=list(FAULTS), choices=list(FAULTS))
+    ap.add_argument("--save", action="store_true")
+    args = ap.parse_args()
+    if args.save and (len(args.only) < len(FAULTS) or len(args.layers) < len(LAYERS)):
+        raise SystemExit("faults.py: --save needs every fault and every layer")
+    text, missed, false_alarms = [], 0, 0
+    own = REPO / "results/formal/props_mutants.txt"
+    own = dict(re.findall(r"^  (\w+) +\w+ +FAIL +(.*)$", own.read_text(), re.M)) if own.exists() else {}
+    for name in args.only:
+        d = WORK / name
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(REPO / "rtl", d / "rtl")
+        if name != "none":
+            module, old, new, _ = MUTANTS[name]
+            f = d / "rtl" / f"{module}.sv"
+            code = f.read_text(encoding="utf-8")
+            if code.count(old) != 1:
+                raise SystemExit(f"faults.py: {name}: the text to replace occurs {code.count(old)} times")
+            f.write_text(code.replace(old, new), encoding="utf-8")
+        env = {"RVP_RTL_DIR": str(d / "rtl"), "RVP_WORK": str(d), "RVP_FAULT_CYCLES": str(MAX_CYCLES)}
+        rows, found = [], 0
+        for layer in args.layers:
+            t = time.time()
+            hit, note = LAYERS[layer](env, d)
+            found += hit
+            rows.append(f"    {layer:10s} {'found' if hit else 'NOT FOUND':10s} {note}  [{time.time() - t:.0f} s]")
+        if name == "none":
+            false_alarms = found + sum("no result" in x or "inconclusive" in x for x in rows)
+        else:
+            rows.append(f"    {'properties':10s} {'found' if name in own else 'not run':10s} {own.get(name, '')}")
+            missed += not found and name not in own
+        block = "\n".join([f"{name}: {FAULTS[name]}", *rows])
+        print(block, flush=True)
+        text.append(block)
+        for x in ("sim", "rvfi"):                      # the logs of the summary stay
+            shutil.rmtree(d / x, ignore_errors=True)
+    if args.save and not false_alarms:
+        (REPO / "results/faults.txt").write_text(
+            "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on\n"
+            f"# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
+            f"# after the first {BATCH} seeds with a failure. rvfi: the selection of riscv-formal checks in scripts/faults.py.\n"
+            f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(text) + "\n")
+    print(f"faults: {len(set(args.only) - {'none'})} faults, {missed} found by no layer; {false_alarms} alarms without a fault")
+    return 1 if missed or false_alarms else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

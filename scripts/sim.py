@@ -32,6 +32,9 @@ WORK = pathlib.Path(os.environ["RVP_WORK"]) / "sim"
 SPIKE = os.environ["RVP_SPIKE_PREFIX"]
 PREFIX = os.environ["RISCV_PREFIX"]
 JOBS = int(os.environ.get("JOBS", str(max(2, min(6, (os.cpu_count() or 4) - 2)))))
+# For scripts/faults.py: a faulty core often hangs, so its runs end after this many cycles instead of
+# two million, and the directed tests run under Verilator only.
+FAULT_CYCLES = os.environ.get("RVP_FAULT_CYCLES")
 RUN_TIMEOUT = 600                       # seconds of wall-clock time for one simulation
 # Set by scripts/coverage.py: Verilator builds with coverage counters and tb/func_cover, and
 # every run leaves its counts in this directory. Such a build has no assertions, so that they
@@ -227,6 +230,8 @@ def run(sim, exe, hexfile, log, plusargs=(), seed=1, expected=None):
     args = hexfile.with_suffix(".args").read_text().split()
     cmd = ([exe, f"+verilator+rand+reset+2", f"+verilator+seed+{seed}"] if sim == "verilator" else ["vvp", exe])
     cmd += [f"+hex={hexfile}", *args, f"+seed={seed}", *plusargs]
+    if FAULT_CYCLES:
+        cmd += [f"+timeout={FAULT_CYCLES}"]
     if COVERAGE:
         counts = pathlib.Path(COVERAGE) / exe.parent.name / f"{next(RUN_NUMBER)}"
         counts.parent.mkdir(parents=True, exist_ok=True)
@@ -324,7 +329,7 @@ def directed(args):
     configs = args.configs or list(CONFIGS)
     cases = [(c, s, device_for(s, c)) for c in configs for s in sources if applies(s, c)]
     sims = build_sims([("verilator", d) for _, _, d in cases] +
-                      [("iverilog", d) for c, _, d in cases if c in MAIN and not COVERAGE])
+                      [("iverilog", d) for c, _, d in cases if c in MAIN and not COVERAGE and not FAULT_CYCLES])
     jobs = []
     with cf.ThreadPoolExecutor(JOBS) as pool:
         programs = {k: pool.submit(build_program, k[1], WORK / "directed" / k[0], k[2]) for k in cases}

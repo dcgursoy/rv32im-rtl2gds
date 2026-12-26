@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled regression bench coverage props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -115,11 +115,16 @@ bench:
 coverage:
 	bash scripts/coverage.sh --save
 
+# Seeded faults against each layer on its own (docs/verification.md section 6). An hour or more.
+# Writes results/faults.txt.
+faults:
+	bash scripts/faults.sh --save
+
 ci: lint unit sim
 
 quick: env selftest ci paths rvtests props
 
 test: env selftest formal-smoke paths regression coverage formal synth
 
-reproduce: env selftest formal-smoke paths regression formal synth bench coverage tt-template
+reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template
 	@echo "reproduce: every file under results/ regenerated"

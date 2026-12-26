@@ -23,6 +23,7 @@ import time
 import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
+RTL_DIR = pathlib.Path(os.environ.get("RVP_RTL_DIR") or REPO / "rtl")       # a faulty copy, see faults.py
 RF = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-formal"
 ROOT = pathlib.Path(os.environ["RVP_WORK"]) / "rvfi"
 CONFIGS = ["full", "tiny1", "tiny2"]
@@ -47,7 +48,7 @@ def generate(config):
     if text.count(wrong) != 1:
         raise SystemExit("rvfi.py: rvfi_fault_check.sv is not the file this correction was written for")
     fault.write_text(text.replace(wrong, right))
-    for f in [*(REPO / "rtl").glob("*.sv"), REPO / "tb/bus_checker.sv", REPO / "formal/rvfi/wrapper.sv"]:
+    for f in [*RTL_DIR.glob("*.sv"), REPO / "tb/bus_checker.sv", REPO / "formal/rvfi/wrapper.sv"]:
         shutil.copy(f, core / "src" / f.name)
     shutil.copy(REPO / "formal/rvfi" / f"{config}.cfg", core)
     r = subprocess.run([sys.executable, "../../checks/genchecks.py", config], cwd=core, capture_output=True, text=True)
@@ -108,8 +109,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "5")))
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
-    if args.save and args.only:
-        raise SystemExit("rvfi.py: --save needs the complete set of checks")
+    if args.save and (args.only or RTL_DIR != REPO / "rtl"):
+        raise SystemExit("rvfi.py: --save needs the complete set of checks and the RTL itself")
 
     head = provenance.rtl_tree()
     checks = [(c, sby) for c in args.configs for sby in sorted(generate(c).glob("*.sby")) if re.match(args.only, sby.stem)]
