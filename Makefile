@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit sim rvtests random ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -58,6 +58,11 @@ sim:
 rvtests:
 	bash scripts/sim.sh rvtests
 
+# Architecture tests (ACT4): I and Zifencei on FULL, group E on both TINY configurations.
+act4:
+	bash scripts/act4.sh full
+	bash scripts/act4.sh tiny
+
 # The longer random run with fixed seeds.
 random:
 	bash scripts/sim.sh random --seeds 1:201
@@ -66,7 +71,7 @@ ci: lint unit sim
 
 quick: env selftest ci rvtests
 
-test: env selftest formal-smoke ci rvtests random
+test: env selftest formal-smoke ci rvtests act4 random
 
 reproduce: env selftest formal-smoke
 	@echo "reproduce: results/env/ regenerated"

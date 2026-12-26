@@ -1,0 +1,9 @@
+# ACT4 build configuration for milestones M1 and M2: FULL without CSRs.
+name: rvp-m1
+compiler_exe: riscv-none-elf-gcc
+objdump_exe: riscv-none-elf-objdump
+ref_model_exe: sail_riscv_sim
+udb_config: rvp-m1.yaml
+linker_script: link.ld
+dut_include_dir: .
+include_priv_tests: False # no CSRs before M3

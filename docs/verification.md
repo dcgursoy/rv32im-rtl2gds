@@ -49,7 +49,13 @@ No test of this suite applies to TINY: the stock environment and the test macros
 ACT4 selects tests itself from the configuration it is given: a test is built when every
 extension it requires is declared and every parameter it names matches. So for this suite,
 applicability is the configuration, and each entry of the configuration has to be a true
-statement about the core. The configurations are in `sw/act4/`.
+statement about the core. The configurations are in `sw/act4/`. `scripts/act4.sh full` and
+`scripts/act4.sh tiny` build and run the tests.
+
+A test program carries the signature that the Sail model computed and compares its own results
+with it as it runs. Here a pass needs three things: the program's comparison succeeds, it
+prints its `RVCP-SUMMARY` line, and the lockstep comparison with Spike finds no difference.
+Each program runs with zero-wait memories and once with random wait states.
 
 ### 3.1 FULL
 
@@ -57,8 +63,11 @@ statement about the core. The configurations are in `sw/act4/`.
 |---|---|---|---|
 | `I` | 39 | M1 | without CSRs: `include_priv_tests: False`, `STANDARD_SM_SUPPORTED` undefined. Labelled "configuration without CSRs" |
 | `M`, `Zmmul` | 8 + 4 | M2 | the same |
-| `Zicsr`, `Zifencei` | 6 + 1 | M3 | full machine-mode configuration |
+| `Zifencei` | 1 | M1 | without CSRs |
+| `Zicsr` | 6 | M3 | full machine-mode configuration |
 | `Sm`, `Exceptions_Sm`, `Interrupts_Sm` | counted when generated | M3 | full machine-mode configuration |
+
+Result in M1: 40 tests, 80 runs, 0 failed.
 
 All 39 tests of group `I` name only the extension `I` and `MXLEN` 32 as requirements; none is
 excluded.
@@ -70,14 +79,18 @@ and the Sail model runs RV32E. What is missing is the entry for an E base in the
 configuration database (`riscv-udb` 0.1.0a0 has no `E.yaml`), so the framework's own command
 line cannot select them.
 
-Route (decided in M1): the project's driver `scripts/act4_e.py` calls the framework's
-per-test build steps directly (signature build, Sail run, signature processing, self-checking
-build) for the tests of group `E`. Only the selection step, which needs the database, is
-replaced, by "every test in `tests/rv32e/E`". The tests, the macros, the reference model and
-the self-checking ELF files are the framework's, unmodified. The results are labelled "ACT4
-group E, built without the framework's selection step". This replaces the fallback to the
-frozen ACT3 suite that spec 8.2 allows for; the ACT3 suite is not used unless this route
-fails.
+Route (decided in M1): `scripts/act4.py` carries out the framework's build steps for each test
+of group `E` itself (signature build, Sail run, signature processing, self-checking build).
+Two things are replaced: the selection step, by "every test in `tests/rv32e/E`", and the
+configuration header the framework generates from the database, by the hand-written
+`sw/act4/tiny/rvtest_config.h`. The tests, the macros, the signature processing and the
+reference model are the framework's, unmodified. The results are labelled "ACT4 group E, built
+without the framework's selection step". This replaces the fallback to the frozen ACT3 suite
+that spec 8.2 allows for; the ACT3 suite is not used.
+
+Result in M1: 39 tests on `tiny1` and `tiny2`, 156 runs, 0 failed. As a check of the checker,
+the script changes one word of Sail's signature in one test and requires that the program
+reports a failure.
 
 ## 4. Unit tests
 
