@@ -2,12 +2,14 @@
 
 What is checked, with which tool, and what each result means. The plan is section 8.4 of
 [`spec.md`](spec.md); the recorded runs are in [`../results/formal`](../results/formal).
-State: milestone M1 (RV32I and FENCE.I, no CSRs, no interrupts, no multiply or divide).
+State: milestone M2 (RV32IM and FENCE.I in `full`, RV32E in `tiny1` and `tiny2`; no CSRs, no
+interrupts).
 
 Two words are used strictly:
 
-- **Proven** means SBY's `prove` mode passed: the base case and the k-induction step, so the
-  statement holds in every state reachable from reset, at any depth. k is given.
+- **Proven** means SBY's `prove` mode passed, so the statement holds in every state reachable from
+  reset, at any depth. The method is k-induction (base case and induction step, k is given) unless
+  the text says property-directed reachability.
 - **Bounded** means no counterexample exists at the cycle given as depth. It says nothing about
   states that take longer to reach.
 
@@ -42,7 +44,7 @@ all three configurations, each in a few seconds (`results/formal/props.txt`).
 | `pc` | The first record has the PC `RESET_PC`; the PC of every later record is the next PC of the one before. Records are numbered without a gap. This is `pc_fwd` without a bound |
 | `insn` | If memory answers an address always with the same word, every record with that PC shows that word; if it always answers with an error, every such record is a fetch fault. This is `bus_imem` and `bus_imem_fault` without a bound |
 | `bus` | Rule S1: in the cycle after each data response there is a record that shows exactly that access (address, lanes, data, fault), and no other record shows an access. So each access belongs to exactly one record, in order, and no instruction that is squashed ever reaches the data bus |
-| `trap` | A word that is not an RV32I, FENCE or FENCE.I instruction never retires without a trap; for TINY that includes every use of `x16` to `x31` in a field the format has. Cause 2 is given to exactly those words. A trapping record writes no register. `rvfi_intr` marks exactly the record after a trap. FENCE and FENCE.I write nothing and go on at pc + 4; after FENCE.I everything is fetched again |
+| `trap` | A word that is not an RV32I, M (in `full` only), FENCE or FENCE.I instruction never retires without a trap; for TINY that includes every use of `x16` to `x31` in a field the format has. Cause 2 is given to exactly those words. A trapping record writes no register. `rvfi_intr` marks exactly the record after a trap. FENCE and FENCE.I write nothing and go on at pc + 4; after FENCE.I everything is fetched again |
 
 The properties say that the core is consistent; they do not say what ADD computes. That is
 what the `insn` checks below are for.
@@ -62,20 +64,23 @@ first step at which the n-th record can appear:
 
 ## 3. Bounded checks with riscv-formal
 
-`formal/rvfi/*.cfg` and `wrapper.sv`, run by `scripts/rvfi.sh`; 56 checks per configuration.
+`formal/rvfi/*.cfg` and `wrapper.sv`, run by `scripts/rvfi.sh`; 64 checks in `full`, 56 in each
+TINY configuration.
 Depth is the cycle at which the check looks, counted from reset. It leaves seven cycles after
 the first possible record in `full` and `tiny2` and twelve in `tiny1`, enough for the pipeline
 to be full of arbitrary instructions and for the memories to insert wait states.
 
 | Check | Depth `full`, `tiny2` | Depth `tiny1` | Statement |
 |---|---|---|---|
-| `insn_*` (37) | 15 | 20 | Each RV32I instruction has the register, PC and memory effect of the ISA model, and traps exactly when the model says |
+| `insn_*` of RV32I (37) | 15 | 20 | Each instruction has the register, PC and memory effect of the ISA model, and traps exactly when the model says |
+| `insn_mul*` (4) | 20, `full` only | | The multiplies take the right operands and write the right register, with a substitute function for the product (below) |
+| `insn_div*`, `insn_rem*` (4) | 50, `full` only | | The same for the divides. The first one can retire in cycle 42 |
 | `ill`, `fault` | 15 | 20 | The word 0 traps and changes nothing; a faulting access traps, writes nothing and reports its lanes |
 | `reg`, `pc_fwd`, `pc_bwd`, `causal`, `unique` | 15 | 20 | Consistency between records; the first two are proven in section 2 |
 | `bus_imem`, `bus_dmem` and fault variants | 15 | 20 | Records agree with the buses |
 | `bus_dmem_io_*` (5) | 15 | 20 | Each load or store is one bus access, in order |
-| `liveness` | 45 | 45 | An instruction that retires at cycle 12 has a successor by cycle 45 |
-| `hang` | 40 | 40 | Something retires within 40 cycles |
+| `liveness` | 75 in `full`, 45 in `tiny2` | 45 | An instruction that retires at cycle 12 has a successor by that cycle |
+| `hang` | 60 in `full`, 40 in `tiny2` | 40 | Something retires within that many cycles |
 | `cover` | 15 | 20 | The checked events are reachable |
 
 One file of the framework, `rvfi_fault_check.sv`, does not parse at the pinned commit unless
@@ -83,12 +88,42 @@ One file of the framework, `rvfi_fault_check.sv`, does not parse at the pinned c
 `scripts/rvfi.py` swaps the two lines in its own copy and stops if the file is not the one the
 correction was written for.
 
-## 4. Can the checks fail?
+The M checks run with `RISCV_FORMAL_ALTOPS`: core and model replace the product or quotient by a
+cheap function of the operands, because a solver cannot compare 32-bit multipliers in useful time.
+The unit's timing is unchanged, so the 35 cycles of a divide are really there. What these checks
+do not say, namely that the product and the quotient are right, is section 4.
 
-- Each of 16 faults put into a copy of the RTL (`scripts/props.py`, `MUTANTS`) is found by the
+## 4. The multiply/divide unit
+
+`scripts/muldiv_eq.sh`, results in `results/formal/muldiv.txt`. Three things are shown about
+`rvp_muldiv` alone.
+
+- **Arithmetic at 8 bits: proven**, for `MUL_STEP` = 1, 2, 4 and 8. Operands, the cycle in which the
+  finished instruction leaves EX and commit flushes in any cycle are free. Every operation that
+  completes, after any history of completed and aborted ones, has the right result and takes
+  exactly the number of cycles of spec 5.11. Each run fixes one multiply operation or allows the
+  four divides; sequences that mix them are left to simulation. Induction with k above the length of
+  the operation; the high products with `MUL_STEP` = 8 by property-directed reachability (`pdr`).
+- **The reference is right: enumerated.** The proof compares with `formal/muldiv/muldiv_ref.sv`,
+  where a product is the sum of the products of the multiplicand with each digit. A simulation over
+  all 2^16 operand pairs of all eight operations shows that this module equals `*`, `/` and `%`
+  with the special cases of spec 3.1. Without this split a run takes ten times as long.
+- **Handshake at 32 bits: proven**, for all six values of `MUL_STEP`: the unit is busy exactly while
+  its instruction is in EX, is done after exactly 1 + 32 / `MUL_STEP` or 35 cycles, stays done until
+  the instruction leaves, and is idle after a commit flush.
+
+The arithmetic of the 32-bit unit is **not proven**. It is the same RTL with another parameter, and
+it is tested: corner values and random operands against the operators in the unit test, `rv32um`, the
+architecture tests and the random programs against Spike.
+
+## 5. Can the checks fail?
+
+- Each of 18 faults put into a copy of the RTL (`scripts/props.py`, `MUTANTS`) is found by the
   property group it is meant for, with a counterexample from reset
   (`results/formal/props_mutants.txt`). Examples: forwarding priority swapped, load-use hold
   removed, a discarded fetch kept, rule S1 without its error condition, `x16` accepted by RV32E.
+- Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
+  (`results/formal/muldiv.txt`, last rows).
 - `bus_dmem_io_write_fault` found a real error in the trace port ([`bugs.md`](bugs.md), entry 1).
 - A run counts only if its directory holds a PASS marker. FAIL, UNKNOWN, TIMEOUT, ERROR and a
   missing marker are failures, and so is a pass whose log has a Yosys warning about an
@@ -98,10 +133,10 @@ correction was written for.
 - A depth above 255 is refused, because the framework's cycle counter stops there and the
   check would pass without looking.
 
-## 5. What is not covered here
+## 6. What is not covered here
 
 - What instructions compute is checked to the bounded depths of section 3 only, by comparison
   with riscv-formal's models, and in simulation against Spike.
 - FENCE as an ordering instruction: the core makes one data access at a time and in order,
   which group `bus` proves; there is nothing further for FENCE to do.
-- CSRs, trap state, interrupts (M3) and multiply/divide (M2).
+- CSRs, trap state and interrupts (M3).

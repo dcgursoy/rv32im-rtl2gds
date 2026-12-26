@@ -10,8 +10,8 @@ reading the conversation that produced the work so far.
 | M0 Specification | **Done.** `docs/spec.md` rev 1.0, approved by the owner on 2026-12-25 without changes. Rev 0.1 and 0.2 were reviewed independently (93 and 56 findings). The rev 0.3 edits were not reviewed again; the RTL reviews cover them. | `docs/spec.md`, `docs/review/` |
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
 | M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
-| M2 M extension | **in progress.** The unit is in the core; lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, random, properties and the 8-bit equivalence proof pass. Left: complete riscv-formal run on this RTL, independent review. | the same |
-| M3 Traps | not started | |
+| M2 M extension | **Done.** Lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, 200 random programs, properties, the 8-bit equivalence proof and all 176 riscv-formal checks pass on the same RTL; the independent review found no blocker (3 minor findings). | the same |
+| M3 Traps | **in progress.** CSR unit, traps, interrupts, timer and `rvp_full_top` are written and pass their first simulation runs; not committed yet. | |
 | M4 Formal | not started | |
 | M5 Coverage | not started | |
 | M6 FULL GDS | not started | |
@@ -166,3 +166,5 @@ random programs through the models without finding an architectural error. What 
   `rv32ui`, architecture tests on FULL and on both TINY depths, random programs, properties by
   induction, riscv-formal, seeded faults, the Tiny Tapeout template, a synthesis run and an
   independent review by four reviewers. Five bugs are in `docs/bugs.md`. Started M2.
+- 2026-12-26: M2 finished: the unit, its equivalence proof, the riscv-formal M checks and an
+  independent review. No bug in the RTL was found after the unit entered the core. Started M3.

@@ -1,0 +1,45 @@
+# Written by scripts/muldiv_eq.py. rvp_muldiv against *, / and % (docs/formal.md).
+# mode prove: a PASS holds at any depth, for that width and step. k is the depth of the
+# induction, or pdr for ABC's property-directed reachability.
+# git tree of rtl/: c8a1fad0790c
+width x step   op     mode     k assertions  result     seconds
+32x1           hs     prove    3          9  PASS             1
+32x2           hs     prove    3          9  PASS             1
+32x4           hs     prove    3          9  PASS             1
+32x8           hs     prove    3          9  PASS             1
+32x16          hs     prove    3          9  PASS             0
+32x32          hs     prove    3          9  PASS             1
+8x1            ref    all      -          1  PASS             3
+8x2            ref    all      -          1  PASS             3
+8x4            ref    all      -          1  PASS             3
+8x8            ref    all      -          1  PASS             3
+8x1            div    cover   28          9  PASS             1
+8x2            div    cover   28          9  PASS             1
+8x4            div    cover   28          9  PASS             1
+8x8            div    cover   28          9  PASS             1
+8x1            div    prove   12          9  PASS            12
+8x1            mul    prove   11          9  PASS             4
+8x1            mulh   prove   11          9  PASS            51
+8x1            mulhsu prove   11          9  PASS            22
+8x1            mulhu  prove   11          9  PASS            18
+8x2            div    prove   12          9  PASS            15
+8x2            mul    prove    7          9  PASS             3
+8x2            mulh   prove    7          9  PASS            83
+8x2            mulhsu prove    7          9  PASS            21
+8x2            mulhu  prove    7          9  PASS            24
+8x4            div    prove   12          9  PASS            12
+8x4            mul    prove    5          9  PASS             2
+8x4            mulh   prove    5          9  PASS            68
+8x4            mulhsu prove    5          9  PASS            26
+8x4            mulhu  prove    5          9  PASS            25
+8x8            div    prove   12          9  PASS            11
+8x8            mul    prove    4          9  PASS             4
+8x8            mulh   prove  pdr          9  PASS            58
+8x8            mulhsu prove  pdr          9  PASS            42
+8x8            mulhu  prove  pdr          9  PASS            51
+fault          mulh   unsigned_digit        FAIL (FAIL is required)
+fault          mulhsu sum_unsigned          FAIL (FAIL is required)
+fault          div    zero_divisor          FAIL (FAIL is required)
+fault          div    remainder_sign        FAIL (FAIL is required)
+fault          mul    no_abort              FAIL (FAIL is required)
+39 runs, 0 not as required

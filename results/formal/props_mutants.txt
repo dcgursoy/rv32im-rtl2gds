@@ -1,21 +1,23 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
 # counterexample from reset within 16 cycles.
-# git tree of rtl/: de5d8bad4de4
+# git tree of rtl/: c8a1fad0790c
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     a_no_load_fwd at step 7
-  no_capture       reg    FAIL     a_dreq_stable at step 9
+  no_capture       reg    FAIL     p_ex_rs1 at step 9
   no_wb_bypass     reg    FAIL     p_id_wb2 at step 8
-  redirect_twice   rtl    FAIL     a_redirect_first at step 8
+  redirect_twice   rtl    FAIL     a_redirect_once at step 8
+  redirect_flag    rtl    FAIL     a_redirect_once at step 8
+  x0_operand       reg    FAIL     a_dreq_stable at step 8
   redirect_wrong   rtl    FAIL     a_redirect_not_flush at step 8
   keep_discarded   insn   FAIL     a_push_addr at step 7
   keep_stale       insn   FAIL     a_push_addr at step 7
   wrong_head_pc    pc     FAIL     a_push_addr at step 7
   s1_older_flush   bus    FAIL     a_s1_older_flush at step 7
-  s1_error         bus    FAIL     a_dreq_stable at step 8
+  s1_error         bus    FAIL     a_flush_mem_idle at step 8
   request_moves    rtl    FAIL     a_req_stable at step 7
   fence_i_plain    trap   FAIL     p_fencei at step 9
   flush_target     trap   FAIL     p_fence at step 8
   shift_funct7     trap   FAIL     p_complete at step 8
   e_register       trap   FAIL     a_e_waddr at step 8
-# 16 runs, 16 as required
+# 18 runs, 18 as required
