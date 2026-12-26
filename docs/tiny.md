@@ -3,8 +3,9 @@
 How a Tiny Tapeout project is built and checked on this machine. The target, the shuttle facts
 and the system are in section 10 of [spec.md](spec.md). Nothing described here submits anything.
 
-State: milestone M1. The unmodified project template goes through every step
-([`../results/tiny/template.txt`](../results/tiny/template.txt)). TINY itself follows in M7.
+State: milestone M7, in progress. The unmodified project template goes through every step
+([`../results/tiny/template.txt`](../results/tiny/template.txt)). TINY has a first layout that is
+not clean yet (section 4); it has no result file, because it is not the one that will be reported.
 
 ## 1. The question
 
@@ -58,10 +59,34 @@ placeholders in its copy.
 
 All steps pass; the times are in the result file.
 
-## 4. What this does not show
+## 4. TINY
+
+`scripts/tt_export.sh DIR` writes the Tiny Tapeout project of TINY into a directory: the RTL from
+`rtl/`, the wrapper with the shuttle's pins, `info.yaml`, the configuration, the data-sheet page and a
+cocotb test. The files that are not RTL come from `flow/tiny/`. The test puts the memory models of
+`tb/models/` on the pins and runs the self-test firmware of `sw/tiny/`, built by `scripts/tiny_fw.sh`.
+Then `scripts/tt.sh rv32e DIR` takes the project through the steps of section 3. Options of the
+export set the tile count, the fetch depth, the clock and the placement density.
+
+The configuration is the template's, with the clock at 25 MHz (40 ns) and the density at 60 %. What
+was changed in it, and why, is written next to each entry in `flow/tiny/src/config.json`.
+
+**First layout** (6x2 tiles, `FETCH_DEPTH` 1, with the template's repair margins): 17,493 cells on
+238,958 um2, 60.8 % of the core area. Routing ended without DRC violations and without antenna
+violations. Setup and hold are met at the three corners of the PDK, with at least 19.7 ns of setup
+slack in 40 ns and 0.09 ns of hold slack. It is not accepted, for one reason: 15 pins exceed the slew
+limit at the slow corner, the worst by 32 %. The limit stays as it is. The repair works on estimated
+wires with a margin of 20 %, which was too little here, so the configuration now has a margin of 40 %
+and a second repair after global routing.
+
+**Fetch depth.** The setup slack and the free area leave room for the second fetch entry, which saves
+about 8 % of the cycles from the serial flash (specification, section 10.2). The next build uses it.
+
+## 5. What this does not show
 
 - The shuttle's runner builds from a clean checkout in its container. A layout made here can differ
   from the one made there, although versions and inputs are the same. The run that would count for a
   submission is the one of the action in the project's public repository, which M7 can set up without
   submitting.
-- The template is tiny. Whether TINY closes at 12 tiles is for M7.
+- The estimate of the cell area against the tiles is one placement's. A build with another fetch depth
+  or density has to be checked by itself.
