@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Place and route of the FULL macro with LibreLane (docs/spec.md section 9.1).
 
-  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR] [--latency FILE]
+  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--latency FILE]
                      [--variant N] [--set KEY=VALUE...] [--timing-only]
   harden.py resume NAME             goes on with a run that was interrupted
   harden.py show NAME...            the summary of finished runs
@@ -11,6 +11,8 @@
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
                                     final netlist of a full run
+  harden.py pack NAME FILE.tar.gz   what the commands above need of a finished run; unpacked in
+                                    $RVP_WORK/full on another machine, they work there too
 
 `run` copies the RTL and flow/full into $RVP_WORK/full/NAME and works there. It stops after the
 post-route timing step and compares the clock insertion delay of every corner with the table the
@@ -38,6 +40,8 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 
 import provenance
@@ -129,18 +133,21 @@ def classes(sta, corner):
     return result
 
 
+def netlist_file(d):
+    """The netlist the last timing step read. The recorded path is absolute, and the run may have moved."""
+    nl = json.loads((step_dirs(d, "openroad-stapostpnr")[-1] / "state_in.json").read_text())["nl"]
+    return d / "runs/run" / nl.split("/runs/run/", 1)[1]
+
+
 def netlist_hash(d):
     """Hash of the routed netlist, to tell the members of a noise cluster apart."""
-    states = step_dirs(d, "openroad-stapostpnr")
-    nl = json.loads((states[-1] / "state_out.json").read_text()).get("nl") if states else None
-    return hashlib.sha256(pathlib.Path(nl).read_bytes()).hexdigest()[:12] if nl else "-"
+    return hashlib.sha256(netlist_file(d).read_bytes()).hexdigest()[:12]
 
 
 def netlist(d):
     """The final netlist as {instance: (cell, {pin: net})}."""
-    nl = json.loads((step_dirs(d, "openroad-stapostpnr")[-1] / "state_in.json").read_text())["nl"]
     return {name: (cell, dict(re.findall(r"\.(\w+)\(\s*(.*?)\s*\)", pins, re.S)))
-            for cell, name, pins in re.findall(r"^\s*(sky130_\w+) (\S+) +\((.*?)\);", pathlib.Path(nl).read_text(), re.M | re.S)}
+            for cell, name, pins in re.findall(r"^\s*(sky130_\w+) (\S+) +\((.*?)\);", netlist_file(d).read_text(), re.M | re.S)}
 
 
 OUTPUTS = ("X", "Y", "Q", "Q_N", "HI", "LO", "COUT", "SUM", "GCLK")
@@ -359,9 +366,16 @@ def run(args):
     if d.exists():
         raise SystemExit(f"harden.py: {d} exists; choose another name or delete it")
     (d / "rtl").mkdir(parents=True)
-    rtl = pathlib.Path(args.rtl) if args.rtl else REPO / "rtl"
-    for s in SOURCES:
-        shutil.copy(rtl / f"{s}.sv", d / "rtl")
+    with tempfile.TemporaryDirectory() as tmp:
+        rtl, tree = REPO / "rtl", None
+        if args.rtl and pathlib.Path(args.rtl).is_dir():
+            rtl = tree = pathlib.Path(args.rtl)
+        elif args.rtl:
+            tree = subprocess.run(["git", "-C", REPO, "rev-parse", "--short=12", f"{args.rtl}:rtl"], capture_output=True, text=True, check=True).stdout.strip()
+            subprocess.run(f"git -C '{REPO}' archive {tree} | tar -x -C {tmp}", shell=True, check=True)
+            rtl = pathlib.Path(tmp)
+        for s in SOURCES:
+            shutil.copy(rtl / f"{s}.sv", d / "rtl")
     sources = make_variant(d / "rtl", args.variant) if args.variant else SOURCES
     for f in (REPO / "flow/full").iterdir():
         shutil.copy(f, d)
@@ -379,7 +393,7 @@ def run(args):
             config[key] = value
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     info = {"name": args.name, "period": args.period, "util": args.util, "settings": args.set, "variant": args.variant, "timing_only": args.timing_only,
-            "rtl_tree": provenance.rtl_tree() if not args.rtl else str(rtl)}
+            "rtl_tree": str(tree or provenance.rtl_tree())}
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
     return finish(d, info)
 
@@ -471,6 +485,21 @@ def power(name):
     return 0
 
 
+def pack(name, out):
+    """The summary, the netlists, the last timing step and, of a full run, the final files."""
+    d = WORK / name
+    keep = [d / f for f in ("summary.json", "info.json", "config.json", "latency.tcl", "classes.tcl", "power.tcl", "rvp_full_top.sdc", "log.txt", "rtl")]
+    if not json.loads((d / "info.json").read_text())["timing_only"]:
+        keep.append(d / "runs/run/final")
+    keep += [*(d / "runs/run").glob("*-yosys-synthesis/*.nl.v"), *step_dirs(d, "openroad-rcx")[-1:], *step_dirs(d, "openroad-stapostpnr")[-1:],
+             *step_dirs(d, "openroad-fillinsertion")[-1:]]
+    with tarfile.open(out, "w:gz") as tar:
+        for p in keep:
+            if p.exists():
+                tar.add(p, p.relative_to(WORK), filter=lambda t: None if re.search(r"/(sta\.log|[^/]*\.odb|\d+-openroad-stapostpnr/.*\.(sdf|lib))$", t.name) else t)
+    print(f"{out}: {pathlib.Path(out).stat().st_size / 1e6:.0f} MB")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -489,6 +518,9 @@ def main():
     p = sub.add_parser("path")
     p.add_argument("name")
     p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
+    p = sub.add_parser("pack")
+    p.add_argument("name")
+    p.add_argument("file")
     for name in ("power", "resume"):
         sub.add_parser(name).add_argument("name")
     args = ap.parse_args()
@@ -501,6 +533,8 @@ def main():
         return 0
     if args.command == "resume":
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
+    if args.command == "pack":
+        return pack(args.name, args.file)
     if args.command == "cluster":
         cluster(args.names)
     elif args.command == "table":

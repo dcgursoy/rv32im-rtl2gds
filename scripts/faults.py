@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Seeded faults against each layer of the verification on its own (docs/spec.md section 8.8).
 
-  faults.py [--layers directed random rvfi] [--only FAULT...] [--save]
+  faults.py [--layers directed random rvfi] [--only FAULT...] [--save | --part FILE]
+  faults.py --join FILE...
 
 Every fault is one small change in a copy of the RTL, taken from the hazard table. On the FULL
 configuration each copy goes through
@@ -14,7 +15,9 @@ The project's own properties see the same faults in props.py --mutants, whose re
 quoted in the last column. The question is which layer notices what, so nothing here has to be
 found by every layer; the exit status is non-zero if a fault is found by none of them. The first
 entry, `none`, is the RTL as it is: there every layer has to stay silent. --save writes
-results/faults.txt. Run through scripts/faults.sh.
+results/faults.txt. A run of every fault takes many hours; --part writes what one run found to a file,
+and --join makes results/faults.txt out of such files, if they cover every fault exactly once and all
+belong to the RTL in rtl/. Run through scripts/faults.sh.
 """
 import argparse
 import os
@@ -104,12 +107,48 @@ def rvfi(env, d):
 LAYERS = {"directed": directed, "random": random_programs, "rvfi": rvfi}
 
 
+def save(blocks):
+    (REPO / "results/faults.txt").write_text(
+        "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on\n"
+        f"# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
+        f"# after the first {BATCH} seeds with a failure. rvfi: the selection of riscv-formal checks in scripts/faults.py.\n"
+        f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(blocks) + "\n")
+
+
+def join(files):
+    """Puts the parts together. The verdicts are read again from the text."""
+    found = {}
+    for f in files:
+        head, body = f.read_text().split("\n", 1)
+        if head != f"rtl {provenance.rtl_tree()}":
+            raise SystemExit(f"faults.py: {f} belongs to {head}, not to the RTL in rtl/")
+        name = body.split(":", 1)[0]
+        if name not in FAULTS or name in found or len(re.findall(r"^    (?:directed|random|rvfi) ", body, re.M)) != len(LAYERS):
+            raise SystemExit(f"faults.py: {f} is not one complete result, or the second for its fault")
+        found[name] = body.rstrip("\n")
+    if set(found) != set(FAULTS):
+        raise SystemExit(f"faults.py: no result for {', '.join(sorted(set(FAULTS) - set(found)))}")
+    hits = {n: len(re.findall(r"^    \w+ +found ", b, re.M)) for n, b in found.items()}
+    if hits["none"] or re.search("no result|inconclusive", found["none"]):
+        raise SystemExit("faults.py: the RTL without a fault raised an alarm")
+    save([found[n] for n in FAULTS])
+    missed = [n for n, h in hits.items() if n != "none" and not h]
+    print(f"faults: {len(FAULTS) - 1} faults, {len(missed)} found by no layer {' '.join(missed)}")
+    return 1 if missed else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--layers", nargs="*", default=list(LAYERS), choices=list(LAYERS))
     ap.add_argument("--only", nargs="*", default=list(FAULTS), choices=list(FAULTS))
     ap.add_argument("--save", action="store_true")
+    ap.add_argument("--part", type=pathlib.Path)
+    ap.add_argument("--join", nargs="+", type=pathlib.Path)
     args = ap.parse_args()
+    if args.join:
+        return join(args.join)
+    if args.part and (len(args.only) != 1 or len(args.layers) < len(LAYERS)):
+        raise SystemExit("faults.py: --part is for one fault and every layer")
     if args.save and (len(args.only) < len(FAULTS) or len(args.layers) < len(LAYERS)):
         raise SystemExit("faults.py: --save needs every fault and every layer")
     text, missed, false_alarms = [], 0, 0
@@ -141,14 +180,12 @@ def main():
         block = "\n".join([f"{name}: {FAULTS[name]}", *rows])
         print(block, flush=True)
         text.append(block)
+        if args.part:
+            args.part.write_text(f"rtl {provenance.rtl_tree()}\n{block}\n")
         for x in ("sim", "rvfi"):                      # the logs of the summary stay
             shutil.rmtree(d / x, ignore_errors=True)
     if args.save and not false_alarms:
-        (REPO / "results/faults.txt").write_text(
-            "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on\n"
-            f"# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
-            f"# after the first {BATCH} seeds with a failure. rvfi: the selection of riscv-formal checks in scripts/faults.py.\n"
-            f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(text) + "\n")
+        save(text)
     print(f"faults: {len(set(args.only) - {'none'})} faults, {missed} found by no layer; {false_alarms} alarms without a fault")
     return 1 if missed or false_alarms else 0
 

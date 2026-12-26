@@ -1,0 +1,102 @@
+# Long jobs that are independent of each other, started by hand, one hosted runner each: place and
+# route runs, seeded faults, riscv-formal. They run the same scripts with the same pinned tools as on
+# the development machine; what they produce is attached to the run and, if it is reported, recorded
+# under results/ with the id of the RTL and of the run.
+name: batch
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        type: choice
+        required: true
+        options: [layout, faults, rvfi]
+      items:
+        description: >
+          JSON list of strings, one job each. layout: the arguments of "harden.py run"; faults: a fault
+          of scripts/faults.py; rvfi: a configuration of scripts/rvfi.py
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.item }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(inputs.items) }}
+    env:
+      ITEM: ${{ matrix.item }}
+      JOBS: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Name of the artifact
+        id: name
+        run: echo "name=${ITEM%% *}" >> "$GITHUB_OUTPUT"
+
+      # Simulators, compiler and Spike: the cache that ci.yml fills.
+      - name: Tool cache
+        if: inputs.kind != 'layout'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/tools/rvp
+            !~/tools/rvp/src
+            !~/tools/rvp/dl
+          key: tools-sim-${{ hashFiles('scripts/versions.env', 'scripts/setup.sh') }}
+
+      - name: Install tools
+        env:
+          KIND: ${{ inputs.kind }}
+        run: |
+          bash scripts/setup.sh --force apt
+          if [ "$KIND" = layout ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet    # room on the runner's disk
+            bash scripts/setup.sh nix librelane pdk
+          else
+            bash scripts/setup.sh verilator iverilog gcc spike osscad sources
+          fi
+          df -h /
+
+      # A layout that misses its timing target is a result like any other: the job fails only if there
+      # is no summary to pack.
+      - name: Layout
+        if: inputs.kind == 'layout'
+        run: |
+          mkdir out
+          read -ra args <<< "$ITEM"
+          bash scripts/harden.sh run "${args[@]}" || echo "not clean"
+          bash scripts/harden.sh show "${args[0]}"
+          bash scripts/harden.sh pack "${args[0]}" "out/${args[0]}.tar.gz"
+
+      - name: Seeded fault
+        if: inputs.kind == 'faults'
+        run: |
+          mkdir out
+          bash scripts/faults.sh --only "$ITEM" --part "$PWD/out/$ITEM.txt"
+
+      - name: riscv-formal
+        if: inputs.kind == 'rvfi'
+        run: |
+          mkdir out
+          bash scripts/rvfi.sh --configs "$ITEM" --save
+          cp "results/formal/rvfi_$ITEM.txt" out/
+
+      - name: Log of a flow that stopped
+        if: failure() && inputs.kind == 'layout'
+        run: tail -n 100 ~/work/rv32im-rtl2gds/full/*/log.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.kind }}-${{ steps.name.outputs.name }}
+          path: out/
+          retention-days: 90
