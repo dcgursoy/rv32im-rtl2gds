@@ -1,0 +1,72 @@
+FETCH_DEPTH=1 prof=default seeds=0..2999 failures=0
+   totals: {'redir_ex': 85684, 'flush_wb': 261643, 'same_cycle': 0, 'flush_after_redir': 6, 'redir_supp': 371, 'hold_redirect': 21413, 'rule5': 0, 'wt_used': 28576, 'capture': 1315, 'ldu': 644, 'csrhold': 128760, 'rsp_in_redirect': 43109, 'T_delayed': 105520, 'stale_xfer_same': 9778, 'redir_while_memwait': 368, 'md_done_memwait': 621, 'md_abort': 179, 'b2b_mem': 706, 'irq_dropped_taken': 4583, 'commits': 1019376, 'traps': 42289, 'irqs': 29818, 'dreq': 118141, 'redir_delayed': 105520, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 0}
+   maxima: {'max_out': 1, 'max_fifo': 1, 'of_ex': 0, 'of_wb': 2}
+   zero-wait imem runs: 614; redirects (no held request) whose target was not presented in the redirect cycle: 812 (EX: 0)
+   zero-wait imem AND dmem runs: 110; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=2 prof=default seeds=0..2999 failures=0
+   totals: {'redir_ex': 100701, 'flush_wb': 292688, 'same_cycle': 0, 'flush_after_redir': 118, 'redir_supp': 24942, 'hold_redirect': 85724, 'rule5': 26, 'wt_used': 23935, 'capture': 5011, 'ldu': 7148, 'csrhold': 615561, 'rsp_in_redirect': 145530, 'T_delayed': 38612, 'stale_xfer_same': 38136, 'redir_while_memwait': 2427, 'md_done_memwait': 3551, 'md_abort': 14422, 'b2b_mem': 8185, 'irq_dropped_taken': 4597, 'commits': 1196889, 'traps': 53752, 'irqs': 29688, 'dreq': 145434, 'redir_delayed': 38612, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 45315}
+   maxima: {'max_out': 2, 'max_fifo': 2, 'of_ex': 1, 'of_wb': 3}
+   zero-wait imem runs: 559; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 119; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=3 prof=default seeds=0..2999 failures=0
+   totals: {'redir_ex': 97358, 'flush_wb': 301618, 'same_cycle': 0, 'flush_after_redir': 152, 'redir_supp': 36792, 'hold_redirect': 103899, 'rule5': 32, 'wt_used': 22376, 'capture': 7456, 'ldu': 8354, 'csrhold': 726313, 'rsp_in_redirect': 199193, 'T_delayed': 18438, 'stale_xfer_same': 46435, 'redir_while_memwait': 4019, 'md_done_memwait': 3169, 'md_abort': 21109, 'b2b_mem': 11662, 'irq_dropped_taken': 4756, 'commits': 1236608, 'traps': 51800, 'irqs': 31156, 'dreq': 151734, 'redir_delayed': 18438, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 70789}
+   maxima: {'max_out': 3, 'max_fifo': 3, 'of_ex': 2, 'of_wb': 4}
+   zero-wait imem runs: 597; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 127; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=1 prof=fault seeds=0..2999 failures=0
+   totals: {'redir_ex': 107227, 'flush_wb': 279112, 'same_cycle': 0, 'flush_after_redir': 100, 'redir_supp': 1708, 'hold_redirect': 22825, 'rule5': 25, 'wt_used': 30858, 'capture': 1099, 'ldu': 732, 'csrhold': 129852, 'rsp_in_redirect': 47842, 'T_delayed': 116374, 'stale_xfer_same': 10173, 'redir_while_memwait': 632, 'md_done_memwait': 676, 'md_abort': 391, 'b2b_mem': 908, 'irq_dropped_taken': 4499, 'commits': 1022807, 'traps': 48719, 'irqs': 30422, 'dreq': 133783, 'redir_delayed': 116374, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 0}
+   maxima: {'max_out': 1, 'max_fifo': 1, 'of_ex': 0, 'of_wb': 2}
+   zero-wait imem runs: 570; redirects (no held request) whose target was not presented in the redirect cycle: 961 (EX: 0)
+   zero-wait imem AND dmem runs: 97; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {3: 10, 4: 65, 5: 2, 6: 3, 7: 1} worst=(7, 2640, 339)
+FETCH_DEPTH=2 prof=fault seeds=0..2999 failures=0
+   totals: {'redir_ex': 124775, 'flush_wb': 311985, 'same_cycle': 0, 'flush_after_redir': 825, 'redir_supp': 45107, 'hold_redirect': 94291, 'rule5': 130, 'wt_used': 19010, 'capture': 4059, 'ldu': 6306, 'csrhold': 609116, 'rsp_in_redirect': 158936, 'T_delayed': 38500, 'stale_xfer_same': 42303, 'redir_while_memwait': 5035, 'md_done_memwait': 3123, 'md_abort': 7285, 'b2b_mem': 9757, 'irq_dropped_taken': 4767, 'commits': 1165042, 'traps': 54413, 'irqs': 32504, 'dreq': 156251, 'redir_delayed': 38500, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 57238}
+   maxima: {'max_out': 2, 'max_fifo': 2, 'of_ex': 1, 'of_wb': 3}
+   zero-wait imem runs: 568; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 127; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {3: 2, 4: 16, 5: 3} worst=(5, 476, 287)
+FETCH_DEPTH=3 prof=fault seeds=0..2999 failures=0
+   totals: {'redir_ex': 130066, 'flush_wb': 324900, 'same_cycle': 0, 'flush_after_redir': 1065, 'redir_supp': 74692, 'hold_redirect': 112981, 'rule5': 150, 'wt_used': 17899, 'capture': 6078, 'ldu': 11051, 'csrhold': 707383, 'rsp_in_redirect': 227463, 'T_delayed': 20447, 'stale_xfer_same': 54202, 'redir_while_memwait': 6442, 'md_done_memwait': 3063, 'md_abort': 12411, 'b2b_mem': 13339, 'irq_dropped_taken': 4972, 'commits': 1225506, 'traps': 58343, 'irqs': 33524, 'dreq': 169020, 'redir_delayed': 20447, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 102630}
+   maxima: {'max_out': 3, 'max_fifo': 3, 'of_ex': 2, 'of_wb': 4}
+   zero-wait imem runs: 568; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 122; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=1 prof=csr seeds=0..2999 failures=0
+   totals: {'redir_ex': 91893, 'flush_wb': 309237, 'same_cycle': 0, 'flush_after_redir': 18, 'redir_supp': 410, 'hold_redirect': 24033, 'rule5': 0, 'wt_used': 12856, 'capture': 1030, 'ldu': 391, 'csrhold': 147656, 'rsp_in_redirect': 52717, 'T_delayed': 125930, 'stale_xfer_same': 10963, 'redir_while_memwait': 219, 'md_done_memwait': 372, 'md_abort': 78, 'b2b_mem': 550, 'irq_dropped_taken': 7192, 'commits': 1003884, 'traps': 20612, 'irqs': 46808, 'dreq': 87102, 'redir_delayed': 125930, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 0}
+   maxima: {'max_out': 1, 'max_fifo': 1, 'of_ex': 0, 'of_wb': 2}
+   zero-wait imem runs: 608; redirects (no held request) whose target was not presented in the redirect cycle: 600 (EX: 0)
+   zero-wait imem AND dmem runs: 123; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=2 prof=csr seeds=0..2999 failures=0
+   totals: {'redir_ex': 104213, 'flush_wb': 337791, 'same_cycle': 0, 'flush_after_redir': 68, 'redir_supp': 25838, 'hold_redirect': 95293, 'rule5': 30, 'wt_used': 12513, 'capture': 3512, 'ldu': 3123, 'csrhold': 723435, 'rsp_in_redirect': 174385, 'T_delayed': 41997, 'stale_xfer_same': 42593, 'redir_while_memwait': 1479, 'md_done_memwait': 2514, 'md_abort': 14092, 'b2b_mem': 5206, 'irq_dropped_taken': 7459, 'commits': 1136461, 'traps': 25473, 'irqs': 50005, 'dreq': 100478, 'redir_delayed': 41997, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 39693}
+   maxima: {'max_out': 2, 'max_fifo': 2, 'of_ex': 1, 'of_wb': 3}
+   zero-wait imem runs: 626; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 124; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=3 prof=csr seeds=0..2999 failures=0
+   totals: {'redir_ex': 104785, 'flush_wb': 350331, 'same_cycle': 0, 'flush_after_redir': 30, 'redir_supp': 37691, 'hold_redirect': 112333, 'rule5': 6, 'wt_used': 11337, 'capture': 4851, 'ldu': 6482, 'csrhold': 866806, 'rsp_in_redirect': 227689, 'T_delayed': 20468, 'stale_xfer_same': 54204, 'redir_while_memwait': 1112, 'md_done_memwait': 3172, 'md_abort': 22359, 'b2b_mem': 7994, 'irq_dropped_taken': 7896, 'commits': 1169234, 'traps': 26282, 'irqs': 51722, 'dreq': 106417, 'redir_delayed': 20468, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 64415}
+   maxima: {'max_out': 3, 'max_fifo': 3, 'of_ex': 2, 'of_wb': 4}
+   zero-wait imem runs: 643; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 135; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=1 prof=ctl seeds=0..2999 failures=0
+   totals: {'redir_ex': 152240, 'flush_wb': 299901, 'same_cycle': 0, 'flush_after_redir': 13, 'redir_supp': 598, 'hold_redirect': 23148, 'rule5': 0, 'wt_used': 23870, 'capture': 1050, 'ldu': 526, 'csrhold': 100984, 'rsp_in_redirect': 52491, 'T_delayed': 122524, 'stale_xfer_same': 10531, 'redir_while_memwait': 474, 'md_done_memwait': 324, 'md_abort': 164, 'b2b_mem': 618, 'irq_dropped_taken': 5137, 'commits': 1020255, 'traps': 25861, 'irqs': 32080, 'dreq': 97840, 'redir_delayed': 122524, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 0}
+   maxima: {'max_out': 1, 'max_fifo': 1, 'of_ex': 0, 'of_wb': 2}
+   zero-wait imem runs: 622; redirects (no held request) whose target was not presented in the redirect cycle: 595 (EX: 0)
+   zero-wait imem AND dmem runs: 135; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=2 prof=ctl seeds=0..2999 failures=0
+   totals: {'redir_ex': 163891, 'flush_wb': 328943, 'same_cycle': 0, 'flush_after_redir': 325, 'redir_supp': 59271, 'hold_redirect': 103116, 'rule5': 28, 'wt_used': 18994, 'capture': 4201, 'ldu': 4437, 'csrhold': 479919, 'rsp_in_redirect': 176584, 'T_delayed': 40935, 'stale_xfer_same': 48400, 'redir_while_memwait': 3649, 'md_done_memwait': 1996, 'md_abort': 14514, 'b2b_mem': 5636, 'irq_dropped_taken': 5574, 'commits': 1140485, 'traps': 29103, 'irqs': 34737, 'dreq': 112171, 'redir_delayed': 40935, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 76482}
+   maxima: {'max_out': 2, 'max_fifo': 2, 'of_ex': 1, 'of_wb': 3}
+   zero-wait imem runs: 582; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 131; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)
+FETCH_DEPTH=3 prof=ctl seeds=0..2999 failures=0
+   totals: {'redir_ex': 181495, 'flush_wb': 335701, 'same_cycle': 0, 'flush_after_redir': 159, 'redir_supp': 95379, 'hold_redirect': 117455, 'rule5': 19, 'wt_used': 21204, 'capture': 5697, 'ldu': 7743, 'csrhold': 533175, 'rsp_in_redirect': 268003, 'T_delayed': 21675, 'stale_xfer_same': 58571, 'redir_while_memwait': 5656, 'md_done_memwait': 3260, 'md_abort': 25148, 'b2b_mem': 8388, 'irq_dropped_taken': 5726, 'commits': 1192585, 'traps': 29908, 'irqs': 35027, 'dreq': 121839, 'redir_delayed': 21675, 'redir_delayed_ex': 0, 'ex_redir_out_or_hold': 147470}
+   maxima: {'max_out': 3, 'max_fifo': 3, 'of_ex': 2, 'of_wb': 4}
+   zero-wait imem runs: 601; redirects (no held request) whose target was not presented in the redirect cycle: 0 (EX: 0)
+   zero-wait imem AND dmem runs: 135; same count: 0
+   interrupt latency histogram (zero-wait both sides, program without mul/div): {} worst=(0, None, None)

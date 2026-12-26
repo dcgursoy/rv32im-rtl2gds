@@ -1,0 +1,94 @@
+== 5.3 throughput, one-cycle memory, straight-line code
+   FETCH_DEPTH=3: 300 instructions in 300 cycles (1.000 per cycle), max outstanding 1, max FIFO 1
+   FETCH_DEPTH=2: 200 instructions in 300 cycles (0.667 per cycle), max outstanding 1, max FIFO 1
+   FETCH_DEPTH=1: 100 instructions in 300 cycles (0.333 per cycle), max outstanding 1, max FIFO 1
+== 5.14 cycle costs: commit time of a marker instruction, event program minus baseline program
+   event                        5.14 |     D=3     D=2     D=1
+   taken JAL                       2 |       2       1       0
+   taken branch                    2 |       2       1       0
+   JALR                            2 |       2       1       0
+   load-use                        1 |       1       0       0
+   load, use at distance 2         0 |       0       0       0
+   back-to-back loads              0 |       0       0       0
+   mul                             4 |       4       3       2
+   div                            34 |      34      33      32
+   CSR                             3 |       3       2       1
+   CSR x2                          6 |       6       5       2
+   MRET                            4 |       4       3       2
+   FENCE.I                         4 |       4       3       2
+   exception                       4 |       4       3       2
+   interrupt                       5 |       5       5       5
+== 3.4 latency table: c = first cycle the request is visible, handler request presented in c + L
+   FETCH_DEPTH=3  (worst L = 7 in ('FENCE.I', 20))
+      CSR in EX                                                      L in [6]
+      CSR in MEM                                                     L in [5]
+      CSR in WB                                                      L in [4]
+      decode empty                                                   L in [4]
+      flush-class in EX (ecall@40!E11), instruction leaves decode [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in EX (fencei@40), instruction leaves decode       L in [7]
+      flush-class in EX (fencei@44), instruction leaves decode       L in [7]
+      flush-class in EX (fencei@80), instruction leaves decode       L in [7]
+      flush-class in EX (mret@40), instruction leaves decode         L in [7]
+      flush-class in MEM (ecall@40!E11), instruction leaves decode [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in MEM (fencei@40), flush-class in EX (fencei@44), instruction leaves decode L in [6]
+      flush-class in MEM (fencei@40), instruction leaves decode      L in [6]
+      flush-class in MEM (fencei@44), instruction leaves decode      L in [6]
+      flush-class in MEM (fencei@80), instruction leaves decode      L in [6]
+      flush-class in MEM (mret@40), instruction leaves decode        L in [6]
+      flush-class in WB (ecall@40!E11) [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in WB (fencei@40)                                  L in [5]
+      flush-class in WB (fencei@40), flush-class in MEM (fencei@44)  L in [5]
+      flush-class in WB (fencei@44)                                  L in [5]
+      flush-class in WB (fencei@80)                                  L in [5]
+      flush-class in WB (mret@40)                                    L in [5]
+      instruction leaves decode                                      L in [3]
+      load-use hold                                                  L in [4]
+      taken transfer in first EX cycle                               L in [5]
+   FETCH_DEPTH=2  (worst L = 7 in ('FENCE.I', 28))
+      CSR in EX                                                      L in [6]
+      CSR in MEM                                                     L in [5]
+      CSR in WB                                                      L in [4]
+      decode empty                                                   L in [4]
+      flush-class in EX (ecall@40!E11), instruction leaves decode [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in EX (fencei@40), instruction leaves decode       L in [7]
+      flush-class in EX (fencei@44), instruction leaves decode       L in [7]
+      flush-class in EX (fencei@80), instruction leaves decode       L in [7]
+      flush-class in EX (mret@40), instruction leaves decode         L in [7]
+      flush-class in MEM (ecall@40!E11), decode empty [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in MEM (fencei@40), decode empty                   L in [6]
+      flush-class in MEM (fencei@40), flush-class in EX (fencei@44), decode empty L in [6]
+      flush-class in MEM (fencei@44), decode empty                   L in [6]
+      flush-class in MEM (fencei@80), decode empty                   L in [6]
+      flush-class in MEM (mret@40), decode empty                     L in [6]
+      flush-class in WB (ecall@40!E11) [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in WB (fencei@40)                                  L in [5]
+      flush-class in WB (fencei@40), flush-class in MEM (fencei@44)  L in [5]
+      flush-class in WB (fencei@44)                                  L in [5]
+      flush-class in WB (fencei@80)                                  L in [5]
+      flush-class in WB (mret@40)                                    L in [5]
+      instruction leaves decode                                      L in [3]
+      load-use hold                                                  L in [4]
+      taken transfer in first EX cycle                               L in [5]
+      taken transfer in first EX cycle, decode empty                 L in [5]
+   FETCH_DEPTH=1  (worst L = 7 in ('FENCE.I', 52))
+      CSR in EX, decode empty                                        L in [6]
+      CSR in MEM, decode empty                                       L in [5]
+      CSR in WB                                                      L in [4]
+      decode empty                                                   L in [4, 5]
+      flush-class in EX (ecall@40!E11), decode empty [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in EX (fencei@40), decode empty                    L in [7]
+      flush-class in EX (fencei@44), decode empty                    L in [7]
+      flush-class in EX (fencei@80), decode empty                    L in [7]
+      flush-class in EX (mret@40), decode empty                      L in [7]
+      flush-class in MEM (ecall@40!E11), decode empty [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in MEM (fencei@40), decode empty                   L in [6]
+      flush-class in MEM (fencei@44), decode empty                   L in [6]
+      flush-class in MEM (fencei@80), decode empty                   L in [6]
+      flush-class in MEM (mret@40), decode empty                     L in [6]
+      flush-class in WB (ecall@40!E11) [exception first: MIE cleared, interrupt not taken] L in -
+      flush-class in WB (fencei@40)                                  L in [5]
+      flush-class in WB (fencei@44)                                  L in [5]
+      flush-class in WB (fencei@80)                                  L in [5]
+      flush-class in WB (mret@40)                                    L in [5]
+      instruction leaves decode                                      L in [3]
+      taken transfer in first EX cycle, decode empty                 L in [5]

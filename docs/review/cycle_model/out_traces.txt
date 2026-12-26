@@ -1,0 +1,46 @@
+== section 6 claim "a squashed instruction raises no redirect": load with a bus error, then JALR through x5
+   x5 has never been written (model: 0xDEADBEEC stands for the unknown value); dmem response after 3 cycle(s)
+   architectural check: pass
+  t=  19 ID=load@40      EX=alu@3c         MEM=alu@38         WB=alu@34         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=48+ irsp=44
+  t=  20 ID=jalr@44      EX=load@40        MEM=alu@3c         WB=alu@38         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=1+ drsp=- |  fifo=1 out=1 disc=0 ireq=4c+ irsp=48
+  t=  21 ID=alu@48       EX=jalr@44        MEM=load@40        WB=alu@3c         | irq_req=0 mip=000 MIE=0 mie=000 | mw=1 ew=0 iw=0 dreq=0 drsp=- | REDIR->deadbeec  fifo=1 out=1 disc=0 ireq=deadbeec+ irsp=4c
+  t=  22 ID=-            EX=jalr@44        MEM=load@40        WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=1 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=1 disc=0 ireq=deadbef0+ irsp=deadbeec
+  t=  23 ID=alu@deadbeec EX=jalr@44        MEM=load@40!E5     WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=E |  fifo=1 out=1 disc=0 ireq=deadbef4+ irsp=deadbef0
+  t=  24 ID=alu@deadbef0 EX=alu@deadbeec   MEM=jalr@44        WB=load@40!E5     | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- | FLUSH->400  fifo=1 out=1 disc=0 ireq=400+ irsp=deadbef4
+  t=  25 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=1 disc=0 ireq=404+ irsp=400
+  t=  26 ID=alu@400      EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=408+ irsp=404
+   fetch requests transferred: ['t=21 0xdeadbeec', 't=22 0xdeadbef0', 't=23 0xdeadbef4', 't=24 0x400']
+   commit log: [(24, 'exc', '0x40', 5), (29, 'ret', '0x400', None), (30, 'ret', '0x404', None)]
+== section 6 claim "a squashed instruction raises no redirect": load with a bus error, then JALR through x5
+   x5 has never been written (model: 0xDEADBEEC stands for the unknown value); dmem response after 1 cycle(s)
+   architectural check: pass
+  t=  19 ID=load@40      EX=alu@3c         MEM=alu@38         WB=alu@34         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=48+ irsp=44
+  t=  20 ID=jalr@44      EX=load@40        MEM=alu@3c         WB=alu@38         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=1+ drsp=- |  fifo=1 out=1 disc=0 ireq=4c+ irsp=48
+  t=  21 ID=alu@48       EX=jalr@44        MEM=load@40!E5     WB=alu@3c         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=E | REDIR->deadbeec  fifo=1 out=1 disc=0 ireq=deadbeec+ irsp=4c
+  t=  22 ID=-            EX=-              MEM=jalr@44        WB=load@40!E5     | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- | FLUSH->400  fifo=0 out=1 disc=0 ireq=400+ irsp=deadbeec
+  t=  23 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=1 disc=0 ireq=404+ irsp=400
+  t=  24 ID=alu@400      EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=408+ irsp=404
+  t=  25 ID=alu@404      EX=alu@400        MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=40c+ irsp=408
+  t=  26 ID=alu@408      EX=alu@404        MEM=alu@400        WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=410+ irsp=40c
+   fetch requests transferred: ['t=21 0xdeadbeec', 't=22 0x400']
+   commit log: [(22, 'exc', '0x40', 5), (27, 'ret', '0x400', None), (28, 'ret', '0x404', None)]
+== 5.3 rule 5 / H25: redirect, then commit flush while the target request is still held (imem not ready)
+   architectural check: pass  rule-5 events: 0
+  t=  20 ID=jal@44       EX=load@40        MEM=alu@3c         WB=alu@38         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=1+ drsp=- |  fifo=1 out=1 disc=0 ireq=4c irsp=48
+  t=  21 ID=alu@48       EX=jal@44         MEM=load@40!E5     WB=alu@3c         | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=E | REDIR->144  fifo=1 out=0 disc=0 ireq=4c(stale) irsp=-
+  t=  22 ID=-            EX=-              MEM=jal@44         WB=load@40!E5     | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- | FLUSH->400  fifo=0 out=0 disc=0 ireq=4c(stale) irsp=-
+  t=  23 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=0 disc=0 ireq=4c(stale) irsp=-
+  t=  24 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=0 disc=0 ireq=4c(stale) irsp=-
+  t=  25 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=0 disc=0 ireq=4c(stale)+ irsp=-
+  t=  26 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=1 disc=1 ireq=400+ irsp=4c
+  t=  27 ID=-            EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=0 out=1 disc=0 ireq=404+ irsp=400
+  t=  28 ID=alu@400      EX=-              MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=408+ irsp=404
+  t=  29 ID=alu@404      EX=alu@400        MEM=-              WB=-              | irq_req=0 mip=000 MIE=0 mie=000 | mw=0 ew=0 iw=0 dreq=0 drsp=- |  fifo=1 out=1 disc=0 ireq=40c+ irsp=408
+== 4.3 over-fetch with a one-cycle memory, FETCH_DEPTH=3: JAL at 0x40 (to 0x200), FENCE.I at 0x200
+   fetch requests transferred: 0@t1 4@t2 8@t3 c@t4 10@t5 14@t6 18@t7 1c@t8 20@t9 24@t10 28@t11 2c@t12 30@t13 34@t14 38@t15 3c@t16 40@t17 44@t18 48@t19 200@t20 204@t21 208@t22 20c@t23 210@t24 204@t25
+   EX redirect at t=20 by pc 0x40: 2 sequential words fetched beyond it
+   WB redirect at t=25 by pc 0x200: 4 sequential words fetched beyond it
+== H17: CSR instruction, then readers of its rd in a branch, a JALR and a mul (first EX cycle operands)
+   branch ops_first=('0x80000300', '0x0') (old x1=0x1000, CSR value 0x80000300)  check: pass
+   jalr   ops_first=('0x80000300', '0x0') (old x1=0x1000, CSR value 0x80000300)  check: pass
+   mul    ops_first=('0x80000300', '0x80000300') (old x1=0x1000, CSR value 0x80000300)  check: pass

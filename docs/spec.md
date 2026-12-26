@@ -2,18 +2,17 @@
 
 | | |
 |---|---|
-| Revision | 0.3 (draft for the owner's review) |
+| Revision | 1.0 (approved) |
 | Date | 2026-12-25 |
-| Status | No RTL exists. RTL work starts when this document is approved. |
+| Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
 reviewers work from. Where the RTL and this document disagree, one of them has a bug, and the
 fix is logged either in `docs/bugs.md` (the RTL was wrong) or in the changelog in section 16
 (the specification was wrong or changed).
 
-Sections 2 to 6 are normative. Sections 7 to 13 are plans. Section 14 lists the decisions most
-worth a second opinion and is the fastest way into a review; it moves out of this document at
-revision 1.0. Revisions 0.1 and 0.2 were each reviewed by independent reviewers who worked
+Sections 2 to 6 are normative. Sections 7 to 13 are plans. Section 14 lists the decisions a
+reasonable engineer could have made otherwise and is the fastest way into the document. Revisions 0.1 and 0.2 were each reviewed by independent reviewers who worked
 from the document alone, and their findings were checked by second reviewers (for 0.1, the
 findings of seven of the eight). Section 16 gives the numbers and what changed as a result.
 
@@ -58,7 +57,7 @@ number in square brackets; the references are in section 17.
 Both configurations instantiate the same `rvp_core`. The differences are module parameters and
 which top-level wrapper is used.
 
-| Parameter | Legal values | Meaning | FULL | TINY (provisional, section 10) |
+| Parameter | Legal values | Meaning | FULL | TINY (section 10) |
 |---|---|---|---|---|
 | `RV32E` | 0, 1 | 16 integer registers; register fields above 15 are illegal (section 3.1) | 0 | 1 |
 | `EXT_M` | 0, 1 | multiply/divide unit present; M opcodes legal. Legal with either value of `RV32E` | 1 | 0 |
@@ -1882,7 +1881,7 @@ run if it completes, and reported with its real scope.
 
 ### 9.2 TINY
 
-TINY follows the Tiny Tapeout project template for the shuttle the owner chooses (section 10):
+TINY follows the Tiny Tapeout project template for the chosen shuttle (section 10.4):
 fixed die from the tile template, pins and power straps as the template dictates, routing
 limited to the layers the shuttle allows. For the open shuttle [5]:
 
@@ -1907,10 +1906,11 @@ limited to the layers the shuttle allows. For the open shuttle [5]:
   and reset tests run a second time with the models' specify delays and the typical-corner
   SDF; a difference between the two runs is treated as a bug.
 
-## 10. TINY configuration (provisional)
+## 10. TINY configuration
 
-This section is a proposal. It becomes normative after the owner has seen the shuttle report
-and chosen a tile budget.
+The target and the tile budget are decided (section 10.4). Section 10.2 is the system to build.
+Its bridge is described by requirements, not yet designed; the design is written at the start
+of milestone M7 and recorded here before its RTL.
 
 ### 10.1 Shuttle facts (read on 2026-12-25 [5])
 
@@ -1960,7 +1960,7 @@ and chosen a tile budget.
 - GPIO: eight outputs, eight inputs, memory mapped. A UART can be bit-banged on them in
   software; a hardware UART transmitter is an option if area allows.
 
-**Address map** (provisional with the rest of this section). Address bits 31:26 must be zero
+**Address map.** Address bits 31:26 must be zero
 and bits 25:24 select the region. `RESET_PC` is the start of the flash.
 
 | Region | Addresses | Instruction interface | Data interface |
@@ -2027,15 +2027,19 @@ These are estimates from other people's measured results, not measurements of th
 - Trying a tile size costs nothing: the harden either closes or it does not. The first TINY
   place-and-route result replaces this section's estimates with a measurement.
 
-### 10.4 Decisions needed from the owner
+### 10.4 Decisions
 
-1. Whether TINY should target TTIHP27a (which fixes the PDK and puts a date of 2027-03-08 on
-   the TINY milestone), a later shuttle on another PDK, or no particular shuttle.
-2. The tile budget to design for: 12 tiles as planned, or a limit of 8, which would mean
-   leaving out the 64-bit counters or narrowing the timer and recording both in section 3.6
-   as departures from the privileged specification.
-3. Whether TINY should carry a hardware UART transmitter (optional).
-4. Submission needs a public repository under an Apache-2.0-compatible licence. The Tiny
+Taken on 2026-12-25, when the owner approved this document and accepted the recommendations made
+with it.
+
+1. TINY targets TTIHP27a, which fixes the PDK and puts a date of 2027-03-08 on the TINY
+   milestone. Whether to submit, and to pay for it, stays the owner's decision; nothing is
+   submitted or bought as part of this plan.
+2. The tile budget is 12, as 6x2 first and 3x4 as the alternative. The 64-bit counters and
+   the full timer stay in.
+3. No hardware UART transmitter. It is reconsidered after the first TINY place-and-route run
+   shows how much area is left.
+4. The repository is public under the Apache License 2.0, which submission needs. The Tiny
    Tapeout build runs LibreLane in a container by default; this machine has no container
    runtime in the Linux environment, so the local TINY builds will try the tool's
    non-container mode inside a second Nix environment built from the LibreLane 3.1.0 tag
@@ -2080,18 +2084,18 @@ criterion.
 | | Milestone | Scope | Exit criteria |
 |---|---|---|---|
 | M0 | Specification | | This document approved by the owner. Tool environment rebuilt from the setup script; self-test and environment check pass. |
-| M1 | Base ISA | RV32I and FENCE.I, without the SYSTEM opcode; both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing. The device under test is `rvp_core` (section 8.1). | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, the FENCE.I half of H14, H15, H19 to H23, H25 and H26 pass, in both memory modes or as the applicability table of section 8.2 says for rows that need wait states, each with its cover point hit. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. If TINY targets the open shuttle: the unmodified Tiny Tapeout template project hardens, packages and passes the precheck and its gate-level test locally with the shuttle's LibreLane version, and the host route that worked is recorded. Independent review done and findings closed. |
+| M1 | Base ISA | RV32I and FENCE.I, without the SYSTEM opcode; both memory interfaces, the full pipeline control including exception carriers and the commit flush, the trace port, both configurations. There are no CSRs yet, so a trap restarts at address 0 and records nothing. The device under test is `rvp_core` (section 8.1). | Lint clean. Unit tests pass. Directed tests for H1 to H7, H9 to H12, the FENCE.I half of H14, H15, H19 to H23, H25 and H26 pass, in both memory modes or as the applicability table of section 8.2 says for rows that need wait states, each with its cover point hit. Per-retirement lockstep with Spike runs (if linking Spike as a library proves impossible, the fallback is comparison against Spike's trace after the run, and the write-up says so). `rv32ui` (FULL, project start-up header) and the ACT4 I suite (configuration without CSRs) pass; applicability table complete for both; TINY architecture-test route decided. riscv-formal `insn`, `reg`, `pc_fwd`, `ill`, `fault` and bus checks, and the interface and S1 properties, pass. Base-ISA random profiles pass. A synthesis-only flow run is recorded as a sanity check. The unmodified Tiny Tapeout template project hardens, packages and passes the precheck and its gate-level test locally with the shuttle's LibreLane version, and the host route that worked is recorded. Independent review done and findings closed. |
 | M2 | M extension | `rvp_muldiv` | Unit tests, the reduced-width equivalence checks and exhaustive simulations of section 8.4 pass. `rv32um` and the ACT4 M and Zmmul suites (under the same project start-up header and configuration without CSRs as in M1) and the riscv-formal M checks pass. H8 and H24 tests pass. Latency table of section 5.11 confirmed or corrected. Review. |
 | M3 | Traps | CSRs, all exceptions with their CSR effects, the three interrupts, timer, MRET, WFI; `rvp_full_top` with the address decode and the synchronisers | Directed trap and interrupt tests and H13, the MRET half of H14, H16 to H18 pass. Timer unit tests pass. The ACT4 Zicsr, Zifencei and privileged groups and `rv32mi` under the stock environment pass, per the applicability table. Lockstep with interrupts and random profiles with traps pass. CSR, trap and interrupt properties pass. Privileged-version row of section 2 settled. Review. |
 | M4 | Formal | Depth calibration, induction attempts, both configurations | Every riscv-formal check and every project property passes, each labelled bounded (depth) or proven (engine, k) in `docs/formal.md`, with cover results. Seeded-fault table for the formal layer recorded. |
 | M5 | Coverage | Random regression, coverage, benchmarks | The fixed-seed random regression passes with its seed count recorded. Code and functional coverage collected; every hole explained in `docs/coverage.md`. Seeded-fault results recorded. CoreMark and Dhrystone numbers in `results/` with valid checksums. The baseline for physical design is tagged. |
 | M6 | FULL GDS | | A signoff-clean macro as defined in section 9.1. Sweep table. At least three counted path-driven RTL changes with their clusters. Gate-level pass criteria met. Power numbers. `docs/formal.md`, `docs/coverage.md` and the results regenerated on the final RTL commit, with its hash recorded. Review of the RTL changes. |
-| M7 | TINY GDS | After the owner's sizing decision | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. `docs/formal.md` and `docs/coverage.md` regenerated for the final TINY parameters on the final commit, with its hash recorded; the bounded check at the bridge boundary has a PASS marker. Nothing is submitted. |
+| M7 | TINY GDS | The bridge, GPIO and Tiny Tapeout wrapper of section 10 | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. `docs/formal.md` and `docs/coverage.md` regenerated for the final TINY parameters on the final commit, with its hash recorded; the bounded check at the bridge boundary has a PASS marker. Nothing is submitted. |
 | M8 | Write-up | | README with block diagram, layout image, results table and limitations; `docs/interview.md`; three resume bullets that use only numbers found in `results/`. |
 
 Every milestone ends with: all earlier tests still passing, `PROGRESS.md` updated, a commit.
-Work continues from one milestone to the next without waiting, except at M0 (this review),
-at the TINY sizing decision, and for anything that costs money.
+Work continues from one milestone to the next without waiting, except for anything that costs
+money, needs an account or submits to a shuttle.
 
 ## 13. Repository layout and commands
 
@@ -2124,11 +2128,11 @@ Run-time budgets in this document refer to the development machine: a laptop wit
 hardware threads and 15 GB of memory available to the Linux environment (`PROGRESS.md` has the
 details).
 
-## 14. Decisions for review
+## 14. Design decisions
 
 The choices where a reasonable engineer could choose otherwise. The section in brackets has
-the detail. This list moves to the changelog, with the owner's decisions and their date, at
-revision 1.0.
+the detail and section 15 the alternatives. The owner approved all sixteen on 2026-12-25
+without changes. A later change to any of them is recorded in section 16 with its reason.
 
 1. **Commit in WB; CSR instructions are serialised by holding decode** (5.2). Three cycles
    per CSR instruction with the three-entry FIFO, no CSR forwarding, nothing fetched twice.
@@ -2151,7 +2155,7 @@ revision 1.0.
     combinational input dependence.
 11. **Timer inside the macro at the CLINT addresses** (5.13, 4.8), at the price of a decode
     behind the EX adder.
-12. **FULL on sky130; TINY on the shuttle the owner chooses** (9, 10).
+12. **FULL on sky130; TINY on the open Tiny Tapeout shuttle, IHP SG13CMOS5L** (9, 10).
 13. **A restricted SystemVerilog subset accepted by all tools without a converter**,
     established by a self-test (7).
 14. **Random program generator written for this project**, qualified by seeded faults (8.3,
@@ -2194,6 +2198,7 @@ revision 1.0.
 | 0.1 | 2026-12-25 | First draft. |
 | 0.2 | 2026-12-25 | After independent review of 0.1 (eight reviewers, 93 findings; the 78 findings of seven reviewers were each checked by a second reviewer, 61 confirmed and 17 confirmed in part, and the second reviewers added 11; the 15 findings of the interview-defence reviewer were not second-checked; the findings table is `docs/review/spec-rev0.1-findings.tsv`) and after the tool self-test. Changes to the design: CSR instructions are serialised by a hold in decode instead of a commit flush; the interrupt decision is made once in decode and no longer re-checked at commit; outstanding fetch requests are capped at `FETCH_DEPTH` including discarded ones, with rules for events in the same cycle; a fetch-enable flop keeps the request low in reset; the EX redirect is suppressed behind a flush-class instruction; forwarding sources are registers only; the multiply/divide unit's behaviour under `mem_wait` is defined; the hazard table is renumbered and extended from H1 to H20 to H1 to H26; `FETCH_DEPTH` is limited to 1 to 3; `rvp_full_top` gets an interface definition and a synchronised-reset output; TINY keeps the 64-bit counters and timer (`CNT_WIDTH` removed); `MD_WIDTH` added. Corrections: interrupt latency stated as a table; the trace port defined in full; section 2 made normative with legal values; reset domain and area arithmetic; coding rules from measurements. Plans: reference-model reconciliation table, applicability rule, checker self-tests, corrected riscv-formal descriptions and depth minimums, milestone exit criteria that can only be met by passing results, SDC contents, two Fmax quantities, expanded signoff definition, noise method with equivalent variants, baseline tagging; the statement about what the Tiny Tapeout flow enforces was wrong and is corrected; TINY size estimate redone. |
 | 0.3 | 2026-12-25 | After a second independent review, of 0.2 (six reviewers, 56 findings, every one checked by a second reviewer: 50 confirmed, 6 confirmed in part, none rejected; no blocker, 13 major, several of them the same point seen by more than one reviewer; `docs/review/spec-rev0.2-findings.tsv`). Three reviewers wrote cycle models of the control rules and ran them against random programs; none found an architectural error (the largest run: 36,000 programs over the three FIFO depths and four bus timing modes, no failure, and seven seeded rule faults all detected). The design is unchanged. Corrections to normative text: the interrupt latency table and its precondition (a request can be withdrawn by an instruction already past decode); rule P8 now requires slaves to be reset with the core; P7 is a rule for the core; one way of counting cycles after reset; the over-fetch bounds are `FETCH_DEPTH` - 1 and + 1; the statement that a squashed instruction raises no redirect has one exception, with a software rule that follows from it; the cycle costs hold for `FETCH_DEPTH` = 3 only, and the other depths are stated; `mtime` and counter writes, `mtval` sources, the load-use hold, the write-through value under a CSR instruction and the redirect flag are made unambiguous; a redirect and a commit flush cannot coincide. Plans: the riscv-formal checks `csrc_inc`, `csrc_zero` and `csrc_const` are replaced by project-owned properties (the first fails on a correct core, the second cannot fail, the third lacks trace groups); FENCE.I moves to M1 so that `rv32ui` can pass there; TINY runs with both FIFO depths from M1; parameter sweep; per-corner virtual clock latency; numeric design-rule limits; TINY gate-level recipe; TINY address map; the Tiny Tapeout template is tried locally in M1. Coding rules from new measurements: `bind`, two assertion forms and assertions in asynchronous-reset blocks are rejected by one tool or another; the assertion form, the parameter check, `casez` and signed multiplication are now in the self-test. The count of the first review is corrected (93 findings, not 86). |
+| 1.0 | 2026-12-25 | Approved by the owner without changes to the design. Decisions of section 10.4 recorded: TTIHP27a, 12 tiles, no UART transmitter, public repository under Apache-2.0. The edits of revision 0.3 were not reviewed again independently; the RTL reviews of M1 to M3, which work from this document, cover them. The cycle model of the largest review run is kept in `docs/review/cycle_model/`. |
 
 ## 17. References
 

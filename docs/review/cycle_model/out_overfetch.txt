@@ -1,0 +1,7 @@
+== 4.3 over-fetch: words fetched sequentially beyond the redirecting instruction (worst over timing sweeps)
+   FETCH_DEPTH=3: beyond a taken transfer: max 2 words (4.3 says at most 3)  (14, 'jal', 78)
+                  beyond a trap, MRET or FENCE.I: max 4 words (4.3 says at most 5)  (0, 'mis', 57)
+   FETCH_DEPTH=2: beyond a taken transfer: max 1 words (4.3 says at most 2)  (14, 'jal', 87)
+                  beyond a trap, MRET or FENCE.I: max 3 words (4.3 says at most 4)  (2, 'mis', 30)
+   FETCH_DEPTH=1: beyond a taken transfer: max 0 words (4.3 says at most 1)  None
+                  beyond a trap, MRET or FENCE.I: max 2 words (4.3 says at most 3)  (41, 'ecall', 69)

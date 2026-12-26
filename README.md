@@ -4,11 +4,13 @@ A five-stage RV32IM RISC-V core written from scratch in SystemVerilog, to be ver
 simulation, lockstep comparison against a reference model and bounded formal checks, and
 taken through an open-source RTL-to-GDS flow in two configurations built from one codebase.
 
-**Status: specification stage.** There is no RTL and there are no results yet. What exists:
+**Status: work in progress.** The specification is approved and the RTL is being written.
+There are no results yet. What exists:
 
 | | |
 |---|---|
-| [docs/spec.md](docs/spec.md) | The specification the RTL will be written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans. Under review. |
+| [docs/spec.md](docs/spec.md) | The specification the RTL will be written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans. |
+| [docs/review/](docs/review) | Findings of the two independent reviews of the specification, with verdicts, and a reviewer's cycle model of the control rules. |
 | [scripts/setup.sh](scripts/setup.sh) | Rebuilds the whole tool environment from pinned versions ([scripts/versions.env](scripts/versions.env)). |
 | [PROGRESS.md](PROGRESS.md) | Where the work stands and how to resume it. |
 | [docs/bugs.md](docs/bugs.md) | The bug log (empty until there is something to break). |
@@ -34,3 +36,7 @@ Exact versions and commits are in [scripts/versions.env](scripts/versions.env).
 bash scripts/setup.sh      # Ubuntu 24.04, about an hour, about 12 GB
 make env                   # print what is installed and compare with the pins
 ```
+
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE).

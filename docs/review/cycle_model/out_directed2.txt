@@ -1,0 +1,23 @@
+== H22: taken jump in EX held by mem_wait: cost of the jump on top of the wait (5.10 says "2 plus the wait")
+   response delayed by 0: wait alone costs 0, wait + taken jump costs 2  -> jump adds 2
+   response delayed by 1: wait alone costs 1, wait + taken jump costs 2  -> jump adds 1
+   response delayed by 2: wait alone costs 2, wait + taken jump costs 2  -> jump adds 0
+   response delayed by 3: wait alone costs 3, wait + taken jump costs 3  -> jump adds 0
+   response delayed by 4: wait alone costs 4, wait + taken jump costs 4  -> jump adds 0
+   response delayed by 5: wait alone costs 5, wait + taken jump costs 5  -> jump adds 0
+== 5.2: interrupt round trip, handler = 5 CSR instructions + MRET (spec: 24 lost cycles)
+   FETCH_DEPTH=3: lost cycles over all arrival times: [24]
+   FETCH_DEPTH=2: lost cycles over all arrival times: [23, 24]
+   FETCH_DEPTH=1: lost cycles over all arrival times: [24]
+== cycle costs at FETCH_DEPTH 2 and 1 as a function of where the instruction sits in the fetch pattern
+   FETCH_DEPTH=3: taken JAL [2]; CSR [3]; FENCE.I [4]; mul [4]; load-use [1]
+   FETCH_DEPTH=2: taken JAL [1]; CSR [2]; FENCE.I [3]; mul [3]; load-use [0]
+   FETCH_DEPTH=1: taken JAL [0]; CSR [1]; FENCE.I [2]; mul [2]; load-use [0]
+== 5.3: "With FETCH_DEPTH = 1 the target waits for the response of a request already in flight"
+   imem zero   dmem zero : EX redirects  10170, of which found a request outstanding or held: 0; commit flushes  29027, of which: 0
+   imem zero   dmem rand : EX redirects  18413, of which found a request outstanding or held: 0; commit flushes  56451, of which: 374
+   imem serial dmem zero : EX redirects  11237, of which found a request outstanding or held: 0; commit flushes  32267, of which: 32267
+   imem rand   dmem rand : EX redirects  12291, of which found a request outstanding or held: 0; commit flushes  36862, of which: 19840
+== redirect and commit flush: same cycle / consecutive cycles (5.3 "WB has priority", 5.8, 8.5, H25)
+   same cycle: 0
+   commit flush one cycle after an EX redirect, by what committed: {('exc', 7, 'exc'): 341, ('exc', 5, 'exc'): 598}

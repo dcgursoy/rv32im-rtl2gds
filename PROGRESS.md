@@ -7,27 +7,33 @@ reading the conversation that produced the work so far.
 
 | Milestone | State | Evidence |
 |---|---|---|
-| M0 Specification | `docs/spec.md` rev 0.3. Rev 0.1 was reviewed independently (eight reviewers, 93 findings, 78 of them second-checked) and rewritten as rev 0.2; rev 0.2 was reviewed again (six reviewers, 56 findings, all second-checked, no blocker) and corrected as rev 0.3. The rev 0.3 edits themselves have not been through another independent review. **Waiting for the owner's review.** No RTL may be written before approval. | `docs/spec.md`, `docs/review/spec-rev0.1-findings.tsv`, `docs/review/spec-rev0.2-findings.tsv` |
+| M0 Specification | **Done.** `docs/spec.md` rev 1.0, approved by the owner on 2026-12-25 without changes. Rev 0.1 and 0.2 were reviewed independently (93 and 56 findings). The rev 0.3 edits were not reviewed again; the RTL reviews cover them. | `docs/spec.md`, `docs/review/` |
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
-| M1 Base ISA | not started | |
+| M1 Base ISA | **next** | |
 | M2 M extension | not started | |
 | M3 Traps | not started | |
 | M4 Formal | not started | |
 | M5 Coverage | not started | |
 | M6 FULL GDS | not started | |
-| M7 TINY GDS | not started; needs the sizing decision below | |
+| M7 TINY GDS | not started | |
 | M8 Write-up | not started | |
 
-## Decisions waiting for the owner
+## Decisions taken by the owner (2026-12-25)
 
-1. Approval of `docs/spec.md`. Section 14 lists the sixteen choices most worth a second
-   opinion.
-2. Tiny Tapeout (spec section 10): whether TINY targets the open shuttle (TTIHP27a, IHP
-   SG13CMOS5L, deadline 2027-03-08 20:00 UTC, EUR 80 per tile), a later one, or none; and the
-   tile budget. The estimate is 12 tiles (6x2 or 3x4); 8 tiles would mean dropping things the
-   privileged specification requires. Nothing is bought or submitted by the assistant.
-3. Whether the repository goes to GitHub, and whether public or private. (A Tiny Tapeout
-   submission needs a public repository under an Apache-2.0-compatible licence.)
+- Spec rev 1.0 approved, all sixteen choices of section 14 included.
+- TINY targets TTIHP27a (IHP SG13CMOS5L, deadline 2027-03-08 20:00 UTC) at 12 tiles, 6x2
+  first. No UART transmitter for now. Nothing is bought or submitted without the owner.
+- The repository is public, under the Apache License 2.0.
+- Work goes on through the milestones without waiting for approval. Where a choice comes up,
+  the recommended option is taken and recorded in the table below. Only three things wait for
+  the owner: anything that costs money, needs a new account, or submits to a shuttle.
+
+## Choices made without asking
+
+| Date | Choice | Reason |
+|---|---|---|
+| 2026-12-25 | No hardware UART transmitter in TINY | Optional; area is the open question, and a UART can be bit-banged on the GPIO |
+| 2026-12-25 | Apache-2.0 instead of MIT | Tiny Tapeout requires an Apache-2.0-compatible licence, and it carries a patent grant |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 
@@ -110,12 +116,10 @@ random programs through the models without finding an architectural error. What 
 
 1. Read `docs/spec.md` (the contract) and this file.
 2. `make env` inside WSL to confirm the tools are still there.
-3. If the spec is approved: start M1 (spec section 12 has scope and exit criteria). The first
-   steps of M1 are the applicability table for riscv-tests and the architecture tests (spec
+3. Continue with the first milestone that is not done (spec section 12 has scope and exit
+   criteria). The first steps of M1 are the applicability table for riscv-tests and the architecture tests (spec
    8.2), pinning the riscv-tests commits, turning the Spike stepping self-test into the
-   lockstep checker (spec 8.1), and, if TINY targets the open shuttle, the local run of the
-   unmodified Tiny Tapeout template.
-4. If the spec is not yet approved: nothing else may start.
+   lockstep checker (spec 8.1), and the local run of the unmodified Tiny Tapeout template.
 
 ## Working rules (from the project brief)
 
@@ -143,3 +147,5 @@ random programs through the models without finding an architectural error. What 
   as rev 0.3. The self-test grew to 30 steps: stepping Spike as a library, the assertion
   form, the parameter check, seeded-fault and cover runs. Stopped for the owner's spec review
   and the TINY sizing decision.
+- 2026-12-25: The owner approved the specification (rev 1.0), chose TTIHP27a at 12 tiles and a
+  public repository, and asked for the work to go on without approval stops.
