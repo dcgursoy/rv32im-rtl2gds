@@ -25,3 +25,4 @@ tiny1,tiny2	code	^rvp_(core|decode)\.sv:\d+:\d+ toggle (md_done|md_result\[\d+\]
 tiny1,tiny2	code	^rvp_(csr|decode)\.sv:\d+:\d+ expression \(RV32E==0\)	parameter of this configuration	RV32E is a parameter.
 tiny1,tiny2	code	^rvp_(core|decode)\.sv:\d+:\d+ toggle (id_)?(rs1|rs2|rd)(_o)?\[4\]	parameter of this configuration	RV32E has 16 registers: an instruction that names a higher one becomes a carrier, which names none.
 tiny1	code	^rvp_fetch\.sv:\d+:\d+ (line|branch) .*\| (for \(int i = 1; i < FETCH_DEPTH|if \(push_idx == CW'\(i\)\))	parameter of this configuration	With one fetch entry there is no entry to shift from and no second one to choose.
+full	code	^rvp_muldiv\.sv:\d+:\d+ toggle mul_carry\[[01]\]	constant by design	The last carry-save level moves its carries one place up, and of its three rows only one can have bit 0 set, so there is no carry into bit 1 either.
