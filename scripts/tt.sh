@@ -95,7 +95,8 @@ step precheck  precheck
 if [[ $SAVE -eq 1 ]]; then
   mkdir -p "$RVP_REPO/results/tiny"
   {
-    echo "# Written by scripts/tt.sh. Tiny Tapeout build steps for project '$NAME', run locally."
+    where="locally"; [ -z "${GITHUB_ACTIONS:-}" ] || where="on a hosted runner, by this script and not by the shuttle's action"
+    echo "# Written by scripts/tt.sh. Tiny Tapeout build steps for project '$NAME', run $where."
     echo "# LibreLane $TT_LIBRELANE_VERSION (Nix), $PDK at ${PDK_IHP_COMMIT:0:12}, tt-support-tools ${TT_TOOLS_COMMIT:0:12}"
     [[ "$NAME" != template ]] || echo "# ttihp-verilog-template ${TT_TEMPLATE_COMMIT:0:12}, unmodified except for the empty text fields of info.yaml"
     cat "$LOG/summary"
