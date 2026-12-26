@@ -116,6 +116,9 @@ jobs:
           mkdir -p out
           git status --porcelain results | cut -c4- | tar -czf out/results.tar.gz -T -
           tar -tzf out/results.tar.gz
+          # The layout of TINY and the logs of the test on it, or a late failure would cost the whole run.
+          cd ~/work/rv32im-rtl2gds/tt/rv32e 2>/dev/null &&
+            tar -czf "$GITHUB_WORKSPACE/out/tt.tar.gz" $(ls -d tt_submission runs/wokwi/final/sdf gates/*.log 2>/dev/null) || true
 
       - name: Log of a flow that stopped
         if: failure() && inputs.kind == 'layout'

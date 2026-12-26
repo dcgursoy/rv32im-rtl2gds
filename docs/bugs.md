@@ -94,6 +94,18 @@ Each entry has the same five parts:
 - **Why it escaped:** the bridge's first unit test used a memory model written along with the bridge. It
   had the same reading of the data sheet.
 
+## 10. The gate-level test of TINY stopped now and then (2026-12-26, M7)
+
+- **Symptom:** on a hosted runner the run with the delays of the layout left no record of the outputs,
+  and `make tt-rv32e` failed after a clean layout. The log says "cannot create regular file
+  '../info.yaml': File exists". The same script had passed before.
+- **Root cause:** `scripts/tt_gates.sh` starts three simulations side by side, and each of them copied the
+  same file into their common parent directory. If two copies start together, one can fail, and
+  `set -e` ends that run before the simulation.
+- **Fix:** the script copies the file once, before it starts the runs.
+- **Caught by:** the check for a run without a record, which is a failure and not an empty comparison.
+- **Why it escaped:** it depends on the timing of the processes, and the copy had always won.
+
 Problems found in the specification before any RTL existed are not bugs in this sense. They
 are recorded in the changelog at the end of `docs/spec.md`.
 

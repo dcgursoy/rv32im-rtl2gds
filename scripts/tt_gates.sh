@@ -17,12 +17,12 @@ export PDK_ROOT PDK="$TT_PDK" PATH="$RVP_TOOLS/tt/test/venv/bin:$PATH"
 rm -rf "$G"; mkdir -p "$G"
 cp "$P"/test/*.{sv,v,py,hex} "$G/"; cp "$RVP_REPO/flow/tiny/test/Makefile" "$G/"
 cp "$P"/tt_submission/*.v "$G/gate_level_netlist.v"
+ln -s "$P/src" "$G/src"; cp "$P/info.yaml" "$G/"      # the Makefile looks for them in the parent directory
 SDF="$(ls "$P"/runs/wokwi/final/sdf/nom_typ_*/*.sdf)"
 
 run() ( # NAME OPTION...
   local name="$1"; shift
   mkdir "$G/$name"; cd "$G/$name"; cp ../*.{sv,v,py,hex} ../Makefile .
-  ln -s "$P/src" ../src 2>/dev/null || true; cp "$P/info.yaml" ..
   make "$@" PLUSARGS="+pins=$G/$name.pins" > "$G/$name.log" 2>&1 || true
   python -m cocotb_tools.check_results results.xml >> "$G/$name.log" 2>&1
 )
