@@ -9,6 +9,8 @@ capacitance or antenna violations. This script
 
   - runs KLayout's XOR, rule deck and antenna deck on the layout the build made;
   - reads every count that "signoff clean" needs (section 9.1), at the three corners of the PDK;
+  - reads the timing reports of each corner: recovery and removal, inputs without a delay, endpoints
+    without a constraint, clocks and loops, and nets without parasitics, which have to drive nothing;
   - looks at the final netlist: every flop has a reset, and no latch exists.
 
 Anything that is not zero or is missing is listed, and the exit status is 0 only if the list is empty.
@@ -68,6 +70,41 @@ def flops(netlist):
     return found
 
 
+def loads(netlist):
+    """{instance/pin or port: how many other pins and ports are on its net} of the final netlist."""
+    text, nets, where = netlist.read_text(), {}, {}
+    for inst, pins in re.findall(r"^\s*sg13cmos5l_\w+ (\S+) +\((.*?)\);", text, re.M | re.S):
+        for pin, net in re.findall(r"\.(\w+)\(\s*(.*?)\s*\)", pins, re.S):
+            nets[net] = nets.get(net, 0) + 1
+            where[f"{inst}/{pin}"] = net
+    ports = set(re.findall(r"^\s*(?:input|output|inout)\s+(?:\[[^]]*\]\s*)?(\w+);", text, re.M))
+    outside = {net for net in nets if net.split("[")[0] in ports} | set(re.findall(r"^\s*assign \S+ = (\S+?)\s*;", text, re.M))
+    return {**nets, **{pin: nets[net] - 1 + (net in outside) for pin, net in where.items()}}
+
+
+def timing_reports(sta, corner, load):
+    """(what the reports of one corner say, everything in them that has to be explained)."""
+    bad, said = [], []
+    for kind, report in (("recovery", "max.rpt"), ("removal", "min.rpt")):
+        slacks = [float(v) for v in re.findall(r"^Path Group: asynchronous$.*?(-?[\d.]+)\s+slack", (sta / corner / report).read_text(), re.M | re.S)]
+        said.append(f"{kind} {min(slacks):.3f} ns" if slacks else f"no {kind} path")
+        if not slacks or min(slacks) < 0:
+            bad.append(f"worst {kind} slack at {corner}: {min(slacks) if slacks else 'no path'}")
+    text = (sta / corner / "checks.rpt").read_text()
+    if "check_setup" not in text:
+        return said, bad + [f"no check_setup report at {corner}"]
+    warnings = text[text.rindex("check_setup"):].split("\n", 2)[2].strip()
+    said.append(f"{len(warnings.splitlines())} lines of warnings from check_setup")
+    bad += [f"check_setup at {corner}: {line.strip()}" for line in warnings.splitlines()]
+    found = re.search(r"^Found (\d+) unannotated drivers\.\n(.*?)^Found (\d+) partially unannotated drivers\.", text, re.M | re.S)
+    drivers = re.findall(r"^ (\S+)$", found.group(2), re.M) if found else []
+    if not found or found.group(3) != "0" or len(drivers) != int(found.group(1)):
+        bad.append(f"parasitics at {corner}: not complete, or no report")
+    driving = [p for p in drivers if load.get(p, 0) > 0]
+    said.append(f"{len(drivers)} drivers without parasitics, {len(driving)} of them with a load")
+    return said, bad + [f"no parasitics at {p} at {corner}" for p in driving]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("name", nargs="?", default="rv32e")
@@ -104,13 +141,17 @@ def main():
     zero("design__lint_error__count", "lint errors")
     zero("design__lint_warning__count", "lint warnings")
     zero("design__inferred_latch__count", "inferred latches")
+    nl = next((d / "tt_submission").glob("*.v"))
+    sta, load = sorted((d / "runs/wokwi").glob("*-openroad-stapostpnr"), key=lambda p: int(p.name.split("-")[0]))[-1], loads(nl)
     for c in CORNERS:
         row = [m.get(f"timing__{k}__ws__corner:{c}") for k in ("setup", "hold")]
         counts = [m.get(f"design__{k}_violation__count__corner:{c}") for k in ("max_slew", "max_cap", "max_fanout")]
         text.append(f"  {c:22s} setup {row[0]} ns, hold {row[1]} ns, slew {counts[0]}, capacitance {counts[1]}, fanout {counts[2]}")
         bad += [f"worst {k} slack at {c}: {v}" for k, v in zip(("setup", "hold"), row) if v is None or v < 0]
-        bad += [f"{k} violations at {c}: {v}" for k, v in zip(("slew", "capacitance"), counts) if v != 0]
-    nl = next((d / "tt_submission").glob("*.v"))
+        bad += [f"{k} violations at {c}: {v}" for k, v in zip(("slew", "capacitance", "fanout"), counts) if v != 0]
+        said, problems = timing_reports(sta, c, load)
+        text.append(f"  {'':22s} " + ", ".join(said))
+        bad += problems
     kinds = flops(nl)
     text.append("  sequential cells: " + ", ".join(f"{v} {k}" for k, v in sorted(kinds.items())))
     bad += [f"sequential cells without a reset: {v} {k}" for k, v in kinds.items() if not re.match(r"sg13cmos5l_s?dfr", k)]

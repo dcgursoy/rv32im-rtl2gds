@@ -88,11 +88,13 @@ LEF gives 0.09 to 0.10. More margin alone did not help (a second layout, `FETCH_
 shuttle's steps, and then two scripts of this project.
 
 - `scripts/tt_signoff.py` runs KLayout's full rule deck and antenna deck and the comparison of the two
-  GDS writers, and requires zero for every count of spec section 9.1, slew and capacitance included. The
+  GDS writers, and requires zero for every count of spec section 9.1, slew, capacitance and fanout included. It also
+  reads the timing reports: recovery and removal, inputs and endpoints without a constraint, nets without parasitics. The
   pins that are connected to nothing have to be exactly the five inputs of the template that the design
   has no use for: `ena` and the input side of the four pins that are always outputs.
 - `scripts/tt_gates.sh` runs the firmware test on the RTL, on the final netlist, and on the netlist with
-  the delays of the layout, and compares the chip's outputs in every clock cycle.
+  the delays of the layout, wires included, and compares the chip's outputs in every clock cycle. A delay that the
+  simulator cannot place is a failure.
 
 ## 5. What this does not show
 
