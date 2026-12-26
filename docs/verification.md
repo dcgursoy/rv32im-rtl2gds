@@ -138,6 +138,7 @@ for every parameter combination listed.
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
 | `models` | the flash and RAM models of `tb/models` | every command and limit they model, from the data sheets; 109 deliberate violations (96 under Verilator, which has no unknown levels) are each reported with the right class |
 | `bridge_*` | `rvp_qspi_bridge` | random fetches and data accesses of every size against the flash and RAM models of `tb/models`, with resets at random points, on four boards (quad reads, late sampling with a 44 ns round trip, single-bit reads, memories found in another mode): every word read, one response in the cycle after each transfer, the longest wait of a data request, the RAM contents at the end, no violation of a data-sheet rule. After a reset inside a RAM write each byte of that word is old or new and no other word has changed |
+| `limit_wrap` | `rvp_qspi_bridge` | shows a limitation and has to fail: with a flash whose burst wrap was left on the bridge delivers wrong words (`docs/bridge.md`, section 8) |
 
 ## 5. Simulation of the macro and the core
 

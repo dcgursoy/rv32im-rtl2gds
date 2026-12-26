@@ -9,6 +9,7 @@ module bridge_tb #(
   parameter bit          LATE        = 1'b0,
   parameter bit          QUAD        = 1'b1,
   parameter int          FLASH_START = 1,     // states of the models at the first start
+  parameter bit          FLASH_WRAP  = 1'b0,  // 1: burst wrap (77h) left on in the flash; the bridge does not end it
   parameter int          RAM_START   = 1,
   parameter int unsigned DELAY_NS    = 5,     // each way between a pad and a memory
   parameter int unsigned REQUESTS    = 3000,
@@ -52,7 +53,7 @@ module bridge_tb #(
   assign sd[1] = pad_oe[2] ? pad_o[2] : 1'bz;
   assign sd[2] = pad_oe[4] ? pad_o[4] : 1'bz;
   assign sd[3] = pad_oe[5] ? pad_o[5] : 1'bz;
-  spi_flash_model #(.QE_FIXED(1'b0), .QE_INIT(QUAD), .START_STATE(FLASH_START)) flash (.cs_n(cs0_n), .sck(sck), .sd(sd));
+  spi_flash_model #(.QE_FIXED(1'b0), .QE_INIT(QUAD), .START_STATE(FLASH_START), .START_WRAP(FLASH_WRAP)) flash (.cs_n(cs0_n), .sck(sck), .sd(sd));
   spi_psram_model #(.START_STATE(RAM_START)) ram_a (.cs_n(cs1_n), .sck(sck), .sd(sd));
   spi_psram_model #(.START_STATE(RAM_START)) ram_b (.cs_n(cs2_n), .sck(sck), .sd(sd));
   wire  [7:0] board = {cs2_n, cs1_n, sd[3], sd[2], sck, sd[1], sd[0], cs0_n};

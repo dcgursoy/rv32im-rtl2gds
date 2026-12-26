@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.15 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.16 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -2131,7 +2131,8 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
 - After reset it waits 150 us (3,750 cycles at 25 MHz), then sends the reset sequence (`66h`, `99h`)
   to both RAMs at once, first in quad framing and then in SPI framing, so that a RAM left in quad mode
   by another project is reset as well. One more frame ends the continuous mode of a quad read in the
-  flash. A flash left in QPI mode or in the continuous mode of the dual read is not recovered.
+  flash. A flash left in QPI mode, in the continuous mode of the dual read, in power-down or with burst wrap
+  switched on is not recovered: it needs a power cycle or a reset from the board first.
 - Flash reads use four data lines if the flash's quad-enable bit, read at start-up, is set, and one
   if it is clear. The bridge never writes the flash.
 - SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the 150 us, selects whether a
@@ -2382,6 +2383,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.13 | 2026-12-26 | During M6, a seventh change to the RTL, without an effect on any cycle count. Sections 5.4, 5.8, 5.9: the fields of ID/EX and EX/MEM load whenever their stage can take something, and only the valid bit depends on the holds, the redirect, the flush and the wait of EX. Before, the enable of about 270 flops waited for all of these, and that was the slowest path from a pin into a register. While its valid is 0, the payload of a data request and the record of the trace port can differ from before. Section 6: in a four-state simulation two more valid bits can be unknown in the cases described there. An independent review of this change and the one before proved the old and the new RTL equal. |
 | 1.14 | 2026-12-26 | During M6. No change to the design. Section 9.1: a third set of clusters at 16 ns with the settings of the reported layout, how a change is reported whose gain does not hold at every clock, and the real number of layout runs. |
 | 1.15 | 2026-12-26 | During M6. No change to the design. Sections 6 and 9.1: the gate-level comparison is made with defined and with unknown values in the environment. The first gate-level run of the final netlist failed the old criterion in 24 programs, because three outputs without a meaning are unknown there while the RTL shows 0; section 6 has the analysis. The comparison with defined values has no exception. |
+| 1.16 | 2026-12-26 | During M7, after an independent review of the bridge (`docs/review/rtl-m7-findings.tsv`). No change to the design. Section 10.2 names two more states of the flash that the start-up does not end: power-down, which `docs/bridge.md` already listed, and burst wrap, which was missing in both (finding B-1, not fixed, `docs/bugs.md` entry 12). |
 
 ## 17. References
 

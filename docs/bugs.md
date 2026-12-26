@@ -151,3 +151,20 @@ are recorded in the changelog at the end of `docs/spec.md`.
   reading it, and one error is a failure. No result had been recorded with the incomplete delays.
 - **Caught by:** reading the log while looking for entry 10.
 - **Why it escaped:** the check looked at the outputs only. A simulation with too few delays passes more easily, not less.
+
+## 12. The bridge does not end a burst wrap left on in the flash (2026-12-26, M7, **not fixed**)
+
+- **Symptom:** the flash can be told (`77h`) that quad reads stay inside a section of 8 to 64 bytes. If another project on the
+  same board leaves that on and only the chip is reset, TINY gets the first words of a section again instead of the
+  next ones. It executes them, and nothing reports an error.
+- **Root cause:** the start-up frames end the states that the author had listed from the data sheet, and this one was
+  not on the list. `docs/bridge.md` claimed that no transaction depends on a mode left behind, apart from the listed ones.
+- **Fix:** none in the RTL. The document and the specification now name the state, together with three others that the start-up
+  does not end either (QPI mode, continuous dual read, power-down). All four need the same thing, a power cycle or a flash reset from the
+  board before TINY starts. One more start-up frame (`77h` with W4 = 1) would end this one, but the requirement on the
+  board would remain, and every result would have to be recorded again for the changed RTL. It belongs in a next revision, with
+  a reset of the flash that covers all four.
+- **Caught by:** the independent review of the bridge, in a simulation with the reviewer's own flash model. The unit test
+  `limit_wrap` shows it with this project's model. It is expected to fail, and `scripts/unit.sh` reports an error when it no longer does.
+- **Why it escaped:** the flash model knows `77h` and even has a parameter to start with wrap on, but no board of the bridge's
+  tests used it. The proof leaves the data lines free and says nothing about the state of the flash.

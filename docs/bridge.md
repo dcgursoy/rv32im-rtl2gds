@@ -268,9 +268,11 @@ decides:
 - Requests the bridge does not see (timer, GPIO, errors) leave the read open.
 - A reset closes it (the pins are released, the pull-up raises CS0).
 
-The flash data sheet sets no limit on how long CS0 may stay low. The word after
-`0x00FF_FFFC` is outside the flash region, so a read is never continued past the end of the
-part.
+The flash data sheet sets no limit on how long CS0 may stay low. After the last word of the
+region `strm_q` is 0, so a read of address 0 that comes right after a read of `0x00FF_FFFC` continues
+past the end of the part. The data are then right only if the part goes on at address 0, which the
+data sheet does not say (an earlier version of this section said that this cannot happen; review
+finding B-2). A program that does not use the last word of the flash is not affected.
 
 ## 8. Start-up
 
@@ -295,9 +297,12 @@ After reset, before any request is served (requests presented earlier simply wai
   selected devices cannot collide.
 - Steps 2 and 3 are two-clock frames. A RAM in SPI mode sees an incomplete command.
 - **Not covered:** a flash left in QPI mode (`38h`, only the IM and JM variants have it), in the
-  continuous mode of the dual read (`BBh`) or in power-down (`B9h`). Step 6 ends none of them. The
-  bridge never uses them; if another project on the chip does, the flash needs a power cycle or a reset from the
-  demo board before this one starts.
+  continuous mode of the dual read (`BBh`), in power-down (`B9h`) or with burst wrap switched on (`77h` with W4 = 0).
+  Step 6 ends none of them. The bridge never uses them; if another project on the chip does, the flash needs a power
+  cycle or a reset (`66h`, `99h`) from the demo board before this one starts.
+- Burst wrap is the least visible of the four: with it a quad read goes back to the start of its 8, 16, 32 or 64 bytes while the
+  bridge counts on, so the core gets wrong instructions and no error. It was found by the review of the bridge and is not fixed
+  (`docs/bugs.md`, entry 12). The unit test `limit_wrap` shows it. The single-bit read `03h` is not affected.
 - If `quad_q` is 0 every flash read uses `03h` (the fall-back). The bridge never writes the
   status register: setting the non-volatile quad-enable bit is left to whoever programs the
   flash. A flash that does not answer (SD1 floating high) reads as quad-enabled.
@@ -356,7 +361,7 @@ it is transferred within 180 (396). Both are proven for runs of any length
 | P9: responses from registers | by construction |
 | In order per interface | at most one response owed per side |
 | A fetch once started is finished | no transaction is interrupted |
-| No transaction depends on a mode left behind | start-up steps 2 to 6, with the two exceptions named in section 8; every flash read carries a command byte and the mode byte `FFh` |
+| No transaction depends on a mode left behind | start-up steps 2 to 6, **except for the four states of the flash named in section 8**; every flash read carries a command byte and the mode byte `FFh` |
 | Flash read closed before a RAM access | section 7; assertion "CS0 and CS1 never low together" |
 | RAM chip select low at most 57 T, whole commands only | fixed sequences; assertions |
 
@@ -451,6 +456,7 @@ revision D of February 4, 2025, and the same RAM sheet):
 - States the start-up does not end, now known from the sheets: a flash left in QPI mode (it wants
   `FFh` or `66h`, `99h` in two clocks each), a flash left in continuous read after `BBh` (sixteen
   clocks of ones), and a flash in power-down (only `ABh`). A power cycle of the board ends all three.
+  A fourth, burst wrap, was missing from this list until the review (section 8).
 
 ## 13. What was run to check it
 
@@ -460,6 +466,7 @@ revision D of February 4, 2025, and the same RAM sheet):
 | Proof, any depth | with a free core side and free data lines: both core interfaces keep the protocol, each response belongs to its request and carries the word that was on the pins, at most one memory is selected after start-up, every frame has the number of clocks its command needs, the chip selects stay high between frames, CS1 is low for at most 57 cycles, and a request is transferred within the bounds of section 10 | `formal/bridge/bridge_props.sv`, `scripts/props.sh` group `bridge` |
 | Reachability | the start-up, an open read and a RAM access with each quad setting are reached, so the proof is not empty | group `bcov` |
 | Seeded faults | five changes to the bridge, each found by the proof: a RAM read that ends a clock early, a RAM left selected, instructions before data, no gap between frames, an answer nobody asked for | `scripts/props.sh --mutants` |
+| Review | a reader with the specification, this file and the RTL only, with memory models of their own: 58,000 random requests without a mismatch, and two findings about the flash | `docs/review/rtl-m7-findings.tsv` |
 | Unit test | random fetches and data accesses at the bridge's own interfaces, with resets at random points, on four boards; the unit test of the models themselves checks that each data-sheet rule they know is reported when it is broken | `tb/unit/bridge_tb.sv`, `tb/unit/models_tb.sv` |
 | Simulation with memory models | firmware, compiled programs and random programs in lockstep with Spike, on boards with short and long round trip, without quad enable, with memories another project left in a different mode, after a reset inside a frame, at both ends of the clock range, and with the real power-up times | `docs/verification.md` section 5.6 |
 | Netlist | the same firmware on the netlist of the final layout | `docs/tiny.md` |
