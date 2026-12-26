@@ -7,7 +7,7 @@
 | `rtl-m1-findings.tsv` | RTL of milestone M1 | 4 | 19 findings (12 different ones), no blocker |
 | `rtl-m2-findings.tsv` | multiply/divide unit and its use in the core | 1 | 3 minor findings |
 | `rtl-m3-findings.tsv` | RTL of milestone M3 | 3 | 5 minor findings, all in the text of the specification |
-| `rtl-m6-findings.tsv` | the five timing changes of milestone M6 | 1 | 5 minor findings, in the text, comments and assertions |
+| `rtl-m6-findings.tsv` | the first five timing changes of milestone M6, then the last two | 1 each | 5 and 5 minor findings, in the text, comments and assertions |
 
 The RTL reviewers got the specification and the RTL and nothing else: no testbench, no properties,
 no test results. Each wrote a model or properties of their own from the specification.
@@ -36,5 +36,10 @@ no test results. Each wrote a model or properties of their own from the specific
 | Multiplier | whole unit proven equal by induction at 32 bits for `MUL_STEP` 1 and 2 and at 8 bits for 1, 2 and 4; for the larger steps at 32 bits the carry-save reduction is proven on the RTL text and the last step is by hand; whole unit at 8 bits with step 8 stopped without a result (this project's own proof covers it) |
 | Macro with the timer | proven equal to the old macro as long as no timer request meets a low ready, and to an own model of section 4.8 without that condition; paths from inputs to outputs taken from the netlist, unchanged |
 | Seeded faults | 17 of 18 found by simulation, 17 also by proof (for 3 of these the proof fails but the search for a counterexample from reset ended without one); the eighteenth changes nothing, which is proven |
+
+| M6 review of the last two changes | Own checks: the RTL before against the RTL after |
+|---|---|
+| Core, macro and TINY system | proven by induction (k = 2) without an assumption about the memories or the interrupts, for FULL and for TINY at fetch depth 1 and 2: the target adder changes no register and no output in any cycle; the register enables change nothing but fields whose valid bit is 0, so cycle counts and architectural effects are the same at every depth; 3 of 3 seeded faults in the comparison found |
+| Four-state simulation | 296 runs of both versions side by side; the request pins never differed (finding S-1) |
 
 `cycle_model/` holds the cycle model of the largest specification review.

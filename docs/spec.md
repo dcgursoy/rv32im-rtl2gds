@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.12 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.13 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -800,7 +800,7 @@ Rules:
 - Immediate generation for the I, S, B, U and J formats.
 - Register file read, two ports, combinational. If WB is writing the register being read in
   the same cycle, the read returns the MEM/WB result register instead (write-through).
-  `x0` reads 0. The values are stored in ID/EX at the edge on which the instruction leaves ID.
+  `x0` reads 0. The values are in ID/EX from the edge on which the instruction leaves ID.
   The bypass data is the MEM/WB result register, not the write-port data. The two differ
   when WB holds a CSR instruction (the result register holds the CSR write operand, `rd`
   receives the old CSR value), so the bypassed value is wrong in that cycle. That is
@@ -900,6 +900,12 @@ A stage is *valid* when it holds an instruction (carriers count), otherwise it h
 | EX to MEM | not `mem_wait` and not `ex_wait` | if MEM advanced, MEM receives a bubble |
 | ID to EX (the FIFO head is popped) | ID is valid, not `mem_wait`, not `ex_wait`, not `id_wait`, and no redirect or commit flush in this cycle | if EX advanced, EX receives a bubble |
 
+The table is about instructions, that is, about the valid bits. The other fields of ID/EX load whenever EX
+advances and those of EX/MEM whenever MEM does not wait, whether or not an instruction comes with
+them. So a bubble may carry the fields of an instruction that stayed behind or was squashed. Everything
+that reads a field looks at the valid bit too. The exceptions are two outputs that mean nothing while their own valid is
+0: the payload of the data request (section 4.2) and the record of the trace port (section 4.7).
+
 Bubbles are not squeezed out: when MEM waits, EX and ID hold even if EX contains a bubble. This
 costs nothing with a one-cycle memory (MEM then never waits) and it makes the load-use
 argument simple: the consumer of a load enters EX in exactly the cycle the load enters WB.
@@ -951,10 +957,11 @@ Store data is an operand like any other and uses the same muxes; it is needed in
 that is where the request is made.
 
 The register numbers are not compared in EX. The four selects (MEM or WB, for each operand) are
-flops, set at the edge at which the instruction leaves ID: MEM is selected if the instruction then
+flops that load whenever EX advances (section 5.8): MEM is selected if the instruction then
 in EX writes the operand's register, WB if the one then in MEM does. Because stalls are rigid,
 these two are in MEM and WB in the instruction's first cycle in EX. From the second cycle on the
-selects are 0 and the captured operands are used (H6).
+selects are 0 and the captured operands are used (H6). While EX holds a bubble a select can be 1 and
+means nothing.
 
 The rules above therefore hold for every instruction that is not going to be dropped, and only for
 those. In two cases a select can be set for a producer that rules 2 and 3 exclude, and in both the
@@ -1220,8 +1227,8 @@ and for a conditional branch the fetch state behind it, are unknown in a four-st
 simulation, although the architectural result is still right. The start-up code therefore
 writes `x1` to `x31` before the first load or store and before anything reads them. "Anything"
 includes a squashed instruction: a wrong-path load or store that uses an unwritten register as
-its base, behind any flush-class instruction, makes the stall and fetch state unknown for the
-one or two cycles until the commit flush clears it. No request valid and no qualified output
+its base, behind any flush-class instruction, makes the stall and fetch state and the valid bits of ID/EX and EX/MEM
+unknown for the one or two cycles until the commit flush clears it. No request valid and no qualified output
 becomes unknown then, but some RTL assertions fail in a four-state simulation, because they look
 at that state. Every test program obeys the rule, and check 2 below relies on it. The redirect is deliberately not
 gated on `dmem_rsp_err_i`: that would add an input-to-output path to the instruction request
@@ -2355,6 +2362,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; members of a cluster are told apart without their names, and small steps of the utilisation replace the period steps. |
 | 1.11 | 2026-12-26 | During M6. No change to the design. Section 9.1: the routed netlist is proven equivalent to the RTL by a script of the project instead of by the optional step of the flow. |
 | 1.12 | 2026-12-26 | During M6, a sixth change to the RTL for the same reason as in 1.9, with no effect on any cycle count or output. Section 5.4: the adder for `pc + imm` in ID no longer waits for the check for illegal instructions. The comparison layouts at 17 ns had shown that the change of 1.9 that put the adder there made the longest path of the synthesised logic deeper. |
+| 1.13 | 2026-12-26 | During M6, a seventh change to the RTL, without an effect on any cycle count. Sections 5.4, 5.8, 5.9: the fields of ID/EX and EX/MEM load whenever their stage can take something, and only the valid bit depends on the holds, the redirect, the flush and the wait of EX. Before, the enable of about 270 flops waited for all of these, and that was the slowest path from a pin into a register. While its valid is 0, the payload of a data request and the record of the trace port can differ from before. Section 6: in a four-state simulation two more valid bits can be unknown in the cases described there. An independent review of this change and the one before proved the old and the new RTL equal. |
 
 ## 17. References
 

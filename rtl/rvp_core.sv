@@ -748,7 +748,8 @@ module rvp_core #(
       memwb_q      <= memwb_d;
       // 1 from the second cycle an instruction spends in EX.
       redir_done_q <= idex_q.valid && !ex_adv && !flush;
-      // 1 only in the first cycle an instruction spends in EX.
+      // Means something only in the first cycle an instruction spends in EX, and is 0 from its second
+      // cycle on. With a bubble in EX it can be 1.
       fwd1_mem_q   <= ex_adv && fwd1_mem;
       fwd1_wb_q    <= ex_adv && fwd1_wb;
       fwd2_mem_q   <= ex_adv && fwd2_mem;
