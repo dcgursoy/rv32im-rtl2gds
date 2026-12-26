@@ -10,6 +10,7 @@ all	bin	^flow/redirect_after_flush$	exclusive by construction	A flush empties EX
 all	code	^rvp_csr\.sv:\d+:\d+ toggle (mstatus|misa|mie|mip|mcause|mcountinhibit)\[	constant by design	Bits of a CSR view that spec 3.2 fixes. The bits that software or hardware can change toggle and are not in this list.
 all	code	^rvp_decode\.sv:\d+:\d+ toggle imm_(u|b|j)\[	constant by design	The low bits of the U, B and J immediates are 0 in the encoding.
 all	code	^rvp_\w+\.sv:\d+:\d+ toggle imem_req_addr_o\[[01]\]	constant by design	Fetch addresses are word addresses.
+all	code	^rvp_core\.sv:\d+:\d+ toggle id_(offset|target)\[0\]	constant by design	The offsets of branches and JAL are even and the PC is a word address, so bit 0 of the sum is 0.
 all	code	^rvp_(decode|core)\.sv:\d+:\d+ toggle (cause_o|id_cause)\[[24]\]	constant by design	Decode creates the causes 1, 2, 3 and 11 only.
 all	code	^rvp_(csr|core)\.sv:\d+:\d+ toggle irq_cause(_o)?\[[014]\]	constant by design	Interrupt causes are 3, 7 and 11: bits 1 and 0 are always 1 and bit 4 is always 0.
 full	code	^rvp_decode\.sv:\d+:\d+ (toggle|expression) .*\| assign bad_reg = RV32E	parameter of this configuration	RV32E is 0, so no register number is out of range.

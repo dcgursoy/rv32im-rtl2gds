@@ -5,7 +5,8 @@
   layouts.py items [GROUP...]   the same as a JSON list, for `gh workflow run batch.yml -f kind=layout -f items=...`
   layouts.py run [GROUP...]     runs them here one after the other; finished runs are left alone
   layouts.py missing            the runs without a result in $RVP_WORK/full
-  layouts.py report             results/full/: the clusters side by side, and one row for every run
+  layouts.py report             results/full/: the clusters side by side, their slowest paths, the depth of the logic
+                                of each version (synthesis, half an hour), and one row for every run
   layouts.py final              the reported run (group "final"): the layout if there is none yet, the netlist against the RTL by
                                 proof and by simulation, the power of CoreMark; writes results/full/final/. About three hours
 
@@ -16,6 +17,7 @@ import argparse
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -56,7 +58,12 @@ def main():
             for g, name, _ in todo:
                 if g == group:
                     members.setdefault(name.split("_")[1], []).append(name)
-            subprocess.run([*harden, "compare", *(f"{rtl}={','.join(names)}" for rtl, names in members.items())], check=True)
+            clusters = [f"{rtl}={','.join(names)}" for rtl, names in members.items()]
+            subprocess.run([*harden, "compare", *clusters], check=True)
+            subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save",
+                            REPO / f"results/full/groups_{group.removeprefix('clusters')}ns.txt"], check=True)
+        versions = {name.split("_")[1]: re.search(r"--rtl (\S+)", rest).group(1) for g, name, rest in todo if g.startswith("clusters")}
+        subprocess.run([*harden, "depth", *(f"{rtl}={ref}" for rtl, ref in versions.items())], check=True)
         subprocess.run([*harden, "record", *(name for _, name, _ in todo)], check=True)
         return 0
     if args.command == "final":

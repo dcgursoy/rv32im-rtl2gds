@@ -11,6 +11,7 @@
   harden.py compare LABEL=NAME,NAME... ...
                                     results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
                                     of the changes, and which differences the ranges support
+  harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics, summary, paths and power of the reported run
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
@@ -34,7 +35,7 @@ with other names; compare refuses a cluster with such a pair. Small steps of the
 
 "Signoff clean" is the definition of section 9.1; everything that is missing or wrong is listed. The
 exit status is 0 only for a clean run (with --timing-only: only if the timing part is clean).
-Only compare, record and save write into the repository. Run through scripts/harden.sh.
+Only compare, depth, record and save write into the repository. Run through scripts/harden.sh.
 """
 import argparse
 import collections
@@ -410,7 +411,8 @@ def make_variant(d, n):
     return [SOURCES[0], *order]
 
 
-def run(args):
+def prepare(args):
+    """The run directory with RTL, constraints and configuration. Returns it and what is known about the run."""
     d = WORK / args.name
     if d.exists():
         raise SystemExit(f"harden.py: {d} exists; choose another name or delete it")
@@ -446,7 +448,34 @@ def run(args):
     info = {"name": args.name, "period": args.period, "util": args.util, "settings": [f"{args.more}.json"] * bool(args.more) + args.set, "variant": args.variant, "timing_only": args.timing_only,
             "rtl_tree": str(tree or provenance.rtl_tree())}
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
-    return finish(d, info)
+    return d, info
+
+
+def depth(versions):
+    """How deep the mapper makes the logic of each version (LABEL=COMMIT), with its own estimate of the delay. Three of the
+    renamed variants of each, to see whether the mapper reacts to names as place and route does."""
+    lines = []
+    for version in versions:
+        label, ref = version.split("=")
+        found = []
+        for variant in (1, 2, 4):
+            d = WORK / "depth" / f"{label}_{variant}"
+            shutil.rmtree(d, ignore_errors=True)
+            d, info = prepare(argparse.Namespace(name=f"depth/{label}_{variant}", rtl=ref, period=17.0, util=45.0, density=None, latency=None,
+                                                 more=None, set=[], variant=variant, timing_only=True))
+            if flow(d, "--to Yosys.Synthesis"):
+                raise SystemExit(f"harden.py: synthesis failed, see {d}/log.txt")
+            log = (step_dirs(d, "yosys-synthesis")[-1] / "yosys-synthesis.log").read_text()
+            levels = re.findall(r"ABC: netlist .*?lev = *(\d+)", log)
+            delay = re.findall(r'WireLoad = "none".*?Delay = +([\d.]+)', log)
+            found.append((int(levels[-1]), float(delay[-1]) / 1000))
+        lines.append(f"{label:5s} {info['rtl_tree']:14s}" + "".join(f"{l:8d} /{ns:6.2f}" for l, ns in found)
+                     + f"{statistics.median(l for l, _ in found):10d} /{statistics.median(ns for _, ns in found):6.2f}")
+        print(lines[-1], flush=True)
+    (REPO / "results/full/depth.txt").write_text(
+        "# Written by scripts/harden.py depth: the deepest path of the synthesised logic, as ABC reports it after mapping:\n"
+        "# logic levels / delay in ns (typical corner, no wires). Synthesis only, at 17 ns.\n"
+        f"{'':5s} {'git tree':14s}{'variant 1':>16s}{'variant 2':>16s}{'variant 4':>16s}{'median':>18s}\n" + "\n".join(lines) + "\n")
 
 
 def finish(d, info):
@@ -702,6 +731,7 @@ def main():
     for name in ("show", "table", "cluster", "record"):
         sub.add_parser(name).add_argument("names", nargs="+")
     sub.add_parser("compare").add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
+    sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT")
     p = sub.add_parser("path")
     p.add_argument("name")
     p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
@@ -714,7 +744,7 @@ def main():
     if args.command == "power":
         return power(args.name)
     if args.command == "run":
-        return run(args)
+        return finish(*prepare(args))
     if args.command == "path":
         paths(WORK / args.name, args.corner)
         return 0
@@ -722,6 +752,9 @@ def main():
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
     if args.command == "compare":
         return compare(args.groups)
+    if args.command == "depth":
+        depth(args.versions)
+        return 0
     if args.command == "record":
         return record(args.names)
     if args.command == "save":

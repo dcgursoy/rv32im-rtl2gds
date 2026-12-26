@@ -1,7 +1,8 @@
 # Every place and route run of FULL that a statement in docs/physical.md or results/full/ rests on.
 # One run per line: group, name, arguments of `scripts/harden.py run`. scripts/layouts.py runs them.
-# RTL versions: base = the tagged baseline, M F T = after the first, second and third timing change,
-# R = after the last two and the review, which is the final RTL.
+# RTL versions: base = the tagged baseline, M F T = after the first, second and third timing change, R = after the next
+# two and their review, I and J = after the last two (results/full/improvements.md). The final RTL is J with one
+# comment changed.
 
 # Noise clusters at 20 ns, settings of flow/full/config.json
 clusters20 c1_base --rtl baseline-full --period 20 --util 45 --variant 1 --timing-only
@@ -14,6 +15,10 @@ clusters20 c1_T --rtl 64a2fed --period 20 --util 45 --variant 1 --timing-only
 clusters20 c2_T --rtl 64a2fed --period 20 --util 45 --variant 2 --timing-only
 clusters20 c1_R --rtl 751ec3f --period 20 --util 45 --variant 1 --timing-only
 clusters20 c2_R --rtl 751ec3f --period 20 --util 45 --variant 2 --timing-only
+clusters20 c1_I --rtl 11d6616 --period 20 --util 45 --variant 1 --timing-only
+clusters20 c2_I --rtl 11d6616 --period 20 --util 45 --variant 2 --timing-only
+clusters20 c1_J --rtl c38cf00 --period 20 --util 45 --variant 1 --timing-only
+clusters20 c2_J --rtl c38cf00 --period 20 --util 45 --variant 2 --timing-only
 
 # Variant 3 at the same utilisation: it turned out as the layout of variant 2 with other names, so it is no third
 # sample. The clusters at 17 ns take small steps of the utilisation instead.
@@ -49,6 +54,16 @@ clusters17 t2_R --rtl 751ec3f --period 17 --util 45 --variant 2 --timing-only --
 clusters17 t3_R --rtl 751ec3f --period 17 --util 44.5 --variant 1 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
 clusters17 t4_R --rtl 751ec3f --period 17 --util 45.5 --variant 2 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
 clusters17 t5_R --rtl 751ec3f --period 17 --util 44 --variant 4 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t1_I --rtl 11d6616 --period 17 --util 45 --variant 1 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t2_I --rtl 11d6616 --period 17 --util 45 --variant 2 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t3_I --rtl 11d6616 --period 17 --util 44.5 --variant 1 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t4_I --rtl 11d6616 --period 17 --util 45.5 --variant 2 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t5_I --rtl 11d6616 --period 17 --util 44 --variant 4 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t1_J --rtl c38cf00 --period 17 --util 45 --variant 1 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t2_J --rtl c38cf00 --period 17 --util 45 --variant 2 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t3_J --rtl c38cf00 --period 17 --util 44.5 --variant 1 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t4_J --rtl c38cf00 --period 17 --util 45.5 --variant 2 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+clusters17 t5_J --rtl c38cf00 --period 17 --util 44 --variant 4 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
 
 # The same five members at 16 ns with the settings of the reported run, flow/full/timing.json
 clusters16 v1_base --rtl baseline-full --period 16 --util 45 --variant 1 --timing-only --with timing
@@ -76,32 +91,53 @@ clusters16 v2_R --rtl 751ec3f --period 16 --util 45 --variant 2 --timing-only --
 clusters16 v3_R --rtl 751ec3f --period 16 --util 44.5 --variant 1 --timing-only --with timing
 clusters16 v4_R --rtl 751ec3f --period 16 --util 45.5 --variant 2 --timing-only --with timing
 clusters16 v5_R --rtl 751ec3f --period 16 --util 44 --variant 4 --timing-only --with timing
+clusters16 v1_I --rtl 11d6616 --period 16 --util 45 --variant 1 --timing-only --with timing
+clusters16 v2_I --rtl 11d6616 --period 16 --util 45 --variant 2 --timing-only --with timing
+clusters16 v3_I --rtl 11d6616 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+clusters16 v4_I --rtl 11d6616 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+clusters16 v5_I --rtl 11d6616 --period 16 --util 44 --variant 4 --timing-only --with timing
+clusters16 v1_J --rtl c38cf00 --period 16 --util 45 --variant 1 --timing-only --with timing
+clusters16 v2_J --rtl c38cf00 --period 16 --util 45 --variant 2 --timing-only --with timing
+clusters16 v3_J --rtl c38cf00 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+clusters16 v4_J --rtl c38cf00 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+clusters16 v5_J --rtl c38cf00 --period 16 --util 44 --variant 4 --timing-only --with timing
 
-# Sweeps on the final RTL: clock, synthesis strategy, multiplier width, optimisation steps of the flow
-sweep1 s_p19 --period 19 --util 45 --timing-only
-sweep1 s_p18 --period 18 --util 45 --timing-only
-sweep1 s_p17 --period 17 --util 45 --timing-only
-sweep1 s_p18_tdp --period 18 --util 45 --timing-only --set PL_TIMING_DRIVEN=true
-sweep1 s_p18_grt --period 18 --util 45 --timing-only --set RUN_POST_GRT_RESIZER_TIMING=true
-sweep1 s_p18_both --period 18 --util 45 --timing-only --set PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true
-sweep1 s_p18_d0 --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=DELAY 0'
-sweep1 s_p18_d2 --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=DELAY 2'
-sweep1 s_p18_a0 --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=AREA 0'
-sweep1 s_p18_mul4 --period 18 --util 45 --timing-only --set 'SYNTH_PARAMETERS=["MUL_STEP=4"]'
-sweep1 s_p18_mul16 --period 18 --util 45 --timing-only --set 'SYNTH_PARAMETERS=["MUL_STEP=16"]'
+# Sweeps on version R: clock, synthesis strategy, multiplier width, optimisation steps of the flow
+sweep1 s_p19 --rtl 751ec3f --period 19 --util 45 --timing-only
+sweep1 s_p18 --rtl 751ec3f --period 18 --util 45 --timing-only
+sweep1 s_p17 --rtl 751ec3f --period 17 --util 45 --timing-only
+sweep1 s_p18_tdp --rtl 751ec3f --period 18 --util 45 --timing-only --set PL_TIMING_DRIVEN=true
+sweep1 s_p18_grt --rtl 751ec3f --period 18 --util 45 --timing-only --set RUN_POST_GRT_RESIZER_TIMING=true
+sweep1 s_p18_both --rtl 751ec3f --period 18 --util 45 --timing-only --set PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true
+sweep1 s_p18_d0 --rtl 751ec3f --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=DELAY 0'
+sweep1 s_p18_d2 --rtl 751ec3f --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=DELAY 2'
+sweep1 s_p18_a0 --rtl 751ec3f --period 18 --util 45 --timing-only --set 'SYNTH_STRATEGY=AREA 0'
+sweep1 s_p18_mul4 --rtl 751ec3f --period 18 --util 45 --timing-only --set 'SYNTH_PARAMETERS=["MUL_STEP=4"]'
+sweep1 s_p18_mul16 --rtl 751ec3f --period 18 --util 45 --timing-only --set 'SYNTH_PARAMETERS=["MUL_STEP=16"]'
 
 # The same without buffer insertion in setup repair (a), with timing-driven placement and timing repair after
 # global routing (b), and with more slew margin in both design repairs (s)
-sweep2 w_p17_a --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
-sweep2 w_p17_ab --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false
-sweep2 w_p18_abs --period 18 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-sweep2 w_p175_abs --period 17.5 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-sweep2 w_p17_abs --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-sweep2 w_p165_abs --period 16.5 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-sweep2 w_p16_abs --period 16 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+sweep2 w_p17_a --rtl 751ec3f --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false
+sweep2 w_p17_ab --rtl 751ec3f --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false
+sweep2 w_p18_abs --rtl 751ec3f --period 18 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+sweep2 w_p175_abs --rtl 751ec3f --period 17.5 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+sweep2 w_p17_abs --rtl 751ec3f --period 17 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+sweep2 w_p165_abs --rtl 751ec3f --period 16.5 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+sweep2 w_p16_abs --rtl 751ec3f --period 16 --util 45 --timing-only --set PL_RESIZER_SETUP_BUFFERING=false PL_TIMING_DRIVEN=true RUN_POST_GRT_RESIZER_TIMING=true GRT_RESIZER_SETUP_BUFFERING=false DESIGN_REPAIR_MAX_SLEW_PCT=35 GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
 
 # Settings a and b with the slew repair behind the timing repair instead of more margin: flow/full/timing.json
-sweep3 x_p17 --period 17 --util 45 --timing-only --with timing
-sweep3 x_p165 --period 16.5 --util 45 --timing-only --with timing
-sweep3 x_p16 --period 16 --util 45 --timing-only --with timing
-sweep3 x_p165_buf --period 16.5 --util 45 --timing-only --with timing --set PL_RESIZER_SETUP_BUFFERING=true GRT_RESIZER_SETUP_BUFFERING=true
+sweep3 x_p165 --rtl 751ec3f --period 16.5 --util 45 --timing-only --with timing
+sweep3 x_p16 --rtl 751ec3f --period 16 --util 45 --timing-only --with timing
+sweep3 x_p165_buf --rtl 751ec3f --period 16.5 --util 45 --timing-only --with timing --set PL_RESIZER_SETUP_BUFFERING=true GRT_RESIZER_SETUP_BUFFERING=true
+
+# Clock sweep of version I with the same settings
+sweep4 i_p17 --rtl 11d6616 --period 17 --util 45 --timing-only --with timing
+sweep4 i_p165 --rtl 11d6616 --period 16.5 --util 45 --timing-only --with timing
+sweep4 i_p16 --rtl 11d6616 --period 16 --util 45 --timing-only --with timing
+sweep4 i_p155 --rtl 11d6616 --period 15.5 --util 45 --timing-only --with timing
+
+# Clock sweep of version J with the same settings
+sweep5 j_p17 --rtl c38cf00 --period 17 --util 45 --timing-only --with timing
+sweep5 j_p165 --rtl c38cf00 --period 16.5 --util 45 --timing-only --with timing
+sweep5 j_p16 --rtl c38cf00 --period 16 --util 45 --timing-only --with timing
+sweep5 j_p155 --rtl c38cf00 --period 15.5 --util 45 --timing-only --with timing

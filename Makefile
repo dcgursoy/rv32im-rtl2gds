@@ -5,7 +5,7 @@
 #   make test        run every test that exists at the current milestone
 #   make quick       the part of `make test` that finishes in a few minutes
 #   make ci          the part of `make quick` that a hosted runner does on every push
-#   make reproduce   regenerate every number under results/
+#   make reproduce   regenerate every number under results/ (days, because of `make layouts`)
 #
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
 # removed from them. PROGRESS.md says what exists.
@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template tt-rv32e ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -94,6 +94,20 @@ formal: props muldiv
 synth:
 	bash scripts/synth.sh --save
 
+# The reported layout of FULL (docs/physical.md): RTL to GDS with every signoff check, the netlist
+# against the RTL by proof and by simulation, the power of CoreMark. About three hours. Writes
+# results/full/final/.
+gds:
+	bash scripts/layouts.sh final
+
+# Every other layout that a number in docs/physical.md or results/full/ rests on: the noise clusters
+# and the sweeps in flow/full/runs.txt. Finished ones are not repeated. More than sixty runs of 30 to 90
+# minutes each, so days on one machine; .github/workflows/batch.yml builds the same files on hosted
+# runners. Writes the comparisons and results/full/runs.tsv.
+layouts:
+	bash scripts/layouts.sh run
+	bash scripts/layouts.sh report
+
 # Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
 # minutes. Writes results/tiny/template.txt.
 tt-template:
@@ -142,5 +156,5 @@ quick: env selftest ci paths rvtests props
 
 test: env selftest formal-smoke paths regression coverage formal synth
 
-reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e
+reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated"
