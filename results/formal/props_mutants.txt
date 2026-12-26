@@ -1,10 +1,10 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
 # counterexample from reset within 24 cycles (400 for the bridge).
-# git tree of rtl/: f8d3cb254b96
+# git tree of rtl/: 08a9396ef701
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     a_no_load_fwd at step 7
-  no_capture       reg    FAIL     a_dreq_stable at step 8
+  no_capture       reg    FAIL     p_ex_rs1 at step 8
   no_wb_bypass     reg    FAIL     p_id_wb2 at step 8
   redirect_twice   rtl    FAIL     a_redirect_once at step 8
   redirect_flag    rtl    FAIL     a_redirect_once at step 8
@@ -15,7 +15,7 @@
   keep_stale       insn   FAIL     a_push_addr at step 7
   wrong_head_pc    pc     FAIL     a_push_addr at step 7
   s1_older_flush   bus    FAIL     a_s1_older_flush at step 7
-  s1_error         bus    FAIL     a_flush_mem_idle at step 8
+  s1_error         bus    FAIL     a_dreq_stable at step 8
   request_moves    rtl    FAIL     a_req_stable at step 7
   fence_i_plain    trap   FAIL     p_fencei at step 9
   flush_target     trap   FAIL     p_fence at step 8
@@ -23,10 +23,13 @@
   e_register       trap   FAIL     a_e_waddr at step 8
   sra_fill         sem    FAIL     insn_check.sv:177 at step 7
   slt_overflow     sem    FAIL     insn_check.sv:177 at step 7
-  bgeu_signed      sem    FAIL     insn_check.sv:178 at step 7
+  bgeu_signed      sem    FAIL     insn_check.sv:198 at step 7
   lbu_signed       sem    FAIL     insn_check.sv:177 at step 7
   lh_half          sem    FAIL     insn_check.sv:177 at step 7
-  sb_lane          sem    FAIL     insn_check.sv:155 at step 7
+  sb_lane          sem    FAIL     insn_check.sv:186 at step 7
+  wait_forgotten   rtl    FAIL     a_dreq_stable at step 7
+  bubble_valid     rtl    FAIL     a_csr_ex_bubble at step 7
+  jal_offset       sem    FAIL     a_id_offset at step 5
   jalr_misalign    sem    FAIL     insn_check.sv:198 at step 7
   md_operand       sem    FAIL     insn_check.sv:177 at step 12
   jalr_bit0        csr    FAIL     p_n_mtval at step 8
@@ -35,7 +38,7 @@
   csr_no_hold      csr    FAIL     a_csr_ex_bubble at step 7
   csr_hold_short   csr    FAIL     a_csr_id_hold at step 8
   csr_new_value    csr    FAIL     p_rd at step 8
-  csr_clear        csr    FAIL     p_n_minstret at step 8
+  csr_clear        csr    FAIL     p_n_mtvec at step 8
   trap_mpie        csr    FAIL     p_n_mstatus at step 8
   trap_mtval       csr    FAIL     p_n_mtval at step 8
   mret_mie         csr    FAIL     p_n_mstatus at step 8
@@ -58,4 +61,4 @@
   fetch_first      bridge FAIL     a_d_bound at step 223
   no_gap           bridge FAIL     a_cs0_high at step 109
   answer_unasked   bridge FAIL     a_d_rsp at step 165
-# 56 runs, 56 as required
+# 59 runs, 59 as required
