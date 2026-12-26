@@ -30,7 +30,7 @@ jobs:
           key: tools-sim-${{ hashFiles('scripts/versions.env', 'scripts/setup.sh') }}
 
       - name: Install tools
-        run: bash scripts/setup.sh apt verilator iverilog
+        run: bash scripts/setup.sh apt verilator iverilog gcc spike
 
       - name: Lint and tests
         run: make ci

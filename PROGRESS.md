@@ -9,7 +9,7 @@ reading the conversation that produced the work so far.
 |---|---|---|
 | M0 Specification | **Done.** `docs/spec.md` rev 1.0, approved by the owner on 2026-12-25 without changes. Rev 0.1 and 0.2 were reviewed independently (93 and 56 findings). The rev 0.3 edits were not reviewed again; the RTL reviews cover them. | `docs/spec.md`, `docs/review/` |
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
-| M1 Base ISA | **in progress.** Done: applicability tables, the RTL of the milestone, lint in every legal configuration, unit tests, CI. Next: testbench with Spike lockstep and the directed tests. | `docs/verification.md`, `make ci` |
+| M1 Base ISA | **in progress.** Done: the RTL of the milestone (all of section 7's modules that belong to it), lint, unit tests, testbench with Spike lockstep, directed tests in all configurations and memory modes, `rv32ui`, first random runs. Next: architecture tests, formal checks, Tiny Tapeout template, synthesis run, independent review. | `docs/verification.md`, `make ci`, `make rvtests`, `make random` |
 | M2 M extension | not started | |
 | M3 Traps | not started | |
 | M4 Formal | not started | |

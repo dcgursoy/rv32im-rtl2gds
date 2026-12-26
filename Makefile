@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit sim rvtests random ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -45,11 +45,28 @@ unit:
 lint:
 	bash scripts/lint.sh
 
-ci: lint unit
+# Directed tests in every configuration and memory mode, a short random run, and the checks of
+# the checkers (docs/verification.md section 5).
+sim:
+	bash scripts/sim.sh directed
+	bash scripts/sim.sh random --seeds 1:21
+	bash scripts/sim.sh inject
+	bash scripts/sim.sh xsim
+	bash scripts/sim.sh pins
 
-quick: env selftest ci
+# riscv-tests on FULL.
+rvtests:
+	bash scripts/sim.sh rvtests
 
-test: env selftest formal-smoke ci
+# The longer random run with fixed seeds.
+random:
+	bash scripts/sim.sh random --seeds 1:201
+
+ci: lint unit sim
+
+quick: env selftest ci rvtests
+
+test: env selftest formal-smoke ci rvtests random
 
 reproduce: env selftest formal-smoke
 	@echo "reproduce: results/env/ regenerated"

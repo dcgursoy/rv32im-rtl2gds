@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Builds the simulators and runs test programs on them (docs/spec.md sections 8.1 and 8.2).
+
+  sim.py directed [NAME...]     the directed tests of sw/directed, every configuration and mode
+  sim.py rvtests                riscv-tests (rv32ui) on the FULL configuration
+  sim.py random [--seeds A:B]   constrained-random programs in lockstep, several memory timings each
+  sim.py xsim [--seeds A:B]     the same programs on both simulators; the retirement logs must agree
+  sim.py inject                 the lockstep checker finds a corrupted result at the right record
+  sim.py pins                   the pins behave the same with and without the trace port
+  sim.py build CONFIG...        only build the simulators of some configurations
+
+Run it through scripts/sim.sh, which sets up the tool paths. Everything is written below
+$RVP_WORK/sim. The exit status is non-zero if any run fails. Standard library only.
+"""
+import argparse
+import concurrent.futures as cf
+import os
+import pathlib
+import random
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+
+REPO = pathlib.Path(os.environ["RVP_REPO"])
+WORK = pathlib.Path(os.environ["RVP_WORK"]) / "sim"
+SPIKE = os.environ["RVP_SPIKE_PREFIX"]
+PREFIX = os.environ["RISCV_PREFIX"]
+JOBS = int(os.environ.get("JOBS", str(max(2, min(6, (os.cpu_count() or 4) - 2)))))
+RUN_TIMEOUT = 600                       # seconds of wall-clock time for one simulation
+
+# --- Configurations -------------------------------------------------------------------------------
+# The two products, TINY with both depths under consideration, and the parameter sweep of
+# section 8.2.
+CONFIGS = {
+    "full":       dict(RV32E=0, EXT_M=0, FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000),
+    "tiny1":      dict(RV32E=1, EXT_M=0, FETCH_DEPTH=1, RF_RESET=1, RESET_PC=0),
+    "tiny2":      dict(RV32E=1, EXT_M=0, FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
+    "full_d1":    dict(RV32E=0, EXT_M=0, FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0x80000000),
+    "full_d2":    dict(RV32E=0, EXT_M=0, FETCH_DEPTH=2, RF_RESET=0, RESET_PC=0x80000000),
+    "full_rst":   dict(RV32E=0, EXT_M=0, FETCH_DEPTH=3, RF_RESET=1, RESET_PC=0x80000000),
+    "tiny1_nrst": dict(RV32E=1, EXT_M=0, FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0),
+}
+MAIN = ["full", "tiny1", "tiny2"]
+
+RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch.sv",
+       "rvp_rvfi.sv", "rvp_core.sv"]
+TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
+TB_VERILATOR = ["hazard_cover.sv", "hazard_bind.sv"]
+
+# --- Hazard rows that cannot occur ----------------------------------------------------------------
+# The applicability table of section 8.2: rows that need wait states, and rows that need two or
+# three instructions in adjacent stages.
+ROWS_NEED_WAITS = {6, 9, 10, 22, 23, 26}
+ROWS_NEED_NEIGHBOURS = {1: {1, 2, 3, 5, 11, 12, 21, 25}, 2: {3}, 3: set()}
+
+
+def rows_na(config):
+    """Rows that cannot occur in the zero-wait mode."""
+    return ROWS_NEED_WAITS | ROWS_NEED_NEIGHBOURS[CONFIGS[config]["FETCH_DEPTH"]]
+
+
+def march(config):
+    c = CONFIGS[config]
+    return "rv32" + ("e" if c["RV32E"] else "i") + ("m" if c["EXT_M"] else "") + "_zifencei"
+
+
+def sh(cmd, log, timeout=1800, cwd=None):
+    """Runs a command with its output in a log file; returns True on exit status 0."""
+    with open(log, "w") as f:
+        f.write("$ " + " ".join(shlex.quote(str(c)) for c in cmd) + "\n")
+        f.flush()
+        try:
+            return subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL, timeout=timeout, cwd=cwd).returncode == 0
+        except subprocess.TimeoutExpired:
+            f.write("\nTIMEOUT\n")
+            return False
+
+
+# --- Simulators -----------------------------------------------------------------------------------
+def newest(paths):
+    return max(p.stat().st_mtime for p in paths)
+
+
+def build_sim(sim, config, rvfi=True):
+    """Returns the path of the simulator, building it if a source is newer. Without the trace
+    port there is no lockstep checker and no hazard cover module."""
+    out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
+    exe = out / ("sim" if sim == "verilator" else "sim.vvp")
+    files = [REPO / "rtl" / f for f in RTL] + [REPO / "tb" / f for f in TB]
+    deps = files + [REPO / "tb" / f for f in TB_VERILATOR] + [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
+    if exe.exists() and exe.stat().st_mtime > newest(deps):
+        return exe
+    # The sources are copied next to the build: make cannot handle a space in a path.
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "src").mkdir(parents=True)
+    for f in deps[:-1]:
+        shutil.copy(f, out / "src" / f.name)
+    files = [f"src/{f.name}" for f in files]
+    params = {k: (f"32'h{v:08x}" if k == "RESET_PC" else str(v)) for k, v in CONFIGS[config].items()}
+    defines = ["-DRVP_ASSERT"] + (["-DRVP_RVFI"] if rvfi else [])
+    if sim == "verilator":
+        flags = subprocess.run(["pkg-config", "--cflags", "--libs", "riscv-riscv", "riscv-disasm", "riscv-fesvr"],
+                               env={**os.environ, "PKG_CONFIG_PATH": f"{SPIKE}/lib/pkgconfig"},
+                               capture_output=True, text=True, check=True).stdout.split()
+        cflags = [f for f in flags if f.startswith(("-I", "-D", "-std"))] + [f"-I{SPIKE}/include/softfloat", "-std=c++20"]
+        ldflags = [f for f in flags if f not in cflags]
+        cmd = ["verilator", "--binary", "--timing", "--assert", *defines,
+               "-Wno-fatal", "-Werror-USERERROR", "-O3", "--x-assign", "unique", "--x-initial", "unique",
+               "--top-module", "tb_top", "-Mdir", "obj", "-o", exe, "-j", "2",
+               "-CFLAGS", " ".join(cflags), "-LDFLAGS", " ".join(ldflags)]
+        cmd += [f"-G{k}={v}" for k, v in params.items()]
+        cmd += files
+        if rvfi:
+            cmd += [f"src/{f}" for f in TB_VERILATOR] + [out / "src/lockstep.cc"]
+    else:
+        cmd = ["iverilog", "-g2012", *defines, "-s", "tb_top", "-o", exe]
+        cmd += [f"-Ptb_top.{k}={v}" for k, v in params.items()] + files
+    if not sh(cmd, out / "build.log", cwd=out) or not exe.exists():
+        raise SystemExit(f"sim.py: building {sim} {config} failed, see {out}/build.log")
+    return exe
+
+
+def build_sims(pairs):
+    pairs = list(dict.fromkeys(pairs))
+    with cf.ThreadPoolExecutor(max(1, JOBS // 2)) as pool:
+        return dict(zip(pairs, pool.map(lambda p: build_sim(*p), pairs)))
+
+
+# --- Programs -------------------------------------------------------------------------------------
+def build_program(src, out, config, defines=()):
+    """Assembles one test of sw/directed style for a configuration; returns the hex file."""
+    c = CONFIGS[config]
+    out.mkdir(parents=True, exist_ok=True)
+    elf = out / (src.stem + ".elf")
+    origin = 0x80000000 if c["RESET_PC"] else 0x100
+    cmd = [PREFIX + "gcc", f"-march={march(config)}", "-mabi=" + ("ilp32e" if c["RV32E"] else "ilp32"),
+           "-mcmodel=medany", "-mno-relax", "-nostdlib", "-nostartfiles", "-static", "-Wl,--no-warn-rwx-segments",
+           f"-DDEPTH={c['FETCH_DEPTH']}", *defines, "-I", REPO / "sw/common",
+           "-T", REPO / "sw/common/link.ld", f"-Wl,--defsym=TEXT_ORIGIN={origin}", src, "-o", elf]
+    if c["EXT_M"]:
+        cmd.insert(1, "-DEXT_M")
+    if not sh(cmd, out / (src.stem + ".build.log")):
+        raise SystemExit(f"sim.py: assembling {src.name} for {config} failed, see {out}/{src.stem}.build.log")
+    return elf_to_hex(elf)
+
+
+def elf_to_hex(elf):
+    hexfile = elf.with_suffix(".hex")
+    r = subprocess.run([sys.executable, "-I", REPO / "scripts/elf2hex.py", elf, hexfile], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit(f"{elf}: {r.stderr.strip()}")
+    return hexfile
+
+
+# --- Runs -----------------------------------------------------------------------------------------
+class Result:
+    def __init__(self, name, ok, note, log, text, seconds):
+        self.name, self.ok, self.note, self.log, self.text, self.seconds = name, ok, note, log, text, seconds
+
+    def number(self, key):
+        m = re.search(rf"\b{key}=(\d+)", self.text)
+        return int(m.group(1)) if m else 0
+
+
+def run(sim, exe, hexfile, log, plusargs=(), seed=1):
+    """One simulation. Passed means: the verdict line says so and nothing else complained."""
+    args = hexfile.with_suffix(".args").read_text().split()
+    cmd = ([exe, f"+verilator+rand+reset+2", f"+verilator+seed+{seed}"] if sim == "verilator" else ["vvp", exe])
+    cmd += [f"+hex={hexfile}", *args, f"+seed={seed}", *plusargs]
+    log.parent.mkdir(parents=True, exist_ok=True)
+    t = time.time()
+    ended = sh(cmd, log, timeout=RUN_TIMEOUT)
+    text = log.read_text(errors="replace")
+    verdict = re.search(r"^TB (PASS|FAIL).*", text, re.M)
+    bad = re.search(r"Assertion failed|%Error|^ERROR|MISMATCH|TB ERROR|\bERROR:", text, re.M)
+    ok = ended and bool(verdict) and verdict.group(1) == "PASS" and not bad
+    note = verdict.group(0) if verdict else "no verdict line"
+    if bad:
+        note += "; " + text[bad.start():].splitlines()[0][:120]
+    return Result("", ok, note, log, text, time.time() - t)
+
+
+def run_all(jobs):
+    """jobs: list of (name, callable returning Result). Prints failures as they come."""
+    results = []
+    with cf.ThreadPoolExecutor(JOBS) as pool:
+        futures = {pool.submit(fn): name for name, fn in jobs}
+        for f in cf.as_completed(futures):
+            r = f.result()
+            r.name = futures[f]
+            if not r.ok:
+                print(f"FAIL {r.name}: {r.note}\n     log: {r.log}", flush=True)
+            results.append(r)
+    return sorted(results, key=lambda r: r.name)
+
+
+def summary(suite, results, extra_failures=0, what="instructions compared with Spike"):
+    failed = [r for r in results if not r.ok]
+    records = sum(r.number("records") for r in results)
+    (WORK / suite).mkdir(parents=True, exist_ok=True)
+    with open(WORK / suite / "summary.txt", "w") as f:
+        for r in results:
+            f.write(f"{'pass' if r.ok else 'FAIL'}  {r.name:44s} {r.note}\n")
+    print(f"{suite}: {len(results)} runs, {len(failed)} failed, "
+          f"{records} {what}" + (f", {extra_failures} other failures" if extra_failures else ""))
+    return 1 if failed or extra_failures else 0
+
+
+# --- The directed tests -----------------------------------------------------------------------------
+# Memory modes: name -> (plusargs, seeds). The fixed delays make the rows that need wait states
+# occur by construction; "dslow" has a fast instruction side and a slow data side, which brings
+# instructions into adjacent stages at every FETCH_DEPTH.
+MODES = {
+    "zero":   (["+mode=0", "+cycles"], [1]),
+    "random": (["+mode=1"], [1, 2, 3, 4]),
+    "slow":   (["+mode=2"], [1]),
+    "fix12":  (["+mode=3", "+rdy=1", "+rsp=2"], [1]),
+    "fix03":  (["+mode=3", "+rdy=0", "+rsp=3"], [1]),
+    "fix21":  (["+mode=3", "+rdy=2", "+rsp=1"], [1]),
+    "dslow":  (["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"], [1]),
+}
+
+
+def directed(args):
+    sources = sorted((REPO / "sw/directed").glob("*.S"))
+    if args.names:
+        sources = [s for s in sources if any(n in s.stem for n in args.names)]
+    configs = args.configs or list(CONFIGS)
+    sims = build_sims([("verilator", c) for c in configs] + [("iverilog", c) for c in configs if c in MAIN])
+    jobs = []
+    with cf.ThreadPoolExecutor(JOBS) as pool:
+        programs = {(c, s): pool.submit(build_program, s, WORK / "directed" / c, c) for c in configs for s in sources}
+        programs = {k: v.result() for k, v in programs.items()}
+    for (config, src), hexfile in programs.items():
+        for mode, (plus, seeds) in MODES.items():
+            for seed in seeds:
+                for sim in ("verilator", "iverilog"):
+                    if (sim, config) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
+                        continue
+                    if sim == "iverilog" and seed > 1:
+                        continue
+                    name = f"{config}/{src.stem}/{mode}{seed}/{sim}"
+                    log = WORK / "directed" / config / f"{src.stem}.{mode}{seed}.{sim}.log"
+                    jobs.append((name, lambda sim=sim, exe=sims[(sim, config)], h=hexfile, log=log, plus=plus, seed=seed:
+                                 run(sim, exe, h, log, plus + (["+rows"] if sim == "verilator" else []), seed)))
+    results = run_all(jobs)
+
+    # Hazard rows. A row the test names has to occur in the zero-wait run, unless the table says
+    # that it cannot, and in at least one of the runs with wait states.
+    bad_rows = 0
+    rows = {}
+    for r in results:
+        m = re.search(r"TB rows needed=(\w+) hit=(\w+)", r.text)
+        if m:
+            config, test, mode, _ = r.name.split("/")
+            e = rows.setdefault((config, test, "zero" if mode == "zero1" else "waits"), [0, 0])
+            e[0] |= int(m.group(1), 16)
+            e[1] |= int(m.group(2), 16)
+    for (config, test, kind), (need, got) in sorted(rows.items()):
+        for row in (r for r in range(32) if need >> r & 1):
+            impossible = kind == "zero" and row in rows_na(config)
+            if bool(got >> row & 1) == impossible:
+                print(f"ROW  {config}/{test}/{kind}: H{row} " +
+                      ("occurred but is listed as impossible" if impossible else "did not occur"))
+                bad_rows += 1
+    return summary("directed", results, bad_rows)
+
+
+# --- riscv-tests ------------------------------------------------------------------------------------
+# Not applicable, decided from the test sources (docs/verification.md section 2).
+RVTESTS_NA = {"rv32ui": ["ma_data"]}
+
+
+def rvtests(args):
+    """rv32ui under the project's start-up header, FULL in zero-wait and random timing."""
+    root = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
+    exe = build_sims([("verilator", "full")])[("verilator", "full")]
+    out = WORK / "rvtests"
+    out.mkdir(parents=True, exist_ok=True)
+
+    def one(suite, src, mode, plus, seed):
+        elf = out / f"{suite}-{src.stem}-{mode}.elf"
+        cmd = [PREFIX + "gcc", f"-march={march('full')}", "-mabi=ilp32", "-static", "-mcmodel=medany",
+               "-fvisibility=hidden", "-nostdlib", "-nostartfiles", "-Wl,--no-warn-rwx-segments",
+               "-I", REPO / "sw/riscv-tests/m1", "-I", root / "isa/macros/scalar", "-T", root / "env/p/link.ld",
+               src, "-o", elf]
+        log = out / f"{suite}-{src.stem}-{mode}.log"
+        if not sh(cmd, log):
+            return Result("", False, "did not assemble", log, "", 0)
+        return run("verilator", exe, elf_to_hex(elf), log, plus + ["+timeout=300000"], seed)
+
+    jobs = []
+    for suite, na in RVTESTS_NA.items():
+        for src in sorted((root / "isa" / suite).glob("*.S")):
+            if src.stem in na:
+                continue
+            for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
+                jobs.append((f"{suite}/{src.stem}/{mode}",
+                             lambda a=(suite, src, mode, plus, seed): one(*a)))
+    for suite, na in RVTESTS_NA.items():
+        print(f"{suite}: not applicable: {', '.join(na)}")
+    return summary("rvtests", run_all(jobs))
+
+
+# --- Random programs ----------------------------------------------------------------------------------
+# Every program runs under each of these timings; the memory seed follows from the program's.
+TIMINGS = {
+    "zero":  ["+mode=0"],
+    "rand":  ["+mode=1"],
+    "irand": ["+imode=1", "+dmode=0"],
+    "drand": ["+imode=0", "+dmode=1"],
+    "dslow": ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"],
+}
+
+
+def random_program(seed, config, out):
+    out.mkdir(parents=True, exist_ok=True)
+    src = out / f"r{seed}.S"
+    cmd = [sys.executable, "-I", REPO / "scripts/gen_random.py", str(seed), src]
+    if CONFIGS[config]["RV32E"]:
+        cmd.append("--rv32e")
+    subprocess.run(cmd, check=True)
+    return build_program(src, out, config)
+
+
+def seed_range(text):
+    a, b = text.split(":")
+    return range(int(a), int(b))
+
+
+def random_suite(args):
+    configs = args.configs or MAIN
+    sims = build_sims([("verilator", c) for c in configs])
+
+    def one(config, seed):
+        """One program under every timing; the first failure is the result."""
+        out = WORK / "random" / config
+        hexfile = random_program(seed, config, out)
+        total, results = 0, []
+        for i, (name, plus) in enumerate(TIMINGS.items()):
+            r = run("verilator", sims[("verilator", config)], hexfile, out / f"r{seed}.{name}.log", plus, seed * 8 + i + 1)
+            total += r.number("records")
+            results.append(r)
+            if not r.ok:
+                r.note = f"timing {name}: {r.note}"
+                return r
+        last = results[-1]
+        last.text = f"records={total}"
+        last.note = f"{len(results)} timings, {total} instructions"
+        for r in results:                       # keep the disk small; failures keep everything
+            r.log.unlink()
+        for f in out.glob(f"r{seed}.*"):
+            f.unlink()
+        return last
+
+    seeds = seed_range(args.seeds)
+    jobs = [(f"{c}/seed{s}", lambda c=c, s=s: one(c, s)) for c in configs for s in seeds]
+    print(f"random: seeds {seeds.start} to {seeds.stop - 1}, {len(TIMINGS)} memory timings each, on {', '.join(configs)}")
+    return summary("random", run_all(jobs))
+
+
+def xsim(args):
+    """Same program, same timing, both simulators: every retirement at the same cycle with the
+    same values. Icarus starts registers as unknown and drives ignored inputs with unknown
+    values, so an unknown value that reaches the architecture shows up here."""
+    configs = args.configs or MAIN
+    sims = build_sims([(s, c) for c in configs for s in ("verilator", "iverilog")])
+
+    def one(config, seed):
+        out = WORK / "xsim" / config
+        hexfile = random_program(seed, config, out)
+        logs, r = [], None
+        for sim in ("verilator", "iverilog"):
+            retire = out / f"r{seed}.{sim}.retire"
+            r = run(sim, sims[(sim, config)], hexfile, out / f"r{seed}.{sim}.log", ["+mode=1", f"+retire={retire}"], seed)
+            if not r.ok:
+                return r
+            logs.append(retire.read_text())
+        if logs[0] != logs[1] or not logs[0]:
+            r.ok, r.note = False, "retirement logs differ"
+        else:
+            r.text = f"records={logs[0].count(chr(10))}"
+        return r
+
+    seeds = seed_range(args.seeds)
+    return summary("xsim", run_all([(f"{c}/seed{s}", lambda c=c, s=s: one(c, s)) for c in configs for s in seeds]),
+                   what="retirements identical in both simulators")
+
+
+def inject(args):
+    """Corrupts the reported result of one record; the run must stop at that record."""
+    exe = build_sims([("verilator", "full")])[("verilator", "full")]
+    hexfile = random_program(1, "full", WORK / "inject")
+    clean = run("verilator", exe, hexfile, WORK / "inject" / "clean.log", ["+mode=1"], 1)
+    total = clean.number("records")
+    if not clean.ok or total < 100:
+        print(f"FAIL inject: the run without a corrupted record: {clean.note}")
+        return 1
+    bad = 0
+    records = [0, 1, total - 1] + sorted(random.Random(1).sample(range(2, total - 1), 17))
+    for n in records:
+        r = run("verilator", exe, hexfile, WORK / "inject" / f"n{n}.log", ["+mode=1", f"+inject={n}"], 1)
+        if r.ok or not re.search(rf"LOCKSTEP MISMATCH at cycle \d+, record {n},", r.text):
+            print(f"FAIL inject: record {n} was corrupted and not reported there: {r.log}")
+            bad += 1
+    print(f"inject: {len(records)} corrupted records, {len(records) - bad} reported at the right place")
+    return 1 if bad else 0
+
+
+def pins(args):
+    """The trace port only observes: every output pin, every cycle, is the same without it."""
+    configs = args.configs or MAIN
+    with cf.ThreadPoolExecutor(2) as pool:
+        exes = dict(zip(((c, r) for c in configs for r in (True, False)),
+                        pool.map(lambda a: build_sim("verilator", *a), ((c, r) for c in configs for r in (True, False)))))
+
+    def one(config, src, mode, plus):
+        out = WORK / "pins" / config
+        hexfile = build_program(src, out / mode, config)
+        traces, r = [], None
+        for rvfi in (True, False):
+            trace = out / f"{src.stem}.{mode}.{'rvfi' if rvfi else 'plain'}.pins"
+            r = run("verilator", exes[(config, rvfi)], hexfile, trace.with_suffix(".log"), plus + [f"+pintrace={trace}"], 5)
+            if not r.ok:
+                return r
+            traces.append(trace.read_text())
+        if traces[0] != traces[1] or not traces[0]:
+            r.ok, r.note = False, "pin traces differ"
+        r.text = f"records={traces[0].count(chr(10))}"
+        return r
+
+    jobs = [(f"{c}/{s.stem}/{m}", lambda a=(c, s, m, p): one(*a)) for c in configs
+            for s in sorted((REPO / "sw/directed").glob("*.S")) for m, p in (("zero", ["+mode=0"]), ("random", ["+mode=1"]))]
+    return summary("pins", run_all(jobs), what="cycles with identical pins")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    commands = {"directed": directed, "rvtests": rvtests, "random": random_suite, "xsim": xsim, "inject": inject, "pins": pins}
+    for name in commands:
+        p = sub.add_parser(name)
+        if name == "directed":
+            p.add_argument("names", nargs="*")
+        if name in ("random", "xsim"):
+            p.add_argument("--seeds", default="1:41" if name == "random" else "1:11", help="first:last+1")
+        p.add_argument("--configs", nargs="*")
+    p = sub.add_parser("build")
+    p.add_argument("configs", nargs="+")
+    args = ap.parse_args()
+    if args.cmd == "build":
+        for (sim, config), exe in build_sims([(s, c) for c in args.configs for s in ("verilator", "iverilog")]).items():
+            print(sim, config, exe)
+        return 0
+    return commands[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -90,3 +90,66 @@ for every parameter combination listed.
 | `decode_*` | `rvp_decode` | 180,000 words per configuration (legal patterns with random fields, the same with one bit flipped, uniform random) against a table of whole 32-bit encodings; class, ALU operation, operand selection, immediates, register fields, illegal words, fetch errors; all four combinations of `RV32E` and `EXT_M` |
 | `regfile_*` | `rvp_regfile` | random traffic against an array, write-through with its separate bypass data, `x0`, reset values with `RF_RESET` = 1 |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
+
+## 5. Simulation of `rvp_core`
+
+`scripts/sim.sh` builds and runs everything in this section; `scripts/sim.sh -h` lists the
+commands. The testbench is `tb/tb_top.sv`. In every run the protocol checkers sit on both
+interfaces, the bus scoreboard matches bus transfers with retired instructions, and the RTL
+assertions are on. Under Verilator every retired instruction is compared with Spike
+(`tb/lockstep.cc`); Icarus Verilog runs check themselves, with unknown values on every input
+the core has to ignore.
+
+Configurations:
+
+| Name | Parameters | Role |
+|---|---|---|
+| `full` | RV32I, `FETCH_DEPTH` 3, `RESET_PC` 0x8000_0000 | FULL (without M until milestone M2) |
+| `tiny1`, `tiny2` | RV32E, `FETCH_DEPTH` 1 and 2, `RF_RESET` 1, `RESET_PC` 0 | TINY |
+| `full_d1`, `full_d2`, `full_rst`, `tiny1_nrst` | one parameter changed | the parameter sweep of spec 8.2 |
+
+### 5.1 Directed tests
+
+Sources in `sw/directed`, one file per group of hazard rows. A test names the rows it is about
+with markers that the testbench reads; `tb/hazard_cover.sv` detects each row from what the
+stages hold.
+
+| Test | Rows | Also checks |
+|---|---|---|
+| `h01_forward_mem` | H1 | every kind of consumer: ALU, branch, store address and data, JALR |
+| `h02_forward_wb` | H2, H3 | load data, link value |
+| `h04_write_through` | H4 | three writers of one register at distance 1, 2 and 3 |
+| `h05_load_use` | H5, H23 | every load type, pointer chasing, no hold for `x0` or an unused result |
+| `h06_operand_capture` | H6, H9, H10 | each combination of producers in MEM and WB |
+| `h07_redirect` | H7, H22 | all branches at the signed and unsigned corners, link values, offset range |
+| `h11_back_to_back` | H11, H19 | sub-word access to every lane, partial overwrites |
+| `h12_suppressed_access` | H12 | stores behind every kind of flush leave memory alone |
+| `h14_fence_i` | H14 (FENCE.I) | code patched in the instruction behind the FENCE.I and in each of the next slots |
+| `h15_exceptions` | H15 | every cause that exists in M1, 16 to 20 illegal encodings, priorities, wrong-path faults |
+| `h20_x0` | H20 | results, loads and links to `x0` read by the next instructions |
+| `h21_transfer_behind_flush` | H21, H25 | a taken transfer behind an access that faults |
+| `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
+
+Memory modes: `zero` (with the cycle costs of spec 5.14 checked between markers), `random`
+with four seeds, `slow`, three fixed delays (`fix12`, `fix03`, `fix21`: ready and response
+delay in cycles), and `dslow` (zero-wait instruction side, slow data side).
+
+Rule for the hazard rows: every row a test names has to occur in its zero-wait run, unless the
+table in spec 8.2 says it cannot, and in at least one of its runs with wait states. A row that
+occurs where the table says it cannot is reported as an error too.
+
+### 5.2 Constrained-random programs
+
+`scripts/gen_random.py` (spec 8.3) writes the programs; its header explains how they are kept
+terminating and inside their own memory. Each program runs under five memory timings: both
+sides zero-wait, both random, only one side random (each way), and the slow data side. The M1
+profile has no SYSTEM instructions. Traps are deliberate: illegal words, misaligned and
+unmapped data addresses, misaligned and unmapped jump targets.
+
+### 5.3 Checks of the checkers and of the trace port
+
+| Command | What it shows |
+|---|---|
+| `sim.sh inject` | the result of one record is corrupted on its way to the lockstep checker, for 20 records; the run has to stop at exactly that record |
+| `sim.sh xsim` | random programs give the same retirement log, cycle by cycle, under Verilator and under Icarus Verilog, where uninitialised and ignored values are unknown |
+| `sim.sh pins` | all output pins behave the same, cycle by cycle, in builds with and without the trace port |
