@@ -714,7 +714,7 @@ module tb_top;
 `ifdef VERILATOR
 `ifdef RVP_RVFI
   import "DPI-C" context function void ls_init(input string hexfile, input string isa, input int reset_pc,
-                                                input bit has_timer);
+                                                input int system);
   import "DPI-C" context function void ls_set_reg(input int idx, input int value);
   import "DPI-C" context function int ls_record(
     input int cyc, input longint order, input int insn, input bit trap, input bit intr,
@@ -748,7 +748,7 @@ module tb_top;
     isa = {"rv32", RV32E ? "e" : "i", EXT_M ? "m" : "", "_zicsr_zifencei"};
     @(posedge rst_n);
     if (use_lockstep) begin
-      ls_init(hexfile, isa, RESET_PC, TOP);
+      ls_init(hexfile, isa, RESET_PC, 32'(TOP));
       // Registers that were never written hold random values; the reference gets the same.
       for (int i = 1; i < (RV32E ? 16 : 32); i++) ls_set_reg(i, dut_reg[i]);
     end

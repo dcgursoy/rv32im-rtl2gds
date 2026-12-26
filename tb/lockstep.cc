@@ -38,6 +38,12 @@ namespace {
 const uint32_t BANK_BYTES = 1u << 22;
 const uint32_t TIMER_BASE = 0x02000000u;
 
+// What surrounds the core: the testbench's memory only, the same with the timer block of
+// rvp_full_top, or the address map of the TINY system (tb/tb_tiny_sys.sv).
+enum system_t { SYS_CORE = 0, SYS_FULL = 1, SYS_TINY = 2 };
+const uint32_t FLASH_BYTES = 1u << 24, TINY_RAM_BYTES = 1u << 23;
+const uint32_t GPIO_OUT = 0x03000000u, GPIO_IN = 0x03000004u;
+
 // The write-only words of the testbench: the console and the interrupt stimulus
 inline bool is_tbdev(uint32_t a) {
   a &= ~3u;
@@ -56,15 +62,17 @@ class sim_t_ : public simif_t {
   std::vector<access_t> accesses;    // data accesses of the current step
   // The timer block of rvp_full_top. msip and mtimecmp are modelled; mtime counts cycles, which
   // the reference does not have, so a read of it returns what the core read.
-  bool has_timer = false;
+  system_t system = SYS_CORE;
   uint32_t msip = 0, mtimecmp[2] = {0xffffffffu, 0xffffffffu};
   uint32_t dut_word = 0;             // the word the core's load returned
   uint64_t copied_mtime = 0;
+  // The GPIO registers of the TINY system. A read of the inputs returns what the core read.
+  uint32_t gpio_out = 0;
 
   // The register at a timer offset; null for an offset without one (error response).
   uint32_t* timer_reg(uint32_t addr, bool* is_time) {
     *is_time = false;
-    if (!has_timer || (addr >> 16) != (TIMER_BASE >> 16)) return nullptr;
+    if (system == SYS_CORE || (addr >> 16) != (TIMER_BASE >> 16)) return nullptr;
     switch (addr & 0xfffcu) {
       case 0x0000: return &msip;
       case 0x4000: return &mtimecmp[0];
@@ -74,21 +82,36 @@ class sim_t_ : public simif_t {
     }
   }
 
-  sim_t_() : ram(2 * (size_t)BANK_BYTES, 0) {}
+  void set_system(system_t s) {
+    system = s;
+    if (s == SYS_TINY) {
+      ram.assign((size_t)FLASH_BYTES + TINY_RAM_BYTES, 0);
+      memset(ram.data(), 0xff, FLASH_BYTES);           // erased
+    } else {
+      ram.assign(2 * (size_t)BANK_BYTES, 0);
+    }
+  }
 
   // The testbench memory map: address bits 30:22 are zero in RAM, bit 31 selects the bank.
+  // TINY: the flash from 0, the RAM behind it.
   uint8_t* ram_at(reg_t paddr) {
     uint32_t a = lo(paddr);
+    if (system == SYS_TINY) return a < ram.size() ? &ram[a] : nullptr;
     if (a & 0x7fc00000u) return nullptr;
     return &ram[(a >> 31) * (size_t)BANK_BYTES + (a & (BANK_BYTES - 1))];
   }
+
+  // Instructions come from anywhere in the test RAM, but only from the flash of the TINY system.
+  bool fetchable(uint32_t a) const { return system != SYS_TINY || a < FLASH_BYTES; }
+
+  bool is_gpio(uint32_t a) const { return system == SYS_TINY && (a & ~7u) == GPIO_OUT; }
 
   // No direct memory: every access goes through the functions below and is seen.
   char* addr_to_mem(reg_t) override { return nullptr; }
 
   bool mmio_fetch(reg_t paddr, size_t len, uint8_t* bytes) override {
     uint8_t* p = ram_at(paddr);
-    if (!p) return false;
+    if (!p || !fetchable(lo(paddr))) return false;
     memcpy(bytes, p, len);
     return true;
   }
@@ -99,6 +122,8 @@ class sim_t_ : public simif_t {
       p = (uint8_t*)t + (paddr & 3);
       if (is_time) copied_mtime++;
     }
+    uint32_t gpio = (lo(paddr) & 4) ? dut_word & 0xffu : gpio_out;
+    if (is_gpio(lo(paddr))) p = (uint8_t*)&gpio + (paddr & 3);
     if (!p) return false;
     memcpy(bytes, p, len);
     uint32_t v = 0; memcpy(&v, bytes, len);
@@ -109,7 +134,15 @@ class sim_t_ : public simif_t {
     uint8_t* p = ram_at(paddr);
     bool is_time;
     uint32_t* t = timer_reg(lo(paddr), &is_time);
-    if (!p && !t && !is_tbdev(lo(paddr))) return false;
+    if (system == SYS_TINY) {
+      if (is_gpio(lo(paddr))) {
+        if (lo(paddr) == GPIO_OUT) gpio_out = bytes[0];
+      } else if (!t && (!p || lo(paddr) < FLASH_BYTES)) {
+        return false;                                  // nothing there, or a write to the flash
+      }
+    } else if (!p && !t && !is_tbdev(lo(paddr))) {
+      return false;
+    }
     if (p) memcpy(p, bytes, len);
     if (t && !is_time) memcpy((uint8_t*)t + (paddr & 3), bytes, len);
     msip &= 1;
@@ -122,7 +155,8 @@ class sim_t_ : public simif_t {
   const std::map<size_t, processor_t*>& get_harts() const override { return harts; }
   const char* get_symbol(uint64_t) override { return nullptr; }
 
-  // $readmemh image: "@INDEX" lines and 32-bit words, index = {addr[31], addr[21:2]}.
+  // $readmemh image: "@INDEX" lines and 32-bit words, index = {addr[31], addr[21:2]}, for the TINY
+  // system addr[31:2].
   void load_hex(const char* file) {
     std::ifstream f(file);
     if (!f) { fprintf(stderr, "lockstep: cannot read %s\n", file); exit(1); }
@@ -193,7 +227,7 @@ uint32_t lane_mask(uint32_t strb) {
 
 }  // namespace
 
-extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc, svBit has_timer) {
+extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc, int system) {
   m.reset(new model_t);
   m->isa = isa;
   cfg_t& c = m->sim.cfg;
@@ -203,7 +237,7 @@ extern "C" void ls_init(const char* hexfile, const char* isa, int reset_pc, svBi
   c.trigger_count = 0;
   c.wfi_as_nop = true;
   c.hartids = {0};
-  m->sim.has_timer = has_timer;
+  m->sim.set_system((system_t)system);
   m->sim.load_hex(hexfile);
   // Spike writes a line per instruction to this file while commit logging is on, and logging
   // is what records register writes.
@@ -254,7 +288,7 @@ extern "C" int ls_record(int cyc, long long order, int insn, svBit trap, svBit i
   // Before the step: PC, the instruction word, the operands the instruction reads, the CSRs.
   const uint32_t ref_pc = lo(s->pc);
   uint32_t ref_insn = 0;
-  const uint8_t* ip = (ref_pc & 3) ? nullptr : m->sim.ram_at(ref_pc);
+  const uint8_t* ip = (ref_pc & 3) || !m->sim.fetchable(ref_pc) ? nullptr : m->sim.ram_at(ref_pc);
   if (ip) memcpy(&ref_insn, ip, 4);
   diff(d, "pc", pc, ref_pc);
   diff(d, "instruction", insn, ref_insn);

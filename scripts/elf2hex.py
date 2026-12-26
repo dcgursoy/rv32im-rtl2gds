@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Turn an RV32 ELF file into the testbench memory image.
 
-  elf2hex.py PROGRAM.elf OUT.hex
+  elf2hex.py PROGRAM.elf OUT.hex [--flat]
 
 OUT.hex is a $readmemh file indexed by {address bit 31, address bits 21:2}, the word index of
-tb/tb_top.sv. The address of the symbol tohost is written to OUT.args as a plusarg. Uses the
+tb/tb_top.sv, or with --flat by address bits 31:2, as tb/tb_tiny_sys.sv wants it. Segments go
+where they are loaded (their physical address). The address of the symbol tohost is written to OUT.args as a plusarg. Uses the
 standard library only.
 """
 import struct
@@ -19,7 +20,7 @@ def word_index(addr):
     return ((addr >> 31) << 20) | ((addr & (BANK - 1)) >> 2)
 
 
-def main(elf_path, hex_path):
+def main(elf_path, hex_path, flat):
     data = open(elf_path, "rb").read()
     if data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1:
         raise SystemExit("elf2hex: not a little-endian 32-bit ELF file")
@@ -28,11 +29,11 @@ def main(elf_path, hex_path):
 
     memory = {}
     for i in range(phnum):
-        ptype, offset, vaddr, _, filesz, _, _, _ = struct.unpack_from("<8I", data, phoff + i * phentsize)
+        ptype, offset, _, paddr, filesz, _, _, _ = struct.unpack_from("<8I", data, phoff + i * phentsize)
         if ptype != 1:
             continue
         for k in range(filesz):
-            a = vaddr + k
+            a = paddr + k
             w = a & ~3
             memory[w] = memory.get(w, 0) | data[offset + k] << (8 * (a & 3))
 
@@ -51,7 +52,7 @@ def main(elf_path, hex_path):
     with open(hex_path, "w") as f:
         expected = None
         for w in sorted(memory):
-            idx = word_index(w)
+            idx = w >> 2 if flat else word_index(w)
             if idx != expected:
                 f.write(f"@{idx:x}\n")
             f.write(f"{memory[w]:08x}\n")
@@ -63,6 +64,7 @@ def main(elf_path, hex_path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    args = [a for a in sys.argv[1:] if a != "--flat"]
+    if len(args) != 2:
         raise SystemExit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main(*args, flat="--flat" in sys.argv)

@@ -34,6 +34,8 @@ SUITES = {
     "xsim": ["sim.sh", "xsim"],
     "pins": ["sim.sh", "pins"],
     "midreset": ["sim.sh", "midreset"],
+    "system": ["sim.sh", "system"],
+    "system-random": ["sim.sh", "random", "--configs", "sys1", "sys2", "--seeds", "1:31"],
 }
 RESULT = re.compile(r"^(?!FAIL).*\b\d+ (?:other )?(?:failed|failures)\b.*|^(?:directed|random): .*(?:checked|seeds).*|^(?:lint|unit): .*", re.M)
 

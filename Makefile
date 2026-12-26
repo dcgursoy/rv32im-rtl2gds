@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -59,6 +59,12 @@ sim:
 	bash scripts/sim.sh xsim
 	bash scripts/sim.sh pins
 	bash scripts/sim.sh midreset
+
+# The TINY system with models of its serial memories: firmware self-test and compiled programs on
+# every board, random programs in lockstep (docs/verification.md section 5.6).
+system:
+	bash scripts/sim.sh system $(SYSTEM_ARGS)
+	bash scripts/sim.sh random --configs sys1 sys2 --seeds 1:6
 
 # riscv-tests on FULL.
 rvtests:
@@ -120,7 +126,9 @@ coverage:
 faults:
 	bash scripts/faults.sh --save
 
-ci: lint unit sim
+# The hosted runner has no sources of riscv-tests, so the TINY system runs its firmware there only.
+ci: SYSTEM_ARGS = --firmware-only
+ci: lint unit sim system
 
 quick: env selftest ci paths rvtests props
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.6 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.8 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1216,7 +1216,9 @@ evidence of a different kind: they start every unreset flop from an arbitrary va
 | `rtl/rvp_rst_sync.sv` | `rvp_rst_sync` | Two-flop reset synchroniser |
 | `rtl/rvp_sync2.sv` | `rvp_sync2` | Two-flop synchroniser for the external interrupt |
 | `rtl/rvp_full_top.sv` | `rvp_full_top` | FULL macro (section 4.8) |
-| `rtl/tiny/*` | `tt_um_...` and helpers | TINY: Tiny Tapeout wrapper, serial-memory bridge, GPIO (section 10) |
+| `rtl/rvp_qspi_bridge.sv` | `rvp_qspi_bridge` | TINY: serial-memory bridge (section 10.2, `docs/bridge.md`) |
+| `rtl/rvp_tiny_sys.sv` | `rvp_tiny_sys` | TINY: core, bridge, timer, GPIO, address decode, synchronisers |
+| `flow/tiny/src/project.v` | `tt_um_dcgursoy_rv32e` | TINY: Tiny Tapeout wrapper, wires only |
 
 Coding rules:
 
@@ -1477,10 +1479,11 @@ configurations and every constraint in it can be explained. "Constrained" means:
 - For TINY the generator restricts itself to `x0` to `x15`; the upper-register traps are
   tested by self-checking programs.
 
-Regression size is set in M5 from measured simulation speed so that the full random regression
-finishes in under an hour on the development machine (section 13). The seeds are fixed in the
-repository so the run is reproducible; a separate target uses fresh seeds and logs any seed
-that fails.
+The full random regression is seeds 1 to 200 on `full`, `tiny1` and `tiny2`, each on the macro and
+on `rvp_core`, each with five memory timings: 6,000 simulations. The size was set in M5 from
+measured simulation speed so that it finishes well under an hour on the development machine
+(section 13). The seeds are fixed in the repository so the run is reproducible; other seeds are
+one argument of the same script.
 
 A generator written by the designer shares the designer's blind spots. Section 8.8 describes
 how its ability to find bugs is measured, and the rule under which a second, independent
@@ -1654,6 +1657,9 @@ and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
   presented no later than the table says, plus the remaining mul/div cycles and the fairness
   bounds.
 - Mul/div handshake at full length: start, busy, done and abort.
+- Progress: with the fairness bounds of the liveness checks, an instruction or a trap entry commits
+  at least once in a fixed number of cycles, not counting those in which the mul/div unit works.
+  The bound has to be one that induction closes; it need not be the smallest one.
 - Timer block: registers, responses and interrupt outputs equal a model of section 5.13 for any
   sequence of requests.
 - Wrapper: no request for the timer's region appears on the pins and every other one does; to
@@ -1726,9 +1732,9 @@ testbench memory models, the timer and the TINY bridge drive them from registers
 | CSR access rules | yes | yes | yes, within the allow-list | `csrw` for `mscratch`, `mtval` and the counters; `csrc_any` for `mscratch` | masked CSR checks; constants of the CSRs without a trace group; counter increments; absent addresses trap |
 | Memory protocol, core side | | | yes (protocol checker, bus scoreboard) | `bus_*` | P2, P6, P7, P8, S1; one transfer per reported access; P3 structural |
 | Memory protocol, slave side | | | checker on the testbench models | P4 and P5 assumed | P4 and P5 assumed; P9 structural |
-| No hang | watchdog | watchdog | watchdog | `liveness`, `hang` | |
+| No hang | watchdog | watchdog | watchdog | `liveness`, `hang` | progress within a fixed number of cycles |
 | Timer, address decode, synchronisers | unit and directed tests on `rvp_full_top` | interrupt group | yes | | timer unit properties |
-| TINY bridge, GPIO, wrapper | unit tests against independently written flash and RAM models; system runs | | system runs | | bounded check at the bridge boundary with a small address width |
+| TINY bridge, GPIO, wrapper | unit tests against independently written flash and RAM models; system runs | | system runs | | protocol, pin rules and response bounds of the bridge proven by induction |
 | Trace port does not affect the core | pin traces of the builds with and without `RVP_RVFI` are identical on the directed set | | | | |
 | Netlist passes the gate-level set with the RTL pin trace | sections 9.1 and 9.2 | | | | |
 
@@ -1743,7 +1749,7 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
   the checked event. For every generated check the assumption block of its `.sby` file is
   extracted and compared with a table (check name to assumptions) kept in `docs/formal.md`;
   a difference fails `make test`. The table shows that the fairness bounds appear only in
-  `liveness` and `hang`, and the `x0` to `x15` assumption only in the TINY `insn` and
+  `liveness` and `hang` (and in the project's own progress property), and the `x0` to `x15` assumption only in the TINY `insn` and
   `csrc_any` checks.
 - **Tools.** The self-test builds a variant of its small design with one assertion made
   false and requires both simulators and SBY to report it, runs an SBY cover check, and
@@ -1755,7 +1761,9 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
   from rule S1, operand capture removed, wrong `mepc` for a carrier, CSR hold shortened by a
   cycle, and similar) are each run against the directed tests alone, the fixed-seed random
   regression alone, and the formal checks alone. Which layer catches each, and how quickly,
-  is recorded in `results/`. If any fault escapes the random regression, a second generator
+  is recorded in `results/`. The RTL without a fault runs through the same script first and no layer
+  may report anything. A faulty core often hangs, so these runs end after a million cycles, half
+  the usual watchdog, and the directed tests run under Verilator only. If any fault escapes the random regression, a second generator
   for FULL (riscv-dv) becomes required instead of optional.
 - **Testbench models.** The protocol checker's slave-side assertions run against the memory
   models in every simulation.
@@ -1793,7 +1801,9 @@ results script fails otherwise:
   or each one listed.
 - At each corner: no unconstrained endpoint, unclocked register or input without a delay
   outside a listed exception set (the two asynchronous pads), no combinational loop, complete
-  parasitic annotation.
+  parasitic annotation except for pins that drive nothing. The script finds both exceptions in the
+  final netlist itself: the only endpoint without a constraint is the flop behind the external
+  interrupt pad, and a driver without parasitics has no load.
 - No lint errors. Lint warnings are listed and each one is either fixed or explained.
 
 No `ERROR_ON_*` switch is turned off and no check is waived. If a violation cannot be closed
@@ -1959,9 +1969,8 @@ limited to the layers the shuttle allows. For the open shuttle [5]:
 
 ## 10. TINY configuration
 
-The target and the tile budget are decided (section 10.4). Section 10.2 is the system to build.
-Its bridge is described by requirements, not yet designed; the design is written at the start
-of milestone M7 and recorded here before its RTL.
+The target and the tile budget are decided (section 10.4). Section 10.2 is the system as built;
+its serial-memory bridge is described state by state in `docs/bridge.md`.
 
 ### 10.1 Shuttle facts (read on 2026-12-25 [5])
 
@@ -1979,7 +1988,7 @@ of milestone M7 and recorded here before its RTL.
 | I/O speed and pad delay | not published for this pad frame |
 | Next shuttles | GF180 in April 2027, sky130 in May 2027 (estimates, not open yet) |
 
-### 10.2 Proposed system
+### 10.2 System
 
 ```
               +---------------------------------------------------------------+
@@ -2005,9 +2014,10 @@ of milestone M7 and recorded here before its RTL.
   released while `rst_n` is low so the demo board can program the flash.
 - One serial port is shared between fetch and data. The bridge accepts a request on either
   core interface, runs the transaction, and returns the response. Data requests have
-  priority. Sequential fetches continue the open flash read instead of sending a new address.
-  The bridge never routes an instruction request to a device with read side effects and
-  answers unmapped addresses with an error.
+  priority. A transaction that has started runs to its end. Sequential reads of the flash continue
+  the open read instead of sending a new address. The address decode is outside the bridge, in
+  `rvp_tiny_sys`: it never routes an instruction request to a device with read side effects and
+  answers unmapped addresses with an error, without touching the serial port.
 - GPIO: eight outputs, eight inputs, memory mapped. A UART can be bit-banged on them in
   software; a hardware UART transmitter is an option if area allows.
 
@@ -2022,37 +2032,52 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
 | GPIO | `0x0300_0000` outputs, `0x0300_0004` inputs | error response | read and write |
 | Anything else | | error response | error response |
 
-**Bridge requirements**, from the memory datasheets and the experience of earlier Tiny Tapeout
-designs [5]; the bridge's flop estimate is revised from this list before the tile decision:
+**Bridge.** `rvp_qspi_bridge`; sequences, states and the data-sheet facts behind them are in
+`docs/bridge.md`. What it guarantees:
 
-- SPI command framing only; no dependence on a mode left behind by another project on the
-  same chip.
-- After reset: wait 150 us, then send the reset sequence (`66h`, `99h`) to each RAM, first in
-  quad framing and then in SPI framing, so that a RAM left in quad mode by another project is
-  reset as well (to be confirmed against the RAM datasheet in M7).
-- A data read in the flash region (constants, initialised data) closes the open fetch stream
-  and sends a read command with the data address; the next fetch opens a new stream.
-- Flash reads need the quad-enable bit; the bridge checks it and falls back to single-bit
-  reads if it is clear.
-- A flash read is closed before any RAM access. Each RAM transaction keeps chip select low
-  for less than 8 us, which sets a minimum clock frequency of a few megahertz.
-- SCK is the clock divided by two or lower, with a read-sample option selected at reset,
-  because the pad round-trip delay is unknown.
-- Target clock 20 to 25 MHz.
+- SPI command framing only: every flash read starts with a command byte and ends the
+  continuous-read mode it could leave behind. All eight pins are released while `rst_n` is low.
+- After reset it waits 150 us (3,750 cycles at 25 MHz), then sends the reset sequence (`66h`, `99h`)
+  to both RAMs at once, first in quad framing and then in SPI framing, so that a RAM left in quad mode
+  by another project is reset as well. One more frame ends the continuous mode of a quad read in the
+  flash. A flash left in QPI mode or in the continuous mode of the dual read is not recovered.
+- Flash reads use four data lines if the flash's quad-enable bit, read at start-up, is set, and one
+  if it is clear. The bridge never writes the flash.
+- SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the 150 us, selects whether a
+  read bit is taken one or two clock periods after the SCK edge that launches it, because the pad
+  round-trip delay of the shuttle is not published: together the two settings cover a round trip of up
+  to two periods, 80 ns at 25 MHz.
+- A flash read is closed before any RAM access. A RAM transaction keeps the chip select low for at most
+  57 cycles, whatever the core does; the RAM allows 8 us, so the clock must be at least 7.2 MHz.
+- A request is transferred in the last cycle of its serial transaction (rule P2 makes the core hold
+  it until then), and the response follows in the next cycle.
+- Once start-up is over, a data request is transferred within 115 cycles, an instruction request with at
+  most two data requests served in front of it within 180; with single-bit flash reads 259 and 396.
 
-**Throughput.** Estimates for SCK at half the clock, to be measured on the bridge model in M7:
-a sequential instruction costs about 16 clocks; a taken branch or a commit flush about 60 (a
-new command and address); a load or store about 120 (close the flash read, run the RAM
-transaction, re-open the flash read), and a data read of the flash about the same. Behind a
-serial memory the pipeline is idle most of
-the time and gains nothing over a multicycle core. TINY exists to show that one codebase can
-be configured, verified and physically implemented for a second, very different target; it
-is not the architecture to choose for Tiny Tapeout alone, and the write-up says so. Rule P2
-means the bridge cannot abandon a fetch. With `FETCH_DEPTH` = 2 every taken transfer first
-completes one dead sequential read, and a commit flush (trap, interrupt entry, MRET, FENCE.I)
-up to two, one in flight and one held. With 1 a taken transfer wastes none and a commit flush
-one, but each instruction waits longer for its fetch to start. Both depths are measured and
-the value chosen is recorded with the numbers.
+The protocol rules, the pin rules and these bounds are proven for runs of any length
+(section 8.4). The external interrupt of the core is `ui_in[6]`; both `ui_in[7:6]` are ordinary GPIO
+inputs as well. The software interrupt comes from the timer block.
+
+**Throughput**, measured in simulation. Cycles from the presentation of a request to its response:
+
+| Access | Quad | Single-bit flash reads |
+|---|---|---|
+| Next instruction in sequence | 17 | 65 |
+| Instruction at another address (taken branch, commit flush, after a data access) | 58 | 130 |
+| Data read of the flash, not the next word | 58 | 130 |
+| RAM read | 58 | 58 |
+| RAM write of 4, 2, 1 bytes | 48, 40, 36 | the same |
+| Timer, GPIO, error | 1 | 1 |
+
+`FETCH_DEPTH` is 1 or 2. With 2 a taken transfer first completes one sequential read that is thrown
+away, with 1 each instruction waits longer for its fetch to start. Measured from depth 1 to 2 with quad
+reads: the self-test takes 7.9% fewer cycles, `median` 8.1% and `towers` 10.4%; with single-bit reads the
+self-test takes 1.4% more. The product uses 2 if its layout closes in the tile budget.
+
+Behind a serial memory the pipeline is idle most of the time and gains nothing over a multicycle
+core. TINY exists to show that one codebase can be configured, verified and physically implemented
+for a second, very different target; it is not the architecture to choose for Tiny Tapeout alone, and
+the write-up says so. Rule P2 means the bridge cannot abandon a fetch.
 
 ### 10.3 Size estimate
 
@@ -2115,7 +2140,8 @@ with it.
   the memory model, for two flag sets: plain `-O2`, and a tuned `-O3` set. Every number is
   labelled as simulated, not measured on silicon, and not EEMBC-certified.
 - Dhrystone 2.1: two translation units, no inlining of its procedures, no link-time
-  optimisation, built as C89 because the sources predate ANSI C. Reported as
+  optimisation, built as C89 because the sources predate ANSI C. Its own timer is `mcycle` at a
+  nominal 1 MHz, and the number of runs comes from standard input, as its sources ask. Reported as
   `DMIPS/MHz = 1e6 / (1757 x cycles per run)`, with the C library whose string functions were
   linked, since they move the number.
 - A CoreMark score at a clock frequency is the product of a simulated figure and a timing
@@ -2141,7 +2167,7 @@ criterion.
 | M4 | Formal | Depth calibration, induction attempts, both configurations | Every riscv-formal check and every project property passes, each labelled bounded (depth) or proven (engine, k) in `docs/formal.md`, with cover results. Seeded-fault table for the formal layer recorded. |
 | M5 | Coverage | Random regression, coverage, benchmarks | The fixed-seed random regression passes with its seed count recorded. Code and functional coverage collected; every hole explained in `docs/coverage.md`. Seeded-fault results recorded. CoreMark and Dhrystone numbers in `results/` with valid checksums. The baseline for physical design is tagged. |
 | M6 | FULL GDS | | A signoff-clean macro as defined in section 9.1. Sweep table. At least three counted path-driven RTL changes with their clusters. Gate-level pass criteria met. Power numbers. `docs/formal.md`, `docs/coverage.md` and the results regenerated on the final RTL commit, with its hash recorded. Review of the RTL changes. |
-| M7 | TINY GDS | The bridge, GPIO and Tiny Tapeout wrapper of section 10 | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. `docs/formal.md` and `docs/coverage.md` regenerated for the final TINY parameters on the final commit, with its hash recorded; the bounded check at the bridge boundary has a PASS marker. Nothing is submitted. |
+| M7 | TINY GDS | The bridge, GPIO and Tiny Tapeout wrapper of section 10 | The Tiny Tapeout tool's configuration, harden, submission-packaging, precheck and gate-level test steps pass locally with the LibreLane version of the shuttle's action and the template configuration; the extra checks of section 9.2 pass on that same GDS. Bridge unit tests against independently written flash and RAM models, the protocol checker on its core side, and full-system runs pass. `docs/formal.md` and `docs/coverage.md` regenerated for the final TINY parameters on the final commit, with its hash recorded; the proof of the bridge has a PASS marker. Nothing is submitted. |
 | M8 | Write-up | | README with block diagram, layout image, results table and limitations; `docs/interview.md`; three resume bullets that use only numbers found in `results/`. |
 
 Every milestone ends with: all earlier tests still passing, `PROGRESS.md` updated, a commit.
@@ -2256,6 +2282,8 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.4 | 2026-12-26 | After the independent RTL review of M1 (four reviewers, `docs/review/rtl-m1-findings.tsv`) and during M2. No change to the design. Section 2: where parameters are checked and why the switches of `rvp_core` are integers (`docs/bugs.md`, entry 4); what `RVP_ASSERT` adds. Sections 5.2, 5.8 and H25: a commit flush can follow a redirect by more than one cycle when the faulting access waits; the text said one. Section 4.7: memory fields of records without an access. Section 6: which internal state can be unknown on a wrong path. Section 5.11: latency table confirmed. Section 8.4: the exhaustive simulation and the equivalence proof of the multiply/divide unit are done at 8 bits only; the reference of that proof is a sum of digit products, itself compared with `*` exhaustively. Section 12: the CSR groups and extension signals of the trace port come with M3. |
 | 1.5 | 2026-12-26 | During M3. No change to the design. Section 2: the Machine ISA version is settled as 1.13. Section 5.11: the last multiply iteration is not written back (review finding M-2). Section 5.14: the cost of a multiply with one fetch entry for every `MUL_STEP` (M-3). Section 7: `rvp_sync2` is a module of its own. Section 8.1: external tests that touch a row of the reconciliation table run without the comparison with Spike. Section 8.4: properties of the timer block and of the wrapper logic; the assumption on `x0` to `x15` also belongs to the `csrw` checks of TINY. |
 | 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
+| 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
+| 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
 
 ## 17. References
 

@@ -258,3 +258,59 @@ random values in such words.
 | `sim.sh xsim` | random programs give the same retirement log, cycle by cycle, under Verilator and under Icarus Verilog, where uninitialised and ignored values are unknown |
 | `sim.sh pins` | all output pins behave the same, cycle by cycle, in builds with and without the trace port |
 | `sim.sh midreset` | the reset is pulled in the middle of a run, at eight places per program (three in the slower four-state simulator) and at different points of the clock cycle; afterwards every pin does, cycle by cycle, what it does in a run that was never interrupted (spec section 6, check 3) |
+
+### 5.5 Gate-level simulation
+
+`scripts/gls.sh` runs `tb/tb_top.sv`, unchanged, on the final netlist of the FULL macro with the
+functional cell models of the sky130 library under Icarus Verilog (spec section 9.1). A program
+passes if it reports success, no checker of the testbench complains, and the values of all output pins
+are the same, cycle by cycle, as in the RTL run of the same program with the same memory timing.
+Flops start with unknown values, so the runs also show that the reset reaches everything it has to.
+
+The programs are the directed tests of the macro with zero-wait and with random memory timing,
+riscv-tests, resets in the middle of a run, and one iteration of CoreMark. The testbench has no
+reference model there: under Icarus the programs check themselves, and the comparison with the RTL
+run, which was in lockstep, does the rest. Timing is not simulated; it is signed off by static
+analysis.
+
+### 5.6 The TINY system
+
+`tb/tb_tiny_sys.sv` puts `rvp_tiny_sys` on a board: the program is in a model of the flash, the data
+in a model of the RAM, and the pads have a delay in each direction. The two models
+(`tb/models`) were written from the data sheets by someone who did not see the bridge, and they count
+every violation of a rule or a timing limit as an error. Every retired instruction is compared with
+Spike, which sees the address map of the system, so what the core gets back through the serial port has
+to be what the program stored. At the end the RAM model is compared with the program's stores, byte by
+byte. The protocol checker sits on both core interfaces and `tb/bridge_pin_props.sv` on the pins; two
+drivers on one line are an error.
+
+`scripts/sim.sh system` runs, with both fetch depths:
+
+| Run | Board |
+|---|---|
+| `quad` | flash with quad reads, 8 ns round trip |
+| `late` | the read-sample option, 50 ns round trip |
+| `single` | a flash without its quad-enable bit |
+| `found` | flash left in continuous read, RAMs left in quad mode |
+| `rerun` | a reset at some point of a first run, inside a frame |
+| `fastclk`, `slowclk` | 50 MHz, and 7.14 MHz, the slowest clock the RAM allows |
+| `powerup` | the 150 us start-up of the product, memories that refuse everything before that, the flash part whose quad-enable bit is fixed |
+
+The program is the firmware self-test `sw/tiny/selftest.S`; two compiled programs (`median`, `towers`)
+run on the first board. Three more runs have to fail, each with the right complaint: a spoilt byte in the
+flash, the long round trip without the sample option, and a clock below the limit.
+`sim.sh random --configs sys1 sys2` runs random programs on the first five boards.
+
+The same firmware is the test of the Tiny Tapeout project, on the RTL and on its gate-level netlist
+(`flow/tiny/test`, `docs/tiny.md`).
+
+## 6. Seeded faults: can the tests find a bug?
+
+`scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on
+it, each on its own: the directed tests, the fixed-seed random programs, and a selection of the
+riscv-formal checks. The faults are small changes taken from the hazard table of spec section 5.10,
+such as swapped forwarding priority or a flush condition that misses one case. The project's own
+properties see the same faults in `scripts/props.sh --mutants`. The first entry of the table is a
+control: the RTL without a fault, on which every layer has to stay silent.
+
+The campaign takes several hours and is not finished; its table will be `results/faults.txt`.

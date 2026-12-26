@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Constrained-random programs for lockstep simulation (docs/spec.md section 8.3).
 
-  gen_random.py SEED OUT.S [--rv32e] [--m] [--timer] [--blocks N] [--no-traps]
+  gen_random.py SEED OUT.S [--rv32e] [--m] [--timer] [--system] [--blocks N] [--no-traps]
 
-The output is assembly text for sw/common/link.ld. The same seed and options always give the
+The output is assembly text for sw/common/link.ld, or with --system for the TINY system and
+sw/common/tiny_sys.ld. The same seed and options always give the
 same program. Nothing is predicted here: every instruction is checked against Spike while the
 program runs, so the generator only has to make programs that end and that stay inside their
 own memory.
@@ -23,13 +24,18 @@ Registers
   x5, x6   resume address and trap count, never written, may be read
   others   free
 The handlers keep every register but x6. They save what they need in low memory, which x0
-reaches, so mscratch belongs to the program.
+reaches, so mscratch belongs to the program. In the TINY system low memory is flash; there the
+handlers use the bytes in front of the data region, which x3 reaches.
 
 CSR instructions come from the table of docs/spec.md section 3.2, less what the reconciliation
 table of section 8.1 keeps out of lockstep. mtvec only ever points at one of three copies of the
 handler. A program enables interrupts or not as it likes; the testbench raises them. With --timer
 the program also uses the timer block and msip of rvp_full_top. MRET appears in the handlers and
 in a sequence that sets mepc first, with interrupts off, since an interrupt would overwrite mepc.
+
+With --system the program also reads constants and code from the flash, writes to it (an access
+fault), and uses the GPIO registers. Its waiting times are longer, because an instruction takes
+twenty clock cycles and more behind the serial memories.
 """
 import argparse
 import random
@@ -37,6 +43,9 @@ import random
 REGION = 4096                     # bytes of data; x2 points at its middle, x3 near its start
 X2_OFF, X3_OFF = 2048, 64
 UNMAPPED = (0x40000, 0x20000, 0xC0000, 0x80400, 0x00400)   # LUI values outside the RAM
+# The same for the TINY system: no address decoder may ignore a bit. 0x00FFF is the end of the
+# flash, where a load works and a store does not, 0x03000 is the GPIO block.
+UNMAPPED_SYS = (0x40000, 0x20000, 0x80000, 0x04000, 0x08000, 0x01800, 0x03001, 0x02010, 0x81000, 0x00FFF, 0x03000)
 
 VALUES = [0, 1, 0xFFFFFFFF, 0x7FFFFFFF, 0x80000000, 2, 0xFFFFFFFE, 0x55555555, 0xAAAAAAAA,
           0xFFFF, 0xFFFF0000, 0x8000, 0x80, 0xFF]
@@ -62,15 +71,19 @@ CSR_ABSENT = [0x000, 0x001, 0x100, 0x180, 0x302, 0x303, 0x306, 0x30A, 0x312, 0x3
 
 WEIGHTS = {"csr": 7, "irqen": 1.5, "mret": 1, "wfi": 0.7, "device": 1.5, "alu": 30, "alui": 20, "value": 6, "load": 16, "store": 13, "pointer": 5, "branch": 12,
            "jump": 4, "jalr": 3, "loop": 2, "fence": 1, "fencei": 1, "patch": 1, "trap": 1.5, "chase": 2, "muldiv": 9}
+WEIGHTS_SYS = {"flash": 5, "gpio": 2, "patch": 0.3}          # these on top with --system
 
 
 class Gen:
-    def __init__(self, seed, rv32e, ext_m, timer, blocks, traps):
+    def __init__(self, seed, rv32e, ext_m, timer, blocks, traps, system=False):
         self.r = random.Random(seed)
         self.nreg = 16 if rv32e else 32
         self.rv32e = rv32e
         self.ext_m = ext_m
         self.timer = timer
+        self.system = system
+        self.unmapped = UNMAPPED_SYS if system else UNMAPPED
+        self.slower = 25 if system else 1   # clock cycles per instruction, roughly
         self.blocks = blocks
         self.lines = []
         self.data = []
@@ -421,8 +434,45 @@ class Gen:
             self.emit(f"sw x0, 4(x{rt})")
             self.emit(f"li x{ra}, 0x0200BFF8")
             self.emit(f"lw x{ra}, 0(x{ra})")
-            self.emit(f"addi x{ra}, x{ra}, {self.r.randrange(0, 200)}")
+            self.emit(f"addi x{ra}, x{ra}, {min(self.r.randrange(0, 200) * self.slower, 2047)}")
             self.emit(f"sw x{ra}, 0(x{rt})")
+
+    def do_flash(self):
+        """Data reads of the flash: often some words in a row, which one open read serves."""
+        rt = self.dest(x0=0)
+        self.emit(f"la x{rt}, {self.r.choice(['rom', 'rom', '_start', 'block0'])}")
+        self.wrote(rt)
+        off = 4 * self.r.randrange(0, 60)
+        for _ in range(self.r.choice([1, 1, 2, 3, 5])):
+            self.locked.add(rt)
+            rd = self.dest()
+            self.locked.discard(rt)
+            op = self.r.choice(["lw", "lw", "lw", "lhu", "lh", "lb", "lbu"])
+            self.emit(f"{op} x{rd}, {off + self.r.randrange(0, 4, LOADS[op])}(x{rt})")
+            self.wrote(rd)
+            off += self.r.choice([4, 4, 4, 0, 8])
+            if self.r.random() < 0.2:
+                self.locked.add(rt)
+                self.simple()
+                self.locked.discard(rt)
+
+    def do_gpio(self):
+        """The output register is written and read back, the inputs are read."""
+        rt = self.dest(x0=0)
+        self.wrote(rt)
+        self.emit(f"li x{rt}, 0x03000000")
+        for _ in range(self.r.choice([1, 2, 2, 3])):
+            self.locked.add(rt)
+            x = self.r.random()
+            if x < 0.5:
+                op = self.r.choice(["sw", "sw", "sh", "sb"])
+                self.emit(f"{op} x{self.src()}, {self.r.choice([0, 0, 0, 4, 2 if op != 'sw' else 0])}(x{rt})")
+            else:
+                op = self.r.choice(["lw", "lw", "lbu", "lh"])
+                rd = self.dest()
+                self.emit(f"{op} x{rd}, {self.r.choice([0, 4]) + (self.r.choice([0, 0, 2]) if op != 'lw' else 0)}(x{rt})")
+                self.wrote(rd)
+            self.locked.discard(rt)
 
     def do_patch(self):
         """Overwrites an instruction ahead and runs it after FENCE.I."""
@@ -469,7 +519,7 @@ class Gen:
             self.emit(f"{op} x{self.dest() if kind == 'misload' else self.src()}, {off}(x{base})")
         elif kind in ("badload", "badstore"):
             rt = self.dest(x0=0)
-            self.emit(f"lui x{rt}, {self.r.choice(UNMAPPED):#x}")
+            self.emit(f"lui x{rt}, {self.r.choice(self.unmapped):#x}")
             self.wrote(rt)
             for _ in range(self.r.choice([0, 0, 1, 2])):
                 self.locked.add(rt)
@@ -488,7 +538,7 @@ class Gen:
                 self.emit(f"{self.r.choice(['beq', 'bge', 'bgeu'])} x{a}, x{a}, {lab} + 2")
         else:
             rt = self.dest(x0=0)
-            self.emit(f"lui x{rt}, {self.r.choice(UNMAPPED):#x}")
+            self.emit(f"lui x{rt}, {self.r.choice(self.unmapped):#x}")
             self.emit(f"jalr x{self.dest(x0=0.3)}, {self.r.randrange(0, 64, 4)}(x{rt})")
             self.wrote(rt)
         # What follows in the block is on the wrong path. It is still generated: the core
@@ -545,7 +595,19 @@ class Gen:
         body, data = "\n".join(self.lines), "\n".join(self.data)
         # The handler: exceptions continue at x5, interrupts return. Both leave with MRET, so MIE
         # comes back. The request is removed at its source; a timer interrupt sets the next one.
-        gap = self.r.choice([400, 700, 1500])
+        gap = min(self.r.choice([400, 700, 1500]) * self.slower, 2047 * 8)
+        save4, save7 = ("-128(x3)", "-124(x3)") if self.system else ("0x80(x0)", "0x84(x0)")
+        add_gap = "\n".join([f"  addi x4, x4, {gap // 8}"] * 8) if self.system else f"  addi x4, x4, {gap}"
+        # The external request goes away when the program writes to the testbench, or in the TINY
+        # system when GPIO output 6 rises.
+        ack_ext = """\
+  li   x7, 0x03000000
+  li   x4, 0x40
+  sw   x4, 0(x7)
+  sw   x0, 0(x7)""" if self.system else """\
+  li   x7, 0x10000000
+  li   x4, 0x800
+  sw   x4, 8(x7)"""
         if self.timer:
             ack = f"""\
   andi x7, x4, 0x80
@@ -554,15 +616,13 @@ class Gen:
   sw   x7, 4(x7)
   li   x4, 0x0200BFF8
   lw   x4, 0(x4)
-  addi x4, x4, {gap}
+{add_gap}
   sw   x4, 0(x7)
   sw   x0, 4(x7)
   j    2f
 1:li   x7, 0x02000000
   sw   x0, 0(x7)
-  li   x7, 0x10000000
-  li   x4, 0x800
-  sw   x4, 8(x7)
+{ack_ext}
 2:"""
         else:
             ack = """\
@@ -571,23 +631,27 @@ class Gen:
         handlers = "".join(f"""
   .balign 4
 handler{i}:
-  sw   x4, 0x80(x0)
+  sw   x4, {save4}
   csrr x4, mcause
   bltz x4, 3f
   addi x6, x6, 1
   csrw mepc, x5
-  lw   x4, 0x80(x0)
+  lw   x4, {save4}
   mret
-3:sw   x7, 0x84(x0)
+3:sw   x7, {save7}
   andi x4, x4, 31
   li   x7, 1
   sll  x4, x7, x4
 {ack}
-  lw   x7, 0x84(x0)
-  lw   x4, 0x80(x0)
+  lw   x7, {save7}
+  lw   x4, {save4}
   mret
 """ for i in range(3))
         enable = "  li   x4, 0x888\n  csrw mie, x4\n  csrsi mstatus, 8\n" if self.r.random() < 0.7 else ""
+        rom = ""
+        if self.system:
+            rom = "\n  .section .rom, \"a\"\n  .balign 4\nrom:\n" + "\n".join(
+                "  .word " + ", ".join(f"{self.value():#x}" for _ in range(8)) for _ in range(10)) + "\n"
         return f"""\
 // Generated by scripts/gen_random.py. Do not edit.
   .section .vec0, "ax"
@@ -611,13 +675,14 @@ _start:
   sw   x1, 0(x4)
 done:
   j    done
-{handlers}
+{handlers}{rom}
   .data
   .balign 4
   .globl tohost
 tohost: .word 0
 {data}
   .balign 64
+{'  .space 64' if self.system else ''}
 region:
 {words}
 """
@@ -630,11 +695,12 @@ def main():
     ap.add_argument("--rv32e", action="store_true")
     ap.add_argument("--m", action="store_true")
     ap.add_argument("--timer", action="store_true")
+    ap.add_argument("--system", action="store_true")
     ap.add_argument("--blocks", type=int, default=40)
     ap.add_argument("--no-traps", action="store_true")
     a = ap.parse_args()
     with open(a.out, "w") as f:
-        f.write(Gen(a.seed, a.rv32e, a.m, a.timer, a.blocks, not a.no_traps).program())
+        f.write(Gen(a.seed, a.rv32e, a.m, a.timer, a.blocks, not a.no_traps, a.system).program())
 
 
 if __name__ == "__main__":

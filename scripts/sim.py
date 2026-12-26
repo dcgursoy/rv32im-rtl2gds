@@ -7,6 +7,7 @@
   sim.py xsim [--seeds A:B]     the same programs on both simulators; the retirement logs must agree
   sim.py inject                 the lockstep checker finds a corrupted result at the right record
   sim.py pins                   the pins behave the same with and without the trace port
+  sim.py system                 the TINY system: self-test firmware and compiled programs on every board
   sim.py midreset               a reset in the middle of a run leaves nothing behind
   sim.py build CONFIG...        only build the simulators of some configurations
 
@@ -56,11 +57,16 @@ CONFIGS = {
     "tiny2_m":    dict(RV32E=1, EXT_M=1, MUL_STEP=1,  FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
 }
 MAIN = ["full", "tiny1", "tiny2"]
+# The TINY system with its serial memories, both fetch depths (tb/tb_tiny_sys.sv). "real" has the
+# start-up wait of the product, not a short one, and the flash part whose quad-enable bit is fixed.
+SYSTEMS = {"sys1": "tiny1", "sys2": "tiny2", "sys1_real": "tiny1", "sys2_real": "tiny2"}
 
 # The device under test is rvp_full_top with the parameters of the configuration. The name of a
 # configuration with "@core" behind it means rvp_core alone, whose three interrupt inputs the
 # testbench drives itself (section 8.2).
 def params_of(config):
+    if config in SYSTEMS:
+        return {**CONFIGS[SYSTEMS[config]], "TOP": 2}
     name, _, device = config.partition("@")
     return {**CONFIGS[name], "TOP": 0 if device == "core" else 1}
 
@@ -68,6 +74,9 @@ RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch
        "rvp_muldiv.sv", "rvp_csr.sv", "rvp_rvfi.sv", "rvp_core.sv", "rvp_timer.sv",
        "rvp_rst_sync.sv", "rvp_sync2.sv", "rvp_full_top.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
+RTL_SYSTEM = [f for f in RTL if f != "rvp_full_top.sv"] + ["rvp_qspi_bridge.sv", "rvp_tiny_sys.sv"]
+TB_SYSTEM = ["bus_checker.sv", "bridge_pin_props.sv", "models/spi_flash_model.sv", "models/spi_psram_model.sv",
+             "tb_tiny_sys.sv"]
 TB_VERILATOR = ["hazard_cover.sv", "irq_latency.sv", "hazard_bind.sv"]
 TB_COVERAGE = ["func_cover.sv", "func_cover.cc", "coverage.vlt"]
 
@@ -117,8 +126,9 @@ def build_sim(sim, config, rvfi=True):
     port there is no lockstep checker and no hazard cover module."""
     out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
     exe = out / ("sim" if sim == "verilator" else "sim.vvp")
-    files = [RTL_DIR / f for f in RTL] + [REPO / "tb" / f for f in TB]
-    deps = files + [REPO / "tb" / f for f in TB_VERILATOR + (TB_COVERAGE if COVERAGE else [])]
+    system = config in SYSTEMS
+    files = [RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)] + [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
+    deps = files + [REPO / "tb" / f for f in ([] if system else TB_VERILATOR) + (TB_COVERAGE if COVERAGE else [])]
     deps += [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
     if exe.exists() and exe.stat().st_mtime > newest(deps):
         return exe
@@ -129,6 +139,9 @@ def build_sim(sim, config, rvfi=True):
         shutil.copy(f, out / "src" / f.name)
     files = [f"src/{f.name}" for f in files]
     params = {k: (f"32'h{v:08x}" if k == "RESET_PC" else str(v)) for k, v in params_of(config).items()}
+    if system:
+        params = {k: params[k] for k in ("FETCH_DEPTH", "RF_RESET")} | (
+            {"STARTUP_CYCLES": "0", "FLASH_IQ": "1'b1"} if config.endswith("_real") else {})
     defines = ([] if COVERAGE else ["-DRVP_ASSERT"]) + (["-DRVP_RVFI"] if rvfi else [])
     if sim == "verilator":
         flags = subprocess.run(["pkg-config", "--cflags", "--libs", "riscv-riscv", "riscv-disasm", "riscv-fesvr"],
@@ -138,7 +151,7 @@ def build_sim(sim, config, rvfi=True):
         ldflags = [f for f in flags if f not in cflags]
         cmd = ["verilator", "--binary", "--timing", "--assert", *defines,
                "-Wno-fatal", "-Werror-USERERROR", "-O3", "--x-assign", "unique", "--x-initial", "unique",
-               "--top-module", "tb_top", "-Mdir", "obj", "-o", exe, "-j", "2",
+               "--top-module", "tb_tiny_sys" if system else "tb_top", "-Mdir", "obj", "-o", exe, "-j", "2",
                "-CFLAGS", " ".join(cflags), "-LDFLAGS", " ".join(ldflags)]
         cmd += [f"-G{k}={v}" for k, v in params.items()]
         if COVERAGE:
@@ -147,7 +160,7 @@ def build_sim(sim, config, rvfi=True):
         if COVERAGE and rvfi:
             cmd += ["src/func_cover.sv", out / "src/func_cover.cc"]
         if rvfi:
-            cmd += [f"src/{f}" for f in TB_VERILATOR] + [out / "src/lockstep.cc"]
+            cmd += ([] if system else [f"src/{f}" for f in TB_VERILATOR]) + [out / "src/lockstep.cc"]
     else:
         cmd = ["iverilog", "-g2012", *defines, "-s", "tb_top", "-o", exe]
         cmd += [f"-Ptb_top.{k}={v}" for k, v in params.items()] + files
@@ -172,14 +185,15 @@ def build_program(src, out, config, defines=()):
     cmd = [PREFIX + "gcc", f"-march={march(config)}", "-mabi=" + ("ilp32e" if c["RV32E"] else "ilp32"),
            "-mcmodel=medany", "-mno-relax", "-nostdlib", "-nostartfiles", "-static", "-Wl,--no-warn-rwx-segments",
            f"-DDEPTH={c['FETCH_DEPTH']}", f"-DMUL_STEP={c['MUL_STEP']}", *defines, "-I", REPO / "sw/common",
-           "-T", REPO / "sw/common/link.ld", f"-Wl,--defsym=TEXT_ORIGIN={origin}", src, "-o", elf]
+           "-T", REPO / "sw/common" / ("tiny_sys.ld" if c["TOP"] == 2 else "link.ld"),
+           "-Wl,--defsym=" + ("COPY_DATA=0" if c["TOP"] == 2 else f"TEXT_ORIGIN={origin}"), src, "-o", elf]
     if c["EXT_M"]:
         cmd.insert(1, "-DEXT_M")
     if c["TOP"]:
         cmd.insert(1, "-DHAS_TIMER")
     if not sh(cmd, out / (src.stem + ".build.log")):
         raise SystemExit(f"sim.py: assembling {src.name} for {config} failed, see {out}/{src.stem}.build.log")
-    return elf_to_hex(elf)
+    return elf_to_hex(elf, flat=c["TOP"] == 2)
 
 
 def directives(src):
@@ -203,9 +217,9 @@ def device_for(src, config):
     return config + "@core" if ("device", "core") in directives(src) else config
 
 
-def elf_to_hex(elf):
+def elf_to_hex(elf, flat=False):
     hexfile = elf.with_suffix(".hex")
-    r = subprocess.run([sys.executable, "-I", REPO / "scripts/elf2hex.py", elf, hexfile], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", REPO / "scripts/elf2hex.py", elf, hexfile] + ["--flat"] * flat, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit(f"{elf}: {r.stderr.strip()}")
     return hexfile
@@ -450,6 +464,16 @@ TIMINGS = {
     "drand": ["+imode=0", "+dmode=1"],
     "dslow": ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4", "+irqrand"],
 }
+# The boards a random program runs on in the TINY system: pad delays in 0.1 ns (the round trip of
+# "late" is longer than half an SCK period), a flash without quad enable, and memories found in the
+# modes another project may have left them in.
+BOARDS = {
+    "quad":   ["+irqrand"],
+    "late":   ["+late", "+pout=250", "+pin=250", "+irqrand"],
+    "single": ["+single", "+irqrand"],
+    "found":  ["+flash_start=3", "+psram_start=2", "+pout=120", "+pin=120"],
+    "rerun":  ["+rerun=SEED", "+irqrand"],         # a reset at some point of a first run
+}
 
 
 def random_program(seed, config, out):
@@ -462,6 +486,8 @@ def random_program(seed, config, out):
         cmd.append("--m")
     if params_of(config)["TOP"]:
         cmd.append("--timer")
+    if params_of(config)["TOP"] == 2:
+        cmd.append("--system")
     subprocess.run(cmd, check=True)
     return build_program(src, out, config)
 
@@ -481,8 +507,9 @@ def random_suite(args):
         out = WORK / "random" / config
         hexfile = random_program(seed, config, out)
         total, irqs, traps, results = 0, 0, 0, []
-        for i, (name, plus) in enumerate(TIMINGS.items()):
-            r = run("verilator", sims[("verilator", config)], hexfile, out / f"r{seed}.{name}.log", plus, seed * 8 + i + 1)
+        for i, (name, plus) in enumerate((BOARDS if config in SYSTEMS else TIMINGS).items()):
+            r = run("verilator", sims[("verilator", config)], hexfile, out / f"r{seed}.{name}.log",
+                    [p.replace("SEED", str(300 + seed * 137 % 9000)) for p in plus], seed * 8 + i + 1)
             total += r.number("records")
             irqs += r.number("interrupts")
             traps += r.number("traps")
@@ -501,8 +528,73 @@ def random_suite(args):
 
     seeds = seed_range(args.seeds)
     jobs = [(f"{c}/seed{s}", lambda c=c, s=s: one(c, s)) for c in configs for s in seeds]
-    print(f"random: seeds {seeds.start} to {seeds.stop - 1}, {len(TIMINGS)} memory timings each, on {', '.join(configs)}")
+    print(f"random: seeds {seeds.start} to {seeds.stop - 1}, every memory timing, on {', '.join(configs)}")
     return summary("random", run_all(jobs))
+
+
+def system_program(name, out):
+    """The self-test firmware or a small program of riscv-tests, stored whole in the flash."""
+    out.mkdir(parents=True, exist_ok=True)
+    elf = out / f"{name}.elf"
+    base = [PREFIX + "gcc", f"-march={march('sys1')}", "-mabi=ilp32e", "-mcmodel=medany", "-mno-relax"]
+    link = ["-nostartfiles", "-static", "-Wl,--no-warn-rwx-segments", "-Wl,--build-id=none", "-T", REPO / "sw/common/tiny_sys.ld",
+            "-Wl,--defsym=COPY_DATA=1", "-Wl,--defsym=tohost=0x03000000", "-o", elf]
+    if name == "selftest":
+        cmd = base + ["-nostdlib", REPO / "sw/tiny/selftest.S"] + link
+    else:
+        d = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests"
+        cmd = base + ["-Os", "-fno-common", "-std=gnu17", "-Wno-implicit-int", "-I", d / "benchmarks/common", "-I", d / "benchmarks" / name,
+                      "-I", d / "env", REPO / "sw/tiny/crt0.S", REPO / "sw/bench/small/port.c",
+                      *sorted((d / "benchmarks" / name).glob("*.c"))] + link
+    if not sh(cmd, out / f"{name}.build.log"):
+        raise SystemExit(f"sim.py: building {name} failed, see {out}/{name}.build.log")
+    return elf_to_hex(elf, flat=True)
+
+
+# Runs of the self-test that have to fail, and with which complaint: they check the checkers and
+# the limits the documentation states (the round trip early sampling can serve, the lowest clock).
+SYSTEM_MUST_FAIL = {
+    "spoilt":   (["+noload=300"], r"LOCKSTEP MISMATCH"),
+    "far":      (["+pout=250", "+pin=250"], r"LOCKSTEP MISMATCH"),
+    "slowclk":  (["+ns=1410"], r"MODEL ERROR .*\[12\]"),
+}
+
+
+def system(args):
+    out = WORK / "system"
+    configs = args.configs or list(SYSTEMS)
+    sims = build_sims([("verilator", c) for c in configs])
+    compiled = [] if args.firmware_only else ["median", "towers"]
+    programs = {n: system_program(n, out) for n in ["selftest", *compiled]}
+    boards = {**BOARDS, "fastclk": ["+ns=200", "+pout=30", "+pin=30", "+irqrand"], "slowclk": ["+ns=1400", "+irqrand"]}
+    jobs = []
+
+    def fails(exe, log, plus, pattern):
+        r = run("verilator", exe, programs["selftest"], log, ["+irqrand", *plus], 3)
+        r.ok, r.note = not r.ok and re.search(pattern, r.text) is not None, "has to fail: " + r.note
+        r.text = ""
+        return r
+
+    for c in configs:
+        exe = sims[("verilator", c)]
+        if c.endswith("_real"):
+            # From power-up: both memories refuse everything until their own start-up time is over.
+            jobs.append((f"{c}/selftest/powerup", lambda e=exe, l=out / f"{c}.powerup.log": run(
+                "verilator", e, programs["selftest"], l, ["+irqrand", "+flash_start=0", "+psram_start=0"], 5)))
+            continue
+        for i, (b, plus) in enumerate(boards.items()):
+            jobs.append((f"{c}/selftest/{b}", lambda e=exe, l=out / f"{c}.{b}.log", p=[p.replace("SEED", "7777") for p in plus], s=i + 1:
+                         run("verilator", e, programs["selftest"], l, p + ([] if "+irqrand" in p else ["+irqrand"]), s)))
+        for name in compiled:
+            jobs.append((f"{c}/{name}/quad", lambda e=exe, h=programs[name], l=out / f"{c}.{name}.log": run("verilator", e, h, l, [], 9)))
+        for name, (plus, pattern) in SYSTEM_MUST_FAIL.items():
+            jobs.append((f"{c}/must_fail/{name}", lambda e=exe, l=out / f"{c}.fail_{name}.log", p=plus, x=pattern: fails(e, l, p, x)))
+    results = run_all(jobs)
+    for r in results:
+        if "/must_fail/" not in r.name and r.ok:
+            cycles, retired = r.number("cycles"), r.number("retired")
+            print(f"  {r.name:28s} {retired:7d} instructions {cycles:9d} cycles  {cycles / retired:5.1f} per instruction")
+    return summary("system", results)
 
 
 def xsim(args):
@@ -625,13 +717,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     commands = {"directed": directed, "rvtests": rvtests, "random": random_suite, "xsim": xsim, "inject": inject, "pins": pins,
-                "midreset": midreset}
+                "midreset": midreset, "system": system}
     for name in commands:
         p = sub.add_parser(name)
         if name == "directed":
             p.add_argument("names", nargs="*")
         if name in ("random", "xsim"):
             p.add_argument("--seeds", default="1:41" if name == "random" else "1:11", help="first:last+1")
+        if name == "system":
+            p.add_argument("--firmware-only", action="store_true", help="without the compiled programs, which need riscv-tests")
         p.add_argument("--configs", nargs="*")
     p = sub.add_parser("build")
     p.add_argument("configs", nargs="+")

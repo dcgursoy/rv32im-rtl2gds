@@ -57,6 +57,24 @@ throttle; reject bad-extm "EXT_M must be" -GEXT_M=2 &
 throttle; reject bad-rfreset "RF_RESET must be" -GRF_RESET=2 &
 throttle; reject bad-mulstep "MUL_STEP must be" -GEXT_M=1 -GMUL_STEP=3 &
 
+# The TINY system: core, serial-memory bridge, GPIO and decode.
+SYS=("${SRC[@]/rvp_full_top.sv/}"); SYS=(${SYS[@]} rvp_qspi_bridge.sv rvp_tiny_sys.sv)
+for d in 1 2; do for v in plain rvfi assert; do
+  case $v in
+    plain)  D=();;
+    rvfi)   D=(-DRVP_RVFI);;
+    assert) D=(-DRVP_RVFI -DRVP_ASSERT -Wno-SYNCASYNCNET);;
+  esac
+  throttle
+  { if verilator --lint-only -Wall -Werror-USERERROR --top-module rvp_tiny_sys -GFETCH_DEPTH=$d "${D[@]}" "${SYS[@]}" \
+         > "$OUT/tiny-d$d-$v.log" 2>&1 && ! grep -q '^%' "$OUT/tiny-d$d-$v.log"; then
+      echo pass >> "$OUT/pass"; else echo "tiny-d$d-$v" >> "$OUT/fail"; fi; } &
+done; done
+throttle
+{ if verilator --lint-only -Wno-fatal -Werror-USERERROR --top-module rvp_qspi_bridge -GSTARTUP_CYCLES=1 rvp_qspi_bridge.sv \
+       > "$OUT/bad-startup.log" 2>&1 || ! grep -q "start-up wait must be" "$OUT/bad-startup.log"; then
+    echo bad-startup >> "$OUT/fail"; else echo pass >> "$OUT/pass"; fi; } &
+
 for d in 1 2 3; do
   throttle
   { iverilog -g2012 -Wall -DRVP_RVFI -DRVP_ASSERT -s rvp_full_top -Prvp_full_top.FETCH_DEPTH=$d \
