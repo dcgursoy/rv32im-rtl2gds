@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke unit ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -41,7 +41,11 @@ formal-smoke:
 unit:
 	bash scripts/unit.sh
 
-ci: unit
+# The RTL without a warning in every legal configuration.
+lint:
+	bash scripts/lint.sh
+
+ci: lint unit
 
 quick: env selftest ci
 

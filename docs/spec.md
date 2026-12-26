@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.1 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.2 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-25 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1376,7 +1376,7 @@ the same way: decided in advance from the rules, and confirmed by the row's cove
 | Case | Rows that cannot occur | Tested instead |
 |---|---|---|
 | Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 until the multiply/divide unit exists | a directed test with ready and response delays fixed by the test |
-| TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11: one instruction enters EX every third cycle | the same directed tests in the random and slow memory modes |
+| TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11, H12, H21: one instruction enters EX every third cycle, so neighbouring instructions are never in adjacent stages. H25: the next fetch is requested in the cycle the instruction is in EX, so nothing is outstanding when a redirect or a flush happens | the same directed tests with wait states: random, and a fast instruction side with a slow data side, which lets the instructions close up |
 | TINY with `FETCH_DEPTH` = 2, zero-wait | H3: three instructions are never in adjacent stages | the same |
 
 A directed test for a hazard row counts as passed only if the row's cover point was hit in
@@ -2207,6 +2207,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 0.3 | 2026-12-25 | After a second independent review, of 0.2 (six reviewers, 56 findings, every one checked by a second reviewer: 50 confirmed, 6 confirmed in part, none rejected; no blocker, 13 major, several of them the same point seen by more than one reviewer; `docs/review/spec-rev0.2-findings.tsv`). Three reviewers wrote cycle models of the control rules and ran them against random programs; none found an architectural error (the largest run: 36,000 programs over the three FIFO depths and four bus timing modes, no failure, and seven seeded rule faults all detected). The design is unchanged. Corrections to normative text: the interrupt latency table and its precondition (a request can be withdrawn by an instruction already past decode); rule P8 now requires slaves to be reset with the core; P7 is a rule for the core; one way of counting cycles after reset; the over-fetch bounds are `FETCH_DEPTH` - 1 and + 1; the statement that a squashed instruction raises no redirect has one exception, with a software rule that follows from it; the cycle costs hold for `FETCH_DEPTH` = 3 only, and the other depths are stated; `mtime` and counter writes, `mtval` sources, the load-use hold, the write-through value under a CSR instruction and the redirect flag are made unambiguous; a redirect and a commit flush cannot coincide. Plans: the riscv-formal checks `csrc_inc`, `csrc_zero` and `csrc_const` are replaced by project-owned properties (the first fails on a correct core, the second cannot fail, the third lacks trace groups); FENCE.I moves to M1 so that `rv32ui` can pass there; TINY runs with both FIFO depths from M1; parameter sweep; per-corner virtual clock latency; numeric design-rule limits; TINY gate-level recipe; TINY address map; the Tiny Tapeout template is tried locally in M1. Coding rules from new measurements: `bind`, two assertion forms and assertions in asynchronous-reset blocks are rejected by one tool or another; the assertion form, the parameter check, `casez` and signed multiplication are now in the self-test. The count of the first review is corrected (93 findings, not 86). |
 | 1.0 | 2026-12-25 | Approved by the owner without changes to the design. Decisions of section 10.4 recorded: TTIHP27a, 12 tiles, no UART transmitter, public repository under Apache-2.0. The edits of revision 0.3 were not reviewed again independently; the RTL reviews of M1 to M3, which work from this document, cover them. The cycle model of the largest review run is kept in `docs/review/cycle_model/`. |
 | 1.1 | 2026-12-25 | During M1. No change to the design. Section 7: two more constructs without a spelling that all tools accept. Section 8.2: the TINY architecture tests come from ACT4 group E through a project driver, with the ACT3 suite kept as the fallback. |
+| 1.2 | 2026-12-25 | During M1, before the directed tests were first run with the RTL. No change to the design. Section 8.2, rows that cannot occur: with `FETCH_DEPTH` = 1 and zero-wait memory H12, H21 and H25 cannot occur either, for the reason already given for the other rows; the wait-state mode that brings instructions into adjacent stages is named. |
 
 ## 17. References
 

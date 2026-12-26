@@ -26,6 +26,9 @@ TESTS=(
   "regfile_tiny|regfile_tb|RV32E=1 RF_RESET=1|rvp_regfile.sv"
   "regfile_e_norst|regfile_tb|RV32E=1 RF_RESET=0|rvp_regfile.sv"
   "regfile_rst|regfile_tb|RV32E=0 RF_RESET=1|rvp_regfile.sv"
+  "fetch_d1|fetch_tb|FETCH_DEPTH=1|rvp_fetch.sv ../tb/bus_checker.sv"
+  "fetch_d2|fetch_tb|FETCH_DEPTH=2|rvp_fetch.sv ../tb/bus_checker.sv"
+  "fetch_d3|fetch_tb|FETCH_DEPTH=3|rvp_fetch.sv ../tb/bus_checker.sv"
 )
 
 run_one() {  # run_one SIM SPEC

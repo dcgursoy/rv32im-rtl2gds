@@ -9,7 +9,7 @@ reading the conversation that produced the work so far.
 |---|---|---|
 | M0 Specification | **Done.** `docs/spec.md` rev 1.0, approved by the owner on 2026-12-25 without changes. Rev 0.1 and 0.2 were reviewed independently (93 and 56 findings). The rev 0.3 edits were not reviewed again; the RTL reviews cover them. | `docs/spec.md`, `docs/review/` |
 | M0 Tool environment | Done. Everything installed from `scripts/setup.sh` at pinned versions; `make test` passes (environment check, tool self-test 30 of 30, riscv-formal reference core 96 of 96). | `results/env/` |
-| M1 Base ISA | **in progress.** Done: applicability tables, leaf blocks (`rvp_pkg`, `rvp_alu`, `rvp_decode`, `rvp_regfile`, `rvp_rvfi`) with unit tests, CI. Next: fetch unit, core, testbench. | `docs/verification.md`, `make unit` |
+| M1 Base ISA | **in progress.** Done: applicability tables, the RTL of the milestone, lint in every legal configuration, unit tests, CI. Next: testbench with Spike lockstep and the directed tests. | `docs/verification.md`, `make ci` |
 | M2 M extension | not started | |
 | M3 Traps | not started | |
 | M4 Formal | not started | |
@@ -35,6 +35,7 @@ reading the conversation that produced the work so far.
 | 2026-12-25 | No hardware UART transmitter in TINY | Optional; area is the open question, and a UART can be bit-banged on the GPIO |
 | 2026-12-25 | Apache-2.0 instead of MIT | Tiny Tapeout requires an Apache-2.0-compatible licence, and it carries a patent grant |
 | 2026-12-25 | TINY architecture tests from ACT4 group E through a project driver instead of the frozen ACT3 suite | Current tests instead of deprecated ones; only the framework's selection step is replaced |
+| 2026-12-25 | Hazard rows count per test and memory class (zero-wait, with wait states), not per run | A single random run need not hit every row; the rule is written down in `docs/verification.md` 5.1 |
 | 2026-12-25 | CI builds the pinned simulators from source with the project's own setup script and caches them | The distribution's packages are older versions; one recipe serves both machines |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)

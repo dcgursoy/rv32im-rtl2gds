@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Lint of the RTL (docs/spec.md section 7, rule 1), for every legal combination of the
+# parameters that change the structure:
+#   - Verilator --lint-only -Wall with no warning switched off, with and without the trace port;
+#   - the same with RVP_ASSERT, where SYNCASYNCNET is off because assertion blocks read rst_ni;
+#   - the parameter checks of section 2: an illegal value must stop elaboration;
+#   - Icarus Verilog -Wall: no message except its note about wider sensitivity lists.
+# Yosys reads the RTL in the formal and synthesis runs, which check its warnings themselves.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/env.sh"
+OUT="$RVP_WORK/lint"; rm -rf "$OUT"; mkdir -p "$OUT"
+JOBS="${JOBS:-4}"
+
+cd "$RVP_REPO/rtl"
+SRC=(rvp_pkg.sv rvp_alu.sv rvp_decode.sv rvp_regfile.sv rvp_fetch.sv rvp_rvfi.sv rvp_core.sv)
+EXT_M_VALUES="0"          # EXT_M = 1 needs rvp_muldiv (milestone M2)
+
+lint_one() {  # lint_one NAME DEFINES... -- PARAMS...
+  local name="$1"; shift
+  if verilator --lint-only -Wall -Werror-USERERROR --top-module rvp_core "$@" "${SRC[@]}" \
+       > "$OUT/$name.log" 2>&1 && ! grep -q '^%' "$OUT/$name.log"; then
+    echo pass >> "$OUT/pass"
+  else
+    echo "$name" >> "$OUT/fail"
+  fi
+}
+
+throttle() { while (( $(jobs -rp | wc -l) >= JOBS )); do wait -n; done; }
+
+for d in 1 2 3; do for e in 0 1; do for r in 0 1; do for m in $EXT_M_VALUES; do
+  P=(-GFETCH_DEPTH=$d -GRV32E=$e -GRF_RESET=$r -GEXT_M=$m)
+  for v in plain rvfi assert both; do
+    case $v in
+      plain)  D=();;
+      rvfi)   D=(-DRVP_RVFI);;
+      assert) D=(-DRVP_ASSERT -Wno-SYNCASYNCNET);;
+      both)   D=(-DRVP_RVFI -DRVP_ASSERT -Wno-SYNCASYNCNET);;
+    esac
+    throttle; lint_one "d$d-e$e-r$r-m$m-$v" "${D[@]}" "${P[@]}" &
+  done
+done; done; done; done
+
+# Illegal parameter values. Each must be rejected with the message of the check itself.
+reject() {  # reject NAME MESSAGE PARAM...
+  local name="$1" msg="$2"; shift 2
+  verilator --lint-only -Wno-fatal -Werror-USERERROR --top-module rvp_core "$@" "${SRC[@]}" > "$OUT/$name.log" 2>&1
+  if [[ $? -ne 0 ]] && grep -q "$msg" "$OUT/$name.log"; then echo pass >> "$OUT/pass"; else echo "$name" >> "$OUT/fail"; fi
+}
+throttle; reject bad-depth0 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=0 &
+throttle; reject bad-depth4 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=4 &
+throttle; reject bad-resetpc "RESET_PC must have" -GEXT_M=0 "-GRESET_PC=32'h2" &
+throttle; reject bad-mulstep "MUL_STEP must be" -GEXT_M=1 -GMUL_STEP=3 &
+
+for d in 1 2 3; do
+  throttle
+  { iverilog -g2012 -Wall -DRVP_RVFI -DRVP_ASSERT -s rvp_core -Prvp_core.EXT_M=0 -Prvp_core.FETCH_DEPTH=$d \
+      -o /dev/null "${SRC[@]}" > "$OUT/iverilog-d$d.log" 2>&1
+    if [[ $? -eq 0 ]] && ! grep -v "constant selects in always_\* processes" "$OUT/iverilog-d$d.log" | grep -q .; then
+      echo pass >> "$OUT/pass"; else echo "iverilog-d$d" >> "$OUT/fail"; fi; } &
+done
+wait
+if [[ -s "$OUT/fail" ]]; then
+  echo "lint: FAILED: $(tr '\n' ' ' < "$OUT/fail")(logs in $OUT)" >&2; exit 1
+fi
+echo "lint: $(wc -l < "$OUT/pass") runs, all clean"

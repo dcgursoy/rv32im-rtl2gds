@@ -13,7 +13,7 @@ Each entry has the same five parts:
   written first and shown failing; it is named here.
 - **Why it escaped:** which earlier layer should have caught it and did not.
 
-No entries yet: there is no RTL at milestone M0.
+No entries yet.
 
 Problems found in the specification before any RTL existed are not bugs in this sense. They
 are recorded in the changelog at the end of `docs/spec.md`.
