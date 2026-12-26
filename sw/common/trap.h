@@ -5,7 +5,10 @@
 // with MRET:  x12 mcause   x13 mepc   x14 mtval   x15 mstatus   x6 count
 //
 // Interrupts. The handler keeps every register. It counts, records cause and mepc in memory,
-// and removes the request. The words are in low memory, reachable from x0.
+// and removes the request. The words are in low memory, reachable from x0. A test that defines
+// IRQ_RESTART has the labels restart_from and restart_to: an interrupt behind the first and not
+// behind the second returns to restart_from. MRET itself needs that, because the interrupt
+// overwrites the mepc it is about to use.
 
 #ifndef TRAP_H
 #define TRAP_H
@@ -74,6 +77,16 @@ irq_entry:
   sw   x7, IRQ_COUNT(x0)
   csrr x7, mepc
   sw   x7, IRQ_EPC(x0)
+#ifdef IRQ_RESTART
+  la   x4, restart_from
+  bleu x7, x4, 1f
+  la   x4, restart_to
+  bgtu x7, x4, 1f
+  la   x4, restart_from
+  csrw mepc, x4
+1:lw   x4, IRQ_CAUSE(x0)
+  andi x4, x4, 31
+#endif
   lw   x7, IRQ_FLAG(x0)
   beqz x7, 1f
   sw   x7, IRQ_BAD(x0)

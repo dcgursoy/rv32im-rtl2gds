@@ -16,6 +16,17 @@
 2:CHECK(x10, 1 + \taken)
 .endm
 
+// Taken to an earlier address.
+.macro BACK op, a, b
+  li   x7, \a
+  li   x8, \b
+  j    2f
+1:j    3f
+2:\op  x7, x8, 1b
+  j    fail
+3:
+.endm
+
 TEST_BEGIN
   ROW(7)
   ROW(22)
@@ -48,6 +59,12 @@ TEST_BEGIN
   BR   bgeu, 0, -1, 0
   BR   bgeu, 7, 7, 1
   BR   bgeu, 0x7fffffff, 0x80000000, 0
+  BACK beq,  5, 5
+  BACK bne,  5, 6
+  BACK blt,  -1, 0
+  BACK bge,  0, -1
+  BACK bltu, 0, -1
+  BACK bgeu, -1, 0
 
   TEST(2)                       // costs: taken 2, not taken 0
   T_BEGIN

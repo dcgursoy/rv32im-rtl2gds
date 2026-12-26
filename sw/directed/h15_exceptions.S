@@ -82,6 +82,11 @@ TEST_BEGIN
   TEST(3)                       // instruction address misaligned
   BADJUMP jal x8, 2f + 2
   BADJUMP beq x0, x0, 2f + 2
+  BADJUMP bne x2, x0, 2f + 2
+  BADJUMP blt x0, x2, 2f + 2
+  BADJUMP bge x2, x0, 2f + 2
+  BADJUMP bltu x0, x2, 2f + 2
+  BADJUMP bgeu x2, x0, 2f + 2
   la   x7, 2f
   BADJUMP jalr x8, 2(x7)
   BADJUMP jalr x8, 3(x7)

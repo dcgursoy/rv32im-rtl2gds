@@ -160,7 +160,7 @@ the device instead of compared (reads of `mcycle`, `mip` and the timer) is count
 the request becomes visible, and any other cycle fails the run. The directed set also has to show
 each row of the table in each configuration, unless the row cannot occur there: with one fetch
 entry decode is empty while the instruction ahead is in EX or MEM, so there is no load-use hold
-and no CSR instruction in EX or MEM; without M there is no multiply. In M3: 5,586 interrupts
+and no CSR instruction in EX or MEM; without M there is no multiply. 8,826 interrupts are
 checked in the directed set.
 
 Configurations:
@@ -186,7 +186,7 @@ stages hold.
 | `h04_write_through` | H4 | three writers of one register at distance 1, 2 and 3 |
 | `h05_load_use` | H5, H23 | every load type, pointer chasing, no hold for `x0` or an unused result |
 | `h06_operand_capture` | H6, H9, H10 | each combination of producers in MEM and WB |
-| `h07_redirect` | H7, H22 | all branches at the signed and unsigned corners, link values, offset range |
+| `h07_redirect` | H7, H22 | all branches at the signed and unsigned corners, forwards and backwards, link values, offset range |
 | `h08_muldiv` | H8, H6, 27 | corner operands of all eight operations, results used at every distance, back-to-back operations, `rd` = `x0`, operations on a wrong path, aborts by a trap and by FENCE.I; the cycle costs of spec 5.11 (only where M exists) |
 | `h11_back_to_back` | H11, H19 | sub-word access to every lane, partial overwrites |
 | `h12_suppressed_access` | H12 | stores behind every kind of flush leave memory alone |
@@ -196,15 +196,18 @@ stages hold.
 | `h14_mret` | H14 (MRET) | MRET with both values of `MPIE`; cost; WFI |
 | `h15_trap_csrs` | H15 | `mcause`, `mepc`, `mtval` and `mstatus` of every exception; the cost of an entry |
 | `h16_irq_sweep` | H16, H18 | on `rvp_core`: each of the three inputs raised in every cycle of a sequence with loads, CSR instructions, branches and a divide, held or withdrawn after a few cycles; two inputs at once with every small distance between them |
+| `h16_irq_displace` | H16, H15 | on `rvp_core`: each input raised in every cycle around ECALL, EBREAK, an illegal word, a fetch error and an MRET with interrupts enabled; the displaced instruction runs once, after the handler |
 | `h18_irq_enable` | H18 | on `rvp_core`: enabling and disabling writes and MRET next to a pending interrupt |
 | `h16_irq_top` | H16 | on the macro: timer registers and error responses, a timer interrupt placed on every cycle of a sequence, the software interrupt, the external one |
 | `csr_walk` | | reset value and writable bits of every CSR, absent addresses, read-only ones |
 | `csr_rules` | | without Spike: what differs there (`misa`, `mtvec` mode bits, `mcountinhibit`, identification, trigger CSRs) |
 | `counters` | | `mcycle` and `minstret`: 64 bits, writes, carries |
+| `corner_values` | | every register operation, immediate operation and branch with all pairs of 0, 1, -1, the largest, the smallest and an ordinary value; the expected checksum is computed by `scripts/corner_values.py` |
 | `rv32e_csr` | | RV32E, without Spike: a CSR instruction with a register above 15 changes no CSR |
 | `h20_x0` | H20 | results, loads and links to `x0` read by the next instructions |
 | `h21_transfer_behind_flush` | H21, H25, 28 | a taken transfer behind an access that faults |
 | `h24_muldiv_wait` | H24 | an operation that finishes while the access ahead waits; the same when that access then faults (only where M exists) |
+| `h24_muldiv_abort` | 27 | an access that faults drops the multiply or divide behind it, and an operation of either kind follows; besides the memory modes with every response delay from 1 to 40 cycles, so that every phase of a divide is hit, the last cycle included (only where M exists) |
 | `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
 
 Rows 27 and 28 are parts of H24 (abort) and H25 (a commit flush more than one cycle after a
