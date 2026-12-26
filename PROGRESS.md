@@ -12,10 +12,10 @@ reading the conversation that produced the work so far.
 | M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
 | M2 M extension | **Done.** Lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, 200 random programs, properties, the 8-bit equivalence proof and all 176 riscv-formal checks pass on the same RTL; the independent review found no blocker (3 minor findings). | the same |
 | M3 Traps | **Done.** CSRs, traps, interrupts, timer and `rvp_full_top`. Every exit criterion is met; three independent reviewers found no fault in the RTL (5 minor findings, all in the text of the specification, all closed). | the same |
-| M4 Formal | **in progress.** The instruction models of riscv-formal are proven on every record (group `sem`); a proof that the core does not hang is running; then the seeded faults and the depth table. | `docs/formal.md` |
-| M5 Coverage | **in progress.** 200 random seeds pass, coverage has no unexplained hole, CoreMark and Dhrystone are valid; the seeded-fault campaign over all layers is running. | `docs/coverage.md`, `docs/verification.md` |
-| M6 FULL GDS | **in progress.** Flow configuration, hardening and gate-level scripts are written; the baseline is tagged `baseline-full`; the first full run is under way. | `flow/full/` |
-| M7 TINY GDS | **in progress.** The serial-memory bridge is being designed; not in the repository yet. | |
+| M4 Formal | **Done, one table outstanding.** All 191 riscv-formal checks passed when M3 closed, at depths calibrated by cover runs; their table in `results/` is still the one of M2 (176 checks) and is recorded again on the final RTL in M6; the project's properties are proven by induction in all three configurations, among them riscv-formal's instruction models on every record and a bound on the cycles without a commit; each of 50 seeded faults in the core is found. `docs/formal.md` says for every statement whether it is proven or bounded. | `docs/formal.md`, `results/formal/` |
+| M5 Coverage | **in progress.** 200 random seeds pass, coverage has no unexplained hole, CoreMark and Dhrystone are valid; the seeded-fault campaign over all layers takes many hours: its first 4 of 18 faults are each found by the directed tests, the random programs, riscv-formal and the properties; the whole of it runs on the final RTL. | `docs/coverage.md`, `docs/verification.md` |
+| M6 FULL GDS | **in progress.** Flow configuration, hardening and gate-level scripts are written; the baseline is tagged `baseline-full`; its first run is routed without violations and misses 30 ns by 3.3 ns in the slow corner, most of it in chains of delay cells that the slew repair put in. Flow experiments and the first RTL changes are under way. | `flow/full/` |
+| M7 TINY GDS | **in progress.** Bridge, system, firmware and memory models are in the repository and pass their tests; the bridge is proven. The first layout (6x2 tiles, one fetch entry) meets setup and hold at 25 MHz at all three corners and is routed without violations; it has 15 slew violations at the slow corner. The product build with two fetch entries and more repair margin follows. | `docs/bridge.md`, `docs/verification.md` section 5.6 |
 | M8 Write-up | not started | |
 
 ## Decisions taken by the owner (2026-12-25)
@@ -46,6 +46,8 @@ reading the conversation that produced the work so far.
 | 2026-12-26 | Functional coverage bins are counted in C++ from the trace port and the hazard flags | Verilator has no covergroups; the bins see only what the testbench sees |
 | 2026-12-26 | Compiled programs run with the RAM set to zero in both models | Padding bytes of a C structure are copied before they are written; with random contents the two memories would differ for a reason outside the core |
 | 2026-12-26 | The baseline for physical design is tagged before the first post-route report is read | Otherwise the first timing-driven change would already be in it |
+| 2026-12-26 | A check that the plan did not have: a proof that the core never stops (group `live`) | `liveness` and `hang` of riscv-formal look at a bounded depth only |
+| 2026-12-26 | The flash and RAM models for TINY were written by a separate reader of the data sheets, who saw neither the bridge nor its description | A model by the designer of the bridge repeats the misunderstandings of its designer |
 | 2026-12-26 | The formal properties and equivalence proofs run in `make test` but not in CI | The hosted runner has only the simulators; the results are in `results/formal/` with the id of the RTL they belong to |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
@@ -189,3 +191,6 @@ random programs through the models without finding an architectural error. What 
   privileged groups, `rv32mi`, lockstep with interrupts, a CSR reference model proven equal to the
   core by induction, and an independent review by three reviewers. No bug in the RTL was found.
   CoreMark and Dhrystone run in lockstep. Started M4 and M5 side by side.
+- 2026-12-26: M4 finished. The instruction models of riscv-formal and the progress bound are proven
+  without a depth limit; what stays bounded is listed in `docs/formal.md`. No bug in the RTL was
+  found by it. M5, M6 and M7 go on side by side.

@@ -1,6 +1,6 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
-# counterexample from reset within 16 cycles.
-# git tree of rtl/: c8a1fad0790c
+# counterexample from reset within 24 cycles.
+# git tree of rtl/: 1d283da05439
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     a_no_load_fwd at step 7
@@ -20,4 +20,36 @@
   flush_target     trap   FAIL     p_fence at step 8
   shift_funct7     trap   FAIL     p_complete at step 8
   e_register       trap   FAIL     a_e_waddr at step 8
-# 18 runs, 18 as required
+  sra_fill         sem    FAIL     insn_check.sv:177 at step 7
+  slt_overflow     sem    FAIL     insn_check.sv:177 at step 7
+  bgeu_signed      sem    FAIL     insn_check.sv:198 at step 7
+  lbu_signed       sem    FAIL     insn_check.sv:177 at step 7
+  lh_half          sem    FAIL     insn_check.sv:177 at step 7
+  sb_lane          sem    FAIL     insn_check.sv:186 at step 7
+  jalr_misalign    sem    FAIL     insn_check.sv:198 at step 7
+  md_operand       sem    FAIL     insn_check.sv:177 at step 12
+  jalr_bit0        csr    FAIL     p_n_mtval at step 8
+  e_csr_register   csr    FAIL     a_e_waddr at step 8
+  csr_ro_write     trap   FAIL     p_complete at step 8
+  csr_no_hold      csr    FAIL     a_csr_ex_bubble at step 7
+  csr_hold_short   csr    FAIL     a_csr_id_hold at step 8
+  csr_new_value    csr    FAIL     p_rd at step 8
+  csr_clear        csr    FAIL     p_n_mtval at step 8
+  trap_mpie        csr    FAIL     p_n_mstatus at step 8
+  trap_mtval       csr    FAIL     p_n_mtval at step 8
+  mret_mie         csr    FAIL     p_n_mstatus at step 8
+  inst_on_trap     csr    FAIL     p_s_minstret at step 9
+  cycle_write      csr    FAIL     p_n_mcycle at step 8
+  irq_priority     csr    FAIL     p_irq at step 16
+  irq_cause_late   csr    FAIL     p_s_mcause at step 17
+  irq_mepc         pc     FAIL     p_irq_pc at step 16
+  irq_executes     csr    FAIL     p_irq_next at step 16
+  irq_no_flush     pc     FAIL     p_pc at step 17
+  timer_one_late   timer  FAIL     p_t_irq at step 5
+  time_high_adds   timer  FAIL     p_t_rdata at step 4
+  region_size      top    FAIL     p_t_pins at step 4
+  timer_ready      top    FAIL     p_t_timer at step 4
+  merge_source     top    FAIL     p_t_noreg at step 5
+  error_hangs      live   FAIL     p_progress at step 20
+  irq_slow         lat    FAIL     p_latency at step 20
+# 50 runs, 50 as required

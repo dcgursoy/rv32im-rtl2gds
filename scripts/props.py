@@ -216,9 +216,10 @@ def run(config, group, mutant=None, reuse=False):
             raise SystemExit(f"props.py: mutant {mutant}: the text to replace occurs {text.count(old)} times")
         (src / f"{module}.sv").write_text(text.replace(old, new))
         k = BRIDGE_DEPTH if group == "bridge" else MUTANT_DEPTH
-        # An interrupt needs two CSR writes first, so its faults show late. With one-cycle memories
-        # the search is quick, and a counterexample found there is one all the same.
-        if mutant.startswith("irq_") and group != "lat":
+        # An interrupt needs two CSR writes first, and a hang shows only after more cycles without a
+        # commit than are ever legal. With one-cycle memories the search for such late faults is
+        # quick, and a counterexample found there is one all the same.
+        if (mutant.startswith("irq_") and group != "lat") or group == "live":
             macro += " -DPROPS_ZERO_WAIT"
     cover = group in COVERS
     mode = "bmc" if mutant else "cover" if cover else "prove"
