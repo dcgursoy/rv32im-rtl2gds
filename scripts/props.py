@@ -69,13 +69,14 @@ COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov")
 LIVE_MAX = {"full": 17, "tiny1": 17, "tiny2": 14}
 # name: (file, original text, faulty text, group that has to find it)
 MUTANTS = {
-    "fwd_priority":   ("rvp_core", "mem_fwd_src && (exmem_q.rd == idex_q.rs1)", "mem_fwd_src && (exmem_q.rd == idex_q.rs1) && !(wb_fwd_src && (memwb_q.rd == idex_q.rs1))", "reg"),
+    "fwd_priority":   ("rvp_core", "if (fwd1_mem_q) begin", "if (fwd1_mem_q && !fwd1_wb_q) begin", "reg"),
     "no_load_use":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = csr_hold;", "reg"),
     "no_capture":     ("rvp_core", "idex_d.op1 = ex_rs1_val;", "idex_d.op1 = idex_q.op1;", "reg"),
     "no_wb_bypass":   ("rvp_regfile", "if (we_i && (raddr2_i != 5'd0) && (raddr2_i == waddr_i)) rdata2_o = byp_data_i;", "", "reg"),
     "redirect_twice": ("rvp_core", "!older_flush && !redir_done_q;", "!older_flush;", "rtl"),
     "redirect_flag":  ("rvp_core", "redir_done_q <= idex_q.valid && !ex_adv && !flush;", "redir_done_q <= 1'b0;", "rtl"),
-    "x0_operand":     ("rvp_core", "if (idex_q.rs1 == 5'd0) begin", "if (1'b0) begin", "reg"),
+    "x0_operand":     ("rvp_core", "(id_rs1 == 5'd0) ? 32'd0 : rf_rdata1", "rf_rdata1", "sem"),
+    "x0_forward":     ("rvp_core", "assign fwd1_mem = idex_q.valid  && (idex_q.rd  != 5'd0) &&", "assign fwd1_mem = idex_q.valid  &&", "sem"),
     "redirect_wrong": ("rvp_core", "!ex_target[1] && !older_flush && !redir_done_q;", "!ex_target[1] && !redir_done_q;", "rtl"),
     "keep_discarded": ("rvp_fetch", "disc_d = out_q - CW'(rsp_take) + CW'(xfer_disc);", "disc_d = out_q - CW'(rsp_take);", "insn"),
     "keep_stale":     ("rvp_fetch", "assign push      = rsp_take && (disc_q == '0) && !redirect;", "assign push      = rsp_take && !redirect;", "insn"),
@@ -140,9 +141,9 @@ BRIDGE_DEPTH = 400                        # the start-up frames alone take some 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (67, 109, 75, 86, 77, 92, 155, 71, 123, 73, 17, 18, 5, 49, 1, 8, 19),
-    "tiny1": (59, 85, 67, 76, 69, 84, 147, 63, 113, 65, 17, 18, 5, 41, 1),
-    "tiny2": (61, 87, 69, 79, 71, 86, 149, 65, 115, 67, 17, 18, 5, 41, 1),
+    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 131, 81, 17, 18, 5, 49, 1, 8, 19),
+    "tiny1": (67, 95, 75, 84, 77, 92, 155, 71, 121, 73, 17, 18, 5, 41, 1),
+    "tiny2": (69, 97, 77, 87, 79, 94, 157, 73, 123, 75, 17, 18, 5, 41, 1),
 }.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}
 
 

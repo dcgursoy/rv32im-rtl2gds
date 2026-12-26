@@ -330,33 +330,27 @@ module rvp_core #(
   end
 
   // --- EX: operands (section 5.9) -------------------------------------------------------------
-  // Both forwarding sources are registers. A load in MEM is not a source: the load-use hold
-  // and the rigid stall keep its consumers out of EX until it is in WB. CSR instructions are
-  // not sources either: EX holds a bubble while one is in MEM or WB.
-  logic mem_fwd_src, wb_fwd_src;
-
-  assign mem_fwd_src = exmem_q.valid && (exmem_q.cls != rvp_pkg::CLS_LOAD) &&
-                       (exmem_q.cls != rvp_pkg::CLS_CSR);
-  assign wb_fwd_src  = memwb_q.valid && (memwb_q.cls != rvp_pkg::CLS_CSR);
+  // Both forwarding sources are registers, and so are the selects: the register numbers were
+  // compared while the instruction was in ID. That is possible because stalls are rigid. When it
+  // enters EX, the instruction ahead of it enters MEM and the one before that enters WB; from
+  // its second cycle in EX on it uses the operands it has captured. A load in MEM is never the
+  // source: the load-use hold keeps its consumer in ID until it is in WB.
+  logic fwd1_mem_q, fwd1_wb_q, fwd2_mem_q, fwd2_wb_q;
 
   logic [31:0] ex_rs1_val, ex_rs2_val;
 
   always_comb begin
-    if (idex_q.rs1 == 5'd0) begin
-      ex_rs1_val = 32'd0;
-    end else if (mem_fwd_src && (exmem_q.rd == idex_q.rs1)) begin
+    if (fwd1_mem_q) begin
       ex_rs1_val = exmem_q.result;
-    end else if (wb_fwd_src && (memwb_q.rd == idex_q.rs1)) begin
+    end else if (fwd1_wb_q) begin
       ex_rs1_val = memwb_q.result;
     end else begin
       ex_rs1_val = idex_q.op1;
     end
 
-    if (idex_q.rs2 == 5'd0) begin
-      ex_rs2_val = 32'd0;
-    end else if (mem_fwd_src && (exmem_q.rd == idex_q.rs2)) begin
+    if (fwd2_mem_q) begin
       ex_rs2_val = exmem_q.result;
-    end else if (wb_fwd_src && (memwb_q.rd == idex_q.rs2)) begin
+    end else if (fwd2_wb_q) begin
       ex_rs2_val = memwb_q.result;
     end else begin
       ex_rs2_val = idex_q.op2;
@@ -599,8 +593,7 @@ module rvp_core #(
   );
 
   // The read addresses are the raw instruction fields, which keeps the decoder out of the
-  // read path. A value read for a field the instruction does not use is never selected: its
-  // registered index is 0 and EX then takes 0.
+  // read path. For a field the instruction does not use, 0 is kept instead of the value read.
   logic [31:0] rf_rdata1, rf_rdata2;
 
   rvp_regfile #(
@@ -634,6 +627,15 @@ module rvp_core #(
                     (exmem_q.valid && (exmem_q.cls     == rvp_pkg::CLS_CSR)) ||
                     (memwb_q.valid && (memwb_q.cls     == rvp_pkg::CLS_CSR));
 
+  // Forwarding selects for the instruction's first cycle in EX (section 5.9). An operand that is
+  // not read, or is x0, has index 0 and so selects its own register, which then holds 0.
+  logic fwd1_mem, fwd1_wb, fwd2_mem, fwd2_wb;
+
+  assign fwd1_mem = idex_q.valid  && (idex_q.rd  != 5'd0) && (idex_q.rd  == id_rs1);
+  assign fwd2_mem = idex_q.valid  && (idex_q.rd  != 5'd0) && (idex_q.rd  == id_rs2);
+  assign fwd1_wb  = exmem_q.valid && (exmem_q.rd != 5'd0) && (exmem_q.rd == id_rs1);
+  assign fwd2_wb  = exmem_q.valid && (exmem_q.rd != 5'd0) && (exmem_q.rd == id_rs2);
+
   logic id_wait, id_adv;
 
   assign id_wait = load_use_hold || csr_hold;
@@ -651,8 +653,8 @@ module rvp_core #(
       idex_d.rd    = id_rd;
       idex_d.rs1   = id_rs1;
       idex_d.rs2   = id_rs2;
-      idex_d.op1   = rf_rdata1;
-      idex_d.op2   = rf_rdata2;
+      idex_d.op1   = (id_rs1 == 5'd0) ? 32'd0 : rf_rdata1;
+      idex_d.op2   = (id_rs2 == 5'd0) ? 32'd0 : rf_rdata2;
       idex_d.imm   = id_imm;
       idex_d.cause = id_cause;
       idex_d.csr   = id_csr;
@@ -712,12 +714,21 @@ module rvp_core #(
       exmem_q      <= '0;
       memwb_q      <= '0;
       redir_done_q <= 1'b0;
+      fwd1_mem_q   <= 1'b0;
+      fwd1_wb_q    <= 1'b0;
+      fwd2_mem_q   <= 1'b0;
+      fwd2_wb_q    <= 1'b0;
     end else begin
       idex_q       <= idex_d;
       exmem_q      <= exmem_d;
       memwb_q      <= memwb_d;
       // 1 from the second cycle an instruction spends in EX.
       redir_done_q <= idex_q.valid && !ex_adv && !flush;
+      // 1 only in the first cycle an instruction spends in EX.
+      fwd1_mem_q   <= id_adv && fwd1_mem;
+      fwd1_wb_q    <= id_adv && fwd1_wb;
+      fwd2_mem_q   <= id_adv && fwd2_mem;
+      fwd2_wb_q    <= id_adv && fwd2_wb;
     end
   end
 
@@ -836,6 +847,8 @@ module rvp_core #(
 
 `ifdef RVP_ASSERT
   // Shadow state for the checks; none of it feeds the design.
+  logic        a_dropped;
+  assign a_dropped = older_flush || (idex_q.ctrl.cls == rvp_pkg::CLS_IRQ);
   logic        a_redirected_q;                 // the instruction in EX has raised its redirect
   logic        a_dreq_wait_q;                  // a request was left waiting in the last cycle
   logic [31:0] a_dreq_addr_q, a_dreq_wdata_q;
@@ -880,6 +893,16 @@ module rvp_core #(
                                       (exmem_q.rd != 5'd0) &&
                                       ((exmem_q.rd == idex_q.rs1) ||
                                        (exmem_q.rd == idex_q.rs2))));
+      // The selects made in ID mean what they say. An interrupt carrier has no operands, and an
+      // instruction behind one that will flush is dropped.
+      a_fwd1_mem:           assert (!(fwd1_mem_q && idex_q.valid && !a_dropped) ||
+                                    (exmem_q.valid && (exmem_q.rd == idex_q.rs1)));
+      a_fwd2_mem:           assert (!(fwd2_mem_q && idex_q.valid && !a_dropped) ||
+                                    (exmem_q.valid && (exmem_q.rd == idex_q.rs2)));
+      a_fwd1_wb:            assert (!(fwd1_wb_q && idex_q.valid && !a_dropped) ||
+                                    (memwb_q.valid && (memwb_q.rd == idex_q.rs1)));
+      a_fwd2_wb:            assert (!(fwd2_wb_q && idex_q.valid && !a_dropped) ||
+                                    (memwb_q.valid && (memwb_q.rd == idex_q.rs2)));
       // CSR hold: EX holds a bubble while MEM or WB holds a CSR instruction, and nothing
       // leaves ID while WB holds one (the write-through value would be wrong, section 5.4).
       a_csr_ex_bubble:      assert (!(idex_q.valid &&

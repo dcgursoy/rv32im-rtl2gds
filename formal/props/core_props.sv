@@ -279,6 +279,26 @@ module core_props (
       if (rst_ni) i_err_word: assert (!\dut.u_fetch.err_q [i] || (\dut.u_fetch.word_q [32*i +: 32] == 32'd0));
     end
   end
+  // The forwarding selects are made while the instruction is in ID (spec section 5.9). Of an
+  // instruction that is not going to be dropped they say which stage has the operand, MEM before WB.
+  // An operand that is not read has index 0, no select and the value 0. An interrupt carrier has
+  // index 0 too, but its operand registers hold anything.
+  (* hierconn *) wire \dut.fwd1_mem_q ;
+  (* hierconn *) wire \dut.fwd1_wb_q ;
+  (* hierconn *) wire \dut.fwd2_mem_q ;
+  (* hierconn *) wire \dut.fwd2_wb_q ;
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_fwd1_zero: assert (!(e.valid && !e_irq && (e.rs1 == 5'd0)) ||
+                           (!\dut.fwd1_mem_q && !\dut.fwd1_wb_q && (e.op1 == 32'd0)));
+      i_fwd2_zero: assert (!(e.valid && !e_irq && (e.rs2 == 5'd0)) ||
+                           (!\dut.fwd2_mem_q && !\dut.fwd2_wb_q && (e.op2 == 32'd0)));
+      i_fwd1_prio: assert (!(e.valid && !e_irq && !m_fl && !w_fl && \dut.fwd1_wb_q && !\dut.fwd1_mem_q ) ||
+                           !(m.valid && (m.rd == e.rs1)));
+      i_fwd2_prio: assert (!(e.valid && !e_irq && !m_fl && !w_fl && \dut.fwd2_wb_q && !\dut.fwd2_mem_q ) ||
+                           !(m.valid && (m.rd == e.rs2)));
+    end
+  end
   // The outstanding requests that are not discarded are for consecutive addresses.
   for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_out
     always @(posedge clk_i) begin
@@ -399,10 +419,15 @@ module core_props (
       i_m_rs1:       assert (!(m.valid && !w_fl && m_known && (mr.rs1 == r)) || (mr.rs1_val == m_turn));
       i_m_rs2:       assert (!(m.valid && !w_fl && m_known && (mr.rs2 == r)) || (mr.rs2_val == m_turn));
       i_no_load_use: assert (!(e.valid && m_r && (m.cls == rvp_pkg::CLS_LOAD) && ((e.rs1 == r) || (e.rs2 == r))));
-      i_e_op1:       assert (!(e.valid && !m_r && !w_r && r_known && (e.rs1 == r)) || (e.op1 == r_val));
-      i_e_op2:       assert (!(e.valid && !m_r && !w_r && r_known && (e.rs2 == r)) || (e.op2 == r_val));
-      p_ex_rs1:      assert (!(e.valid && e_known && (e.rs1 == r)) || (\dut.ex_rs1_val == e_turn));
-      p_ex_rs2:      assert (!(e.valid && e_known && (e.rs2 == r)) || (\dut.ex_rs2_val == e_turn));
+      i_e_op1:       assert (!(e.valid && !m_fl && !w_fl && !m_r && !w_r && r_known && (e.rs1 == r)) || (e.op1 == r_val));
+      i_e_op2:       assert (!(e.valid && !m_fl && !w_fl && !m_r && !w_r && r_known && (e.rs2 == r)) || (e.op2 == r_val));
+      // An instruction behind one that will flush is dropped, and its operands may be wrong.
+      p_ex_rs1:      assert (!(e.valid && !m_fl && !w_fl && e_known && (e.rs1 == r)) || (\dut.ex_rs1_val == e_turn));
+      p_ex_rs2:      assert (!(e.valid && !m_fl && !w_fl && e_known && (e.rs2 == r)) || (\dut.ex_rs2_val == e_turn));
+      i_e_own1:      assert (!(e.valid && !m_fl && !w_fl && e_known && (e.rs1 == r) &&
+                               !\dut.fwd1_mem_q && !\dut.fwd1_wb_q ) || (e.op1 == e_turn));
+      i_e_own2:      assert (!(e.valid && !m_fl && !w_fl && e_known && (e.rs2 == r) &&
+                               !\dut.fwd2_mem_q && !\dut.fwd2_wb_q ) || (e.op2 == e_turn));
       // Section 8.4: when an instruction leaves ID while WB writes a register it reads, the
       // operand stored is the value written.
       p_id_wb1:      assert (!(\dut.id_adv && w_r && !w_fl && (\dut.id_rs1 == r)) || (\dut.rf_rdata1 == rvfi_rd_wdata));
@@ -1199,7 +1224,7 @@ module core_props (
       // A failed fetch shows the word 0, which no model knows.
       i_x_e_fault: assert (!(e.valid && !e_word && !e_irq) || (er_insn == 32'd0));
       i_x_m_fault: assert (!(m.valid && !m_word && !m_irq) || (mr.insn == 32'd0));
-      i_x_zero:    assert (!m.valid || (((mr.rs1 != 5'd0) || (mr.rs1_val == 32'd0)) &&
+      i_x_zero:    assert (!m.valid || m_irq || (((mr.rs1 != 5'd0) || (mr.rs1_val == 32'd0)) &&
                                         ((mr.rs2 != 5'd0) || (mr.rs2_val == 32'd0))));
       // EX/MEM holds what the model says, before the memory has answered.
       if (m_word && xm_valid && xm_regs) begin
