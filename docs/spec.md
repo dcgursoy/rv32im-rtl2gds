@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.9 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.10 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1149,7 +1149,8 @@ So:
 where each `f` is the fraction of executed instructions of that kind. With 12% taken control
 transfers and 5% load-use pairs the formula gives about 1.3 before multiplies and divides;
 branch-heavy code (up to 20% taken, 10% load-use) reaches 1.5. These are estimates from the
-formula. The measured figure comes from the benchmark runs in milestone M5.
+formula. Measured: 1.46 on CoreMark and 1.35 on Dhrystone with `-O2`; `results/bench/cpi.txt` has the
+fractions, and the formula accounts for every cycle of both programs.
 
 **Other depths.** With `FETCH_DEPTH` = 2 or 1 the fetch unit delivers two instructions or one
 instruction every three cycles (section 5.3). The base is then 1.5 or 3 cycles per
@@ -1920,9 +1921,10 @@ and core area; logic cell count and area from the standard-cell metrics, with fi
 decap and diode cells in their own columns (the plain instance count and area include them);
 worst setup and hold slack per corner; both Fmax quantities; power from the per-corner power
 report with the corner in the column name; violation counts; run time and peak memory. A row
-that comes from a run stopped before DRC and LVS is labelled "post-route timing only". After
-the first measured run, the planned number of runs and their wall-clock budget are written
-here.
+that comes from a run stopped before DRC and LVS is labelled "post-route timing only". The measured
+cost of a run is 35 to 45 minutes on a hosted runner with four cores and up to 3 GB; the plan is about
+50 runs up to the post-route timing (30 for the clusters, 20 for the sweeps) and the full flow for the
+candidates of the reported run.
 
 Expectation, from other people's results and not a promise: published open-flow numbers for
 small RV32 cores on this library are almost all typical-corner, around 80 to 125 MHz, and the
@@ -1941,6 +1943,14 @@ cluster whose members came out identical is not evidence. The result is the medi
 range. An improvement is claimed only when the two ranges do not overlap and the timing
 report shows a structural reason: a different worst path with fewer logic levels. The best of
 several runs is never quoted as the result.
+
+The clusters are run twice. At 20 ns every version from the first change on meets the constraint, and
+the flow stops repairing at that point, so the later changes cannot be told apart. The comparison that
+counts is therefore made at 17 ns, which none of them meets. There the setup repair may not insert
+buffers (`PL_RESIZER_SETUP_BUFFERING` off, for every version): in the baseline layouts at 20 ns this
+move had put a chain of 38 small buffers into the worst path, 8 ns of delay that say nothing about the
+RTL. The members of a cluster differ in file order and instance prefix only; there are no added period
+steps. Both sets are in the tables.
 
 **Critical-path-driven RTL changes.** At least three.
 
@@ -2329,6 +2339,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
 | 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. After an independent review of the five changes, sections 4.8, 5.9, 5.13 and 8.4 say what the macro expects of `dmem_req_ready_i` and which instructions the forwarding rules hold for. |
+| 1.10 | 2026-12-26 | During M6, after the first comparison layouts. No change to the design. Section 5.14: measured CPI. Section 9.1: the measured cost of a layout run and the plan; the comparison of RTL versions is made at 17 ns without buffer insertion in setup repair, with the reason; no period steps inside a cluster. |
 
 ## 17. References
 
