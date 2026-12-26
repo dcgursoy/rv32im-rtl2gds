@@ -109,7 +109,8 @@ random:
 	bash scripts/sim.sh random --seeds 1:201
 
 # Compiled C in lockstep with Spike (CoreMark, Dhrystone, small programs from riscv-tests), about
-# two minutes; and the two scores on FULL, about one minute. Writes results/bench/.
+# two minutes; and the two scores on FULL, with the split of their cycles, checked against the cost
+# table of docs/spec.md section 5.14 at every instruction. Writes results/bench/.
 compiled:
 	bash scripts/bench.sh lockstep
 
@@ -119,6 +120,7 @@ regression:
 
 bench:
 	bash scripts/bench.sh score --save
+	bash scripts/cpi.sh --save
 
 # Code and functional coverage of the directed, random and riscv-tests runs on all three
 # configurations; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.

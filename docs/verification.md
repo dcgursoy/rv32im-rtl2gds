@@ -245,6 +245,11 @@ counts: CoreMark's checksums, Dhrystone's final values, the exit code of the oth
 `scripts/bench.sh score` makes the two published scores (`results/bench/scores.txt`), also in
 lockstep.
 
+`scripts/cpi.py` says where the cycles of the two benchmarks go (`results/bench/cpi.txt`). It takes every
+gap between two retired instructions in the timed part and compares it with the cost table of spec
+section 5.14. One gap that the table does not explain fails the run, so the table is checked on 1.5 million
+instructions. With one wrong entry in the table the script fails.
+
 The start-up code, the system calls and the port files are in `sw/bench`; the benchmark sources are
 the pinned originals. RAM is cleared before these programs are loaded, because compiled code copies
 structures by whole words and so reads padding bytes that nobody wrote. Every other test runs with
