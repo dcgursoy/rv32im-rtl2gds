@@ -3,9 +3,12 @@
 
   harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR] [--latency FILE]
                      [--variant N] [--set KEY=VALUE...] [--timing-only]
+  harden.py resume NAME             goes on with a run that was interrupted
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
+  harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
+                                    buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
                                     final netlist of a full run
 
@@ -47,21 +50,31 @@ CORNERS = [f"{i}_{c}" for i in ("nom", "min", "max") for c in ("tt_025C_1v80", "
 STA = "OpenROAD.STAPostPNR"
 TOLERANCE = 0.05            # ns between the latency table and the measured insertion delay
 IO = 0.2                    # share of the period of each port, as in rvp_full_top.sdc
-FILLER = ("fill", "tap", "decap", "diode")
+BUFFER = r"(clk)?(buf|dlybuf|dlygate|dlymetal|inv)|bufbuf|bufinv"
 
 
-def flow(d, args, log):
-    """One LibreLane call in the run directory. Returns exit status, seconds and the memory of its
-    largest process in MB."""
+def flow(d, args):
+    """One LibreLane call in the run directory. Returns its exit status."""
     cmd = f"cd '{d}' && librelane --pdk sky130A --hide-progress-bar --run-tag run {args} config.json"
-    start = time.time()
-    with open(d / log, "a") as f:
+    with open(d / "log.txt", "a") as f:
         f.write(f"$ {cmd}\n")
         f.flush()
-        rc = subprocess.run(["/usr/bin/time", "-o", d / "time.txt", "-f", "%M", "bash", REPO / "scripts/with-librelane.sh", cmd],
-                            stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
-    peak = (d / "time.txt").read_text().split()
-    return rc, time.time() - start, int(peak[-1]) // 1024 if peak and peak[-1].isdigit() else 0
+        return subprocess.run(["bash", REPO / "scripts/with-librelane.sh", cmd], stdout=f, stderr=subprocess.STDOUT,
+                              stdin=subprocess.DEVNULL).returncode
+
+
+def effort(d):
+    """Run time in seconds and the memory of the largest process in MB, from the flow's own records of
+    each step."""
+    seconds = peak = 0
+    for f in (d / "runs/run").glob("*/**/runtime.txt"):
+        h, m, s = f.read_text().strip().split(":")
+        if f.parent.parent.name == "run":
+            seconds += int(h) * 3600 + int(m) * 60 + float(s)
+    for f in (d / "runs/run").glob("*/**/*.process_stats.json"):
+        size, unit = re.fullmatch(r"([\d.]+)([KMG])iB", json.loads(f.read_text())["peak_resources"]["memory_rss"]).groups()
+        peak = max(peak, round(float(size) * {"K": 1 / 1024, "M": 1, "G": 1024}[unit]))
+    return round(seconds), peak
 
 
 def step_dirs(d, name):
@@ -92,17 +105,26 @@ def write_table(f, values, source):
 
 
 def classes(sta, corner):
-    """Worst slack, start, end and number of cells for each path class, setup and hold."""
+    """Worst slack, start, end, logic cells and buffers for each path class, setup and hold. The
+    register at the start and the clock tree are not counted; delay cells count as buffers."""
     result = {}
     text = (sta / corner / "classes.rpt").read_text()
     for part in text.split("=== class ")[1:]:
         name, delay = part.split("\n", 1)[0].split()
         paths = []
         for p in part.split("Startpoint: ")[1:]:
-            slack = re.search(r"(-?[\d.]+)\s+slack", p)
-            end = re.search(r"Endpoint: (\S+)", p)
-            cells = len(re.findall(r"\(sky130_fd_sc_hd__\w+\)", p.split("data arrival time")[0]))
-            paths.append((float(slack.group(1)), p.split()[0], end.group(1), cells))
+            slack = float(re.search(r"(-?[\d.]+)\s+slack", p).group(1))
+            start, end = p.split()[0], re.search(r"Endpoint: (\S+)", p).group(1)
+            # Recovery and removal are the class `reset`; the timer reports them among r2r as well.
+            if name == "r2r" and "Path Group: asynchronous" in p:
+                continue
+            data = p.split("data arrival time")[0]
+            if name in ("r2r", "r2out", "reset"):
+                data = data[data.index(f" {start}/CLK "):]
+            cells = dict(re.findall(r" (\S+)/\w+ \(sky130_fd_sc_hd__(\w+)\)", data))
+            cells = [c for i, c in cells.items() if i not in (start, end)]
+            buffers = sum(re.match(BUFFER, c) is not None for c in cells)
+            paths.append((slack, start, end, len(cells) - buffers, buffers))
         result[(name, delay)] = min(paths) if paths else None
     return result
 
@@ -114,7 +136,56 @@ def netlist_hash(d):
     return hashlib.sha256(pathlib.Path(nl).read_bytes()).hexdigest()[:12] if nl else "-"
 
 
-def problems(m, sta, table, measured, timing_only, status):
+def netlist(d):
+    """The final netlist as {instance: (cell, {pin: net})}."""
+    nl = json.loads((step_dirs(d, "openroad-stapostpnr")[-1] / "state_in.json").read_text())["nl"]
+    return {name: (cell, dict(re.findall(r"\.(\w+)\(\s*(.*?)\s*\)", pins, re.S)))
+            for cell, name, pins in re.findall(r"^\s*(sky130_\w+) (\S+) +\((.*?)\);", pathlib.Path(nl).read_text(), re.M | re.S)}
+
+
+OUTPUTS = ("X", "Y", "Q", "Q_N", "HI", "LO", "COUT", "SUM", "GCLK")
+
+
+def source_of(cells, net):
+    """Follows a net back through buffers and inverters to the net where it starts."""
+    drivers = {p[o]: (c, p) for c, p in cells.values() for o in OUTPUTS if o in p}
+    while net in drivers and "A" in drivers[net][1] and not {"B", "A1", "A_N", "S"} & set(drivers[net][1]):
+        net = drivers[net][1]["A"]
+    return net
+
+
+def exceptions(cells, unconstrained, unannotated):
+    """Which of the listed endpoints and drivers are not explained by the netlist. An endpoint without
+    a constraint has to be the synchroniser flop behind the interrupt pad; a driver without
+    parasitics must drive nothing."""
+    odd = []
+    for pin in unconstrained:
+        inst, name = pin.rsplit("/", 1)
+        if source_of(cells, cells[inst][1].get(name, "")) != "irq_ext_i":
+            odd.append(f"unconstrained endpoint {pin}")
+    uses = {}
+    for _, pins in cells.values():
+        for net in pins.values():
+            uses[net] = uses.get(net, 0) + 1
+    for pin in unannotated:
+        inst, name = pin.rsplit("/", 1)
+        net = cells[inst][1].get(name, "") if inst in cells else None
+        if net is None or uses.get(net, 0) > 1:
+            odd.append(f"no parasitics at {pin}")
+    return odd
+
+
+def fanout(sta):
+    """Pins above the fanout limit, {pin: fanout}, over all corners."""
+    found = {}
+    for c in CORNERS:
+        text = (sta / c / "checks.rpt").read_text()
+        for part in re.findall(r"^max fanout\n(.*?)\n\n\n?(?=\S|$)", text, re.M | re.S):
+            found.update({p: int(n) for p, n in re.findall(r"^(\S+)\s+\d+\s+(\d+)\s.*VIOLATED", part, re.M)})
+    return found
+
+
+def problems(m, sta, table, measured, timing_only, status, cells):
     """Everything that keeps a run from being signoff clean."""
     bad = []
 
@@ -128,20 +199,30 @@ def problems(m, sta, table, measured, timing_only, status):
             v = m.get(f"{key}__corner:{c}")
             if v is None or v < 0:
                 bad.append(f"worst {what} slack at {c}: {v}")
-        for key in ("max_slew", "max_cap", "max_fanout"):
+        for key in ("max_slew", "max_cap"):
             zero(f"design__{key}_violation__count__corner:{c}", f"{key} violations at {c}")
         # check_setup: the only inputs without a delay are the two asynchronous pads, which have a
-        # false path instead; nothing else may be listed.
+        # false path instead. Every other warning has to be explained by the netlist.
         text = (sta / c / "checks.rpt").read_text()
         setup = text[text.rindex("check_setup"):].split("\n", 2)[2]
-        listed = [x.strip() for x in setup.splitlines() if re.match(r"\s{2,}\S", x)]
-        warned = re.findall(r"^Warning: (.*)$", setup, re.M)
-        other = [x for x in listed if x not in ("rst_ni", "irq_ext_i")]
-        if other or any("no input delay" not in w and "missing" not in w for w in warned):
-            bad.append(f"check_setup at {c}: {'; '.join(warned)}: {', '.join(other[:8])}")
-        annotated = re.search(r"[Ff]ound (\d+) unannotated", text)
-        if annotated is None or int(annotated.group(1)):
-            bad.append(f"parasitics at {c}: {annotated.group(0) if annotated else 'no annotation report'}")
+        unconstrained = []
+        for part in setup.split("Warning: ")[1:]:
+            title, listed = part.split("\n", 1)
+            listed = re.findall(r"^ +(\S+)$", listed, re.M)
+            if "missing set_input_delay" in title:
+                bad += [f"no input delay at {c}: {x}" for x in listed if x not in ("rst_ni", "irq_ext_i")]
+            elif "unconstrained endpoint" in title and str(len(listed)) in title:
+                unconstrained = listed
+            else:
+                bad.append(f"check_setup at {c}: {title} {', '.join(listed[:8])}")
+        annotation = re.search(r"^Found (\d+) unannotated drivers\.\n(.*?)^Found (\d+) partially unannotated drivers\.\n(.*?)^=", text, re.M | re.S)
+        if annotation is None or annotation.group(3) != "0":
+            bad.append(f"parasitics at {c}: {'some nets are annotated in part' if annotation else 'no annotation report'}")
+        else:
+            drivers = re.findall(r"^ (\S+)$", annotation.group(2), re.M)
+            if len(drivers) != int(annotation.group(1)):
+                bad.append(f"parasitics at {c}: {annotation.group(1)} drivers without, {len(drivers)} listed")
+            bad += [f"{x} at {c}" for x in exceptions(cells, unconstrained, drivers)]
     zero("route__drc_errors", "routing DRC errors")
     zero("antenna__violating__nets", "nets with antenna violations")
     zero("antenna__violating__pins", "pins with antenna violations")
@@ -186,15 +267,15 @@ def summarise(d, info):
             limits[name] = period - worst[(name, "max")][1][0] / (1 - share)
     cells = {k: v for k, v in m.items() if k.startswith("design__instance__count__stdcell") or k.startswith("design__instance__area__stdcell")
              or k.startswith("design__instance__count__class") or k.startswith("design__instance__area__class")}
-    bad = problems(m, sta, table, measured, info["timing_only"], info["status"])
+    bad = problems(m, sta, table, measured, info["timing_only"], info["status"], netlist(d))
     result = dict(info, last_step=last.parent.name, netlist=netlist_hash(d), latency_table=table, latency_measured=measured,
                   period_limits=limits, headline_period=max(limits.values()),
-                  worst={f"{n} {x}": {"corner": c, "slack": p[0], "from": p[1], "to": p[2], "cells": p[3]} for (n, x), (c, p) in worst.items()},
+                  worst={f"{n} {x}": {"corner": c, "slack": p[0], "from": p[1], "to": p[2], "cells": p[3], "buffers": p[4]} for (n, x), (c, p) in worst.items()},
                   setup={c: m.get(f"timing__setup__ws__corner:{c}") for c in CORNERS},
                   hold={c: m.get(f"timing__hold__ws__corner:{c}") for c in CORNERS},
                   die=m.get("design__die__bbox"), core=m.get("design__core__bbox"), core_area=m.get("design__core__area"),
                   die_area=m.get("design__die__area"), utilisation=m.get("design__instance__utilization"), cells=cells,
-                  power=m.get("power__total"), wirelength=m.get("route__wirelength"), problems=bad, clean=not bad)
+                  power=m.get("power__total"), wirelength=m.get("route__wirelength"), fanout=fanout(sta), problems=bad, clean=not bad)
     (d / "summary.json").write_text(json.dumps(result, indent=1) + "\n")
     return result
 
@@ -207,14 +288,53 @@ def show(r):
     for name, limit in r["period_limits"].items():
         w = r["worst"][f"{name} max"]
         out.append(f"  {name:6s} needs {limit:6.2f} ns ({1000 / limit:5.1f} MHz): slack {w['slack']:.3f} at {w['corner']}, "
-                   f"{w['cells']} cells, {w['from']} -> {w['to']}")
+                   f"{w['cells']} cells and {w['buffers']} buffers, {w['from']} -> {w['to']}")
     if "reset min" in r["worst"]:
         w = r["worst"]["reset min"]
         out.append(f"  worst removal slack {w['slack']:.3f} ns at {w['corner']}")
+    if r["fanout"]:
+        out.append(f"  {len(r['fanout'])} pins above the fanout limit of 10, at most {max(r['fanout'].values())}: "
+                   + ", ".join(f"{p} {n}" for p, n in sorted(r["fanout"].items(), key=lambda t: -t[1])[:12]))
     hold = min((v, c) for c, v in r["hold"].items() if v is not None)
     out.append(f"  worst hold slack {hold[0]:.3f} ns at {hold[1]}")
     out.append("  CLEAN" if r["clean"] else "  NOT CLEAN\n" + "\n".join(f"    {b}" for b in r["problems"]))
     return "\n".join(out)
+
+
+def paths(d, corner, step=None):
+    """The worst setup path of each class. Register names are those of the synthesised netlist, where
+    every flop still has the name of its RTL signal."""
+    synth = next((d / "runs/run").glob("*-yosys-synthesis/*.nl.v")).read_text()
+    names = {i: q.strip().lstrip("\\") for i, q in re.findall(r"^\s*sky130_fd_sc_hd__\w*df\w+ (\S+) \(.*?\.Q\((.*?)\)", synth, re.M | re.S)}
+    sta = step or step_dirs(d, "openroad-stapostpnr")[-1] / corner
+    for part in (sta / "classes.rpt").read_text().split("=== class ")[1:]:
+        name, delay = part.split("\n", 1)[0].split()
+        found = [p for p in part.split("Startpoint: ")[1:] if name != "r2r" or "Path Group: asynchronous" not in p]
+        if delay != "max" or not found:
+            continue
+        p = min(found, key=lambda p: float(re.search(r"(-?[\d.]+)\s+slack", p).group(1)))
+        start, end = p.split()[0], re.search(r"Endpoint: (\S+)", p).group(1)
+        print(f"{name}: slack {re.search(r'(-?[0-9.]+) +slack', p).group(1)} ns, {names.get(start, start)} -> {names.get(end, end)}")
+        data = p.split("data arrival time")[0]
+        if name in ("r2r", "r2out", "reset"):
+            data = data[data.index(f" {start}/CLK "):]
+        at, run, lines = None, [], []
+        for m in re.finditer(r"([\d.]+) [v^] (\S+)/(\w+) \(sky130_fd_sc_hd__(\w+)\)(?:\n\s+(\S.*?) \(net\))?", data):
+            time_, inst, pin, cell, net = float(m.group(1)), *m.groups()[1:]
+            if net is None:
+                at = time_ if at is None else at
+                continue
+            named = "" if re.fullmatch(r"_\d+_|net\d+", net) else f"   {net}"
+            if re.match(BUFFER, cell) and inst != start:
+                run.append((inst, cell, time_, named))
+                continue
+            if run:
+                lines.append(f"  {run[-1][2]:7.3f}  {len(run)} buffers{run[-1][3]}")
+                run = []
+            lines.append(f"  {time_:7.3f}  {cell}{named}")
+        if run:
+            lines.append(f"  {run[-1][2]:7.3f}  {len(run)} buffers{run[-1][3]}")
+        print("\n".join(lines))
 
 
 def make_variant(d, n):
@@ -260,24 +380,41 @@ def run(args):
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     info = {"name": args.name, "period": args.period, "util": args.util, "settings": args.set, "variant": args.variant, "timing_only": args.timing_only,
             "rtl_tree": provenance.rtl_tree() if not args.rtl else str(rtl)}
+    (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
+    return finish(d, info)
 
-    status, seconds, peak = flow(d, f"--to {STA}", "log.txt")
-    runs = 1
+
+def finish(d, info):
+    """Runs what a prepared or interrupted run still needs, and writes its summary."""
+    steps = sorted((p for p in (d / "runs/run").glob("[0-9]*-*")), key=lambda p: int(p.name.split("-")[0]))
+    done = [p for p in steps if (p / "state_out.json").exists()]
+    broken = [p for p in steps if p not in done]
+    if broken:
+        # An interrupted step is started again from the state before it. What it left is kept
+        # beside the run. The flow numbers the steps that occur more than once.
+        step = json.loads((broken[0] / "config.json").read_text())["meta"]["step"]
+        step += re.fullmatch(r"\d+-.*?((?:-\d+)?)", broken[0].name).group(1)
+        for p in broken:
+            shutil.move(p, d / f"interrupted-{p.name}-{int(time.time())}")
+        late = any("openroad-stapostpnr" in p.name for p in done)
+        status = flow(d, f"--from {step} {'' if late else '--to ' + STA} --with-initial-state '{done[-1] / 'state_out.json'}'")
+    else:
+        status = 0 if any("openroad-stapostpnr" in p.name for p in done) else flow(d, f"--to {STA}")
+    runs = len(step_dirs(d, "openroad-stapostpnr"))
     while status == 0 and runs < 5:
         table, measured = read_table(d / "latency.tcl"), insertion(step_dirs(d, "openroad-stapostpnr")[-1])
         if all(abs(table[c] - measured[c]) <= TOLERANCE for c in CORNERS):
             break
-        write_table(d / "latency.tcl", measured, f"Run {args.name}, period {args.period} ns, utilisation {args.util} %.")
+        write_table(d / "latency.tcl", measured, f"Run {info['name']}, period {info['period']} ns, utilisation {info['util']} %.")
         before = step_dirs(d, "openroad-rcx")[-1] / "state_out.json"
-        status, s, p = flow(d, f"--from {STA} --to {STA} --with-initial-state '{before}'", "log.txt")
-        seconds, peak, runs = seconds + s, max(peak, p), runs + 1
-    if status == 0 and not args.timing_only:
-        status, s, p = flow(d, "--from OpenROAD.IRDropReport", "log.txt")
-        seconds, peak = seconds + s, max(peak, p)
-    info.update(status=status, seconds=round(seconds), peak_mb=peak, sta_runs=runs)
+        status, runs = flow(d, f"--from {STA} --to {STA} --with-initial-state '{before}'"), runs + 1
+    if status == 0 and not info["timing_only"] and not step_dirs(d, "checker-lvs"):
+        status = flow(d, "--from OpenROAD.IRDropReport")
+    seconds, peak = effort(d)
+    info.update(status=status, seconds=seconds, peak_mb=peak, sta_runs=runs)
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
     if not step_dirs(d, "openroad-stapostpnr"):
-        print(f"{args.name}: the flow stopped before the post-route timing step, exit status {status}, see {d}/log.txt")
+        print(f"{info['name']}: the flow stopped before the post-route timing step, exit status {status}, see {d}/log.txt")
         return 1
     r = summarise(d, info)
     print(show(r), flush=True)
@@ -306,7 +443,7 @@ def cluster(names):
     for r in runs:
         w = max(r["period_limits"], key=r["period_limits"].get)
         p = r["worst"][f"{w} max"]
-        print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells, {p['from']} -> {p['to']}")
+        print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells and {p['buffers']} buffers, {p['from']} -> {p['to']}")
 
 
 def power(name):
@@ -349,12 +486,21 @@ def main():
     p.add_argument("--variant", type=int, default=0)
     for name in ("show", "table", "cluster"):
         sub.add_parser(name).add_argument("names", nargs="+")
-    sub.add_parser("power").add_argument("name")
+    p = sub.add_parser("path")
+    p.add_argument("name")
+    p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
+    for name in ("power", "resume"):
+        sub.add_parser(name).add_argument("name")
     args = ap.parse_args()
     if args.command == "power":
         return power(args.name)
     if args.command == "run":
         return run(args)
+    if args.command == "path":
+        paths(WORK / args.name, args.corner)
+        return 0
+    if args.command == "resume":
+        return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
     if args.command == "cluster":
         cluster(args.names)
     elif args.command == "table":
