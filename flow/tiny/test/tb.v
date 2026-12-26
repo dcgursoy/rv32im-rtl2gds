@@ -38,8 +38,15 @@ module tb ();
   real delay = 5.0;
 
   reg [7:0] pad_o = 8'h00, pad_oe = 8'h00;
-  always @(uio_out) pad_o  <= #(delay) uio_out;
-  always @(uio_oe)  pad_oe <= #(delay) uio_oe;
+  // Each pin by itself: with the delays of the layout the pins leave their unknown state at power-up one
+  // after the other, and a copy of all eight would pass on the unknown level of a pin that has not changed yet.
+  genvar g;
+  generate
+    for (g = 0; g < 8; g = g + 1) begin : pads
+      always @(uio_out[g]) pad_o[g]  <= #(delay) uio_out[g];
+      always @(uio_oe[g])  pad_oe[g] <= #(delay) uio_oe[g];
+    end
+  endgenerate
 
   // The Pmod pulls its chip selects up.
   wire       cs0_n = pad_oe[0] ? pad_o[0] : 1'b1;

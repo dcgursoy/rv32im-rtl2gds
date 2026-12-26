@@ -168,3 +168,15 @@ are recorded in the changelog at the end of `docs/spec.md`.
   `limit_wrap` shows it with this project's model. It is expected to fail, and `scripts/unit.sh` reports an error when it no longer does.
 - **Why it escaped:** the flash model knows `77h` and even has a parameter to start with wrap on, but no board of the bridge's
   tests used it. The proof leaves the data lines free and says nothing about the state of the flash.
+
+## 13. The test bench of TINY passed on unknown levels that no pin had changed to (2026-12-26, M7)
+
+- **Symptom:** on the final layout all three tests of the netlist with delays failed, although its outputs were those of the RTL in
+  every cycle. The RAM model reported one violation each time, 6.7 ns after the start of the simulation: "CE# is unknown or floating".
+- **Root cause:** at time 0 the reset goes low, and with the delays of the layout the eight pads leave their unknown state one after
+  the other, between 1.8 and 2.1 ns. `flow/tiny/test/tb.v` copied the whole vector of eight pins to the board whenever one of them changed,
+  and so it passed on the unknown level of a neighbour that was still waiting for its own first change.
+- **Fix:** the test bench copies each pin by itself. The checks are unchanged: a pin that becomes unknown later is still reported.
+- **Caught by:** the test itself, on a hosted runner. A run of the first 200 ns that prints every change of the pins showed the reason.
+- **Why it escaped:** in the RTL and in the netlist without delays all pins change at the same moment. An earlier layout passed with its delays;
+  the order in which the pins change depends on the layout.
