@@ -30,6 +30,10 @@
 //   +rdy=N +rsp=N    delays for mode 3; +irdy +irsp +drdy +drsp set one port
 //   +seed=N          seed of the memory timing
 //   +timeout=N       watchdog in cycles (default 2,000,000)
+//   +zeroram         clear the RAM before loading. Without it, words outside the image are random
+//                    under Verilator and unknown under Icarus, and Spike's are 0: a test that
+//                    reads what nobody wrote is reported. Compiled C does so legitimately (it
+//                    copies the padding of a structure along)
 //   +nolockstep      run without the reference model
 //   +inject=N        corrupt the reported result of record N (checks the lockstep checker)
 //   +cycles          evaluate the cycle-cost markers of the program (zero-wait runs)
@@ -85,6 +89,9 @@ module tb_top;
     if (!$value$plusargs("hex=%s", hexfile)) begin
       $display("TB ERROR: +hex=FILE is required");
       $finish;
+    end
+    if ($test$plusargs("zeroram") != 0) begin
+      for (int i = 0; i < 2 * BANK_WORDS; i++) mem[i] = 32'd0;
     end
     $readmemh(hexfile, mem);
     if (!$value$plusargs("tohost=%h", tohost)) tohost = 32'hFFFF_FFFC;

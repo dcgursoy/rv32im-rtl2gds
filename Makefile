@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled bench props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -96,11 +96,19 @@ tt-template:
 random:
 	bash scripts/sim.sh random --seeds 1:201
 
+# Compiled C in lockstep with Spike (CoreMark, Dhrystone, small programs from riscv-tests), about
+# two minutes; and the two scores on FULL, about one minute. Writes results/bench/.
+compiled:
+	bash scripts/bench.sh lockstep
+
+bench:
+	bash scripts/bench.sh score --save
+
 ci: lint unit sim
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest formal-smoke ci paths rvtests act4 random formal synth
+test: env selftest formal-smoke ci paths rvtests act4 random compiled formal synth
 
-reproduce: env selftest formal-smoke paths formal synth tt-template
+reproduce: env selftest formal-smoke paths formal synth bench tt-template
 	@echo "reproduce: every file under results/ regenerated"

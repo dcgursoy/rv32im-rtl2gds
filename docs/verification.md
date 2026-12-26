@@ -230,7 +230,22 @@ CSR instructions, MRET and WFI are part of the mix. In four of the five timings 
 raises interrupts at random: the external one on the macro, all three on `rvp_core`. On the macro
 the program also sets the timer and `msip`. The handlers return to the interrupted instruction.
 
-### 5.3 Checks of the checkers and of the trace port
+### 5.3 Compiled programs
+
+`scripts/bench.sh lockstep` runs C compiled with `-O2` on `full`, `tiny1` and `tiny2`, with
+zero-wait and with random memory timing, every instruction compared with Spike: CoreMark (one
+iteration), Dhrystone (200 runs) and seven small programs of riscv-tests (`median`, `multiply`,
+`qsort`, `rsort`, `towers`, `vvadd`, `memcpy`). Besides the comparison the program's own verdict
+counts: CoreMark's checksums, Dhrystone's final values, the exit code of the others.
+`scripts/bench.sh score` makes the two published scores (`results/bench/scores.txt`), also in
+lockstep.
+
+The start-up code, the system calls and the port files are in `sw/bench`; the benchmark sources are
+the pinned originals. RAM is cleared before these programs are loaded, because compiled code copies
+structures by whole words and so reads padding bytes that nobody wrote. Every other test runs with
+random values in such words.
+
+### 5.4 Checks of the checkers and of the trace port
 
 | Command | What it shows |
 |---|---|

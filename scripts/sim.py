@@ -14,6 +14,7 @@ $RVP_WORK/sim. The exit status is non-zero if any run fails. Standard library on
 """
 import argparse
 import concurrent.futures as cf
+import itertools
 import os
 import pathlib
 import random
@@ -25,11 +26,16 @@ import sys
 import time
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
+RTL_DIR = pathlib.Path(os.environ.get("RVP_RTL_DIR") or REPO / "rtl")       # a faulty copy, see faults.py
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "sim"
 SPIKE = os.environ["RVP_SPIKE_PREFIX"]
 PREFIX = os.environ["RISCV_PREFIX"]
 JOBS = int(os.environ.get("JOBS", str(max(2, min(6, (os.cpu_count() or 4) - 2)))))
 RUN_TIMEOUT = 600                       # seconds of wall-clock time for one simulation
+# Set by scripts/coverage.py: Verilator builds with coverage counters and tb/func_cover, and
+# every run leaves its counts in this directory. Such a build has no assertions, so that they
+# do not count as code; the same tests run with them in the normal builds.
+COVERAGE = os.environ.get("RVP_COVERAGE_DIR")
 
 # --- Configurations -------------------------------------------------------------------------------
 # The two products, TINY with both depths under consideration, and the parameter sweep of
@@ -59,6 +65,7 @@ RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch
        "rvp_rst_sync.sv", "rvp_sync2.sv", "rvp_full_top.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
 TB_VERILATOR = ["hazard_cover.sv", "irq_latency.sv", "hazard_bind.sv"]
+TB_COVERAGE = ["func_cover.sv", "func_cover.cc", "coverage.vlt"]
 
 # --- Hazard rows that cannot occur ----------------------------------------------------------------
 # The applicability table of section 8.2: rows that need wait states, and rows that need two or
@@ -106,8 +113,9 @@ def build_sim(sim, config, rvfi=True):
     port there is no lockstep checker and no hazard cover module."""
     out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
     exe = out / ("sim" if sim == "verilator" else "sim.vvp")
-    files = [REPO / "rtl" / f for f in RTL] + [REPO / "tb" / f for f in TB]
-    deps = files + [REPO / "tb" / f for f in TB_VERILATOR] + [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
+    files = [RTL_DIR / f for f in RTL] + [REPO / "tb" / f for f in TB]
+    deps = files + [REPO / "tb" / f for f in TB_VERILATOR + (TB_COVERAGE if COVERAGE else [])]
+    deps += [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
     if exe.exists() and exe.stat().st_mtime > newest(deps):
         return exe
     # The sources are copied next to the build: make cannot handle a space in a path.
@@ -117,7 +125,7 @@ def build_sim(sim, config, rvfi=True):
         shutil.copy(f, out / "src" / f.name)
     files = [f"src/{f.name}" for f in files]
     params = {k: (f"32'h{v:08x}" if k == "RESET_PC" else str(v)) for k, v in params_of(config).items()}
-    defines = ["-DRVP_ASSERT"] + (["-DRVP_RVFI"] if rvfi else [])
+    defines = ([] if COVERAGE else ["-DRVP_ASSERT"]) + (["-DRVP_RVFI"] if rvfi else [])
     if sim == "verilator":
         flags = subprocess.run(["pkg-config", "--cflags", "--libs", "riscv-riscv", "riscv-disasm", "riscv-fesvr"],
                                env={**os.environ, "PKG_CONFIG_PATH": f"{SPIKE}/lib/pkgconfig"},
@@ -129,7 +137,11 @@ def build_sim(sim, config, rvfi=True):
                "--top-module", "tb_top", "-Mdir", "obj", "-o", exe, "-j", "2",
                "-CFLAGS", " ".join(cflags), "-LDFLAGS", " ".join(ldflags)]
         cmd += [f"-G{k}={v}" for k, v in params.items()]
+        if COVERAGE:
+            cmd += ["--coverage", "src/coverage.vlt"]
         cmd += files
+        if COVERAGE and rvfi:
+            cmd += ["src/func_cover.sv", out / "src/func_cover.cc"]
         if rvfi:
             cmd += [f"src/{f}" for f in TB_VERILATOR] + [out / "src/lockstep.cc"]
     else:
@@ -170,7 +182,8 @@ def directives(src):
     """The comment lines of a directed test that say how it is run:
          needs: M       only where the M extension exists       needs: E   only on RV32E
          needs: timer   only on rvp_full_top                    device: core   on rvp_core alone
-         lockstep: off  without the reference model; a row of the table in section 8.1 says why"""
+         lockstep: off  without the reference model; a row of the table in section 8.1 says why
+         sweep: drsp A B  as well with every data response delay from A to B, the rest zero-wait"""
     return set(re.findall(r"^// (needs|device|lockstep): (\w+)$", src.read_text(), re.M))
 
 
@@ -195,6 +208,9 @@ def elf_to_hex(elf):
 
 
 # --- Runs -----------------------------------------------------------------------------------------
+RUN_NUMBER = itertools.count()
+
+
 class Result:
     def __init__(self, name, ok, note, log, text, seconds):
         self.name, self.ok, self.note, self.log, self.text, self.seconds = name, ok, note, log, text, seconds
@@ -204,21 +220,33 @@ class Result:
         return int(m.group(1)) if m else 0
 
 
-def run(sim, exe, hexfile, log, plusargs=(), seed=1):
-    """One simulation. Passed means: the verdict line says so and nothing else complained."""
+def run(sim, exe, hexfile, log, plusargs=(), seed=1, expected=None):
+    """One simulation. Passed means: the verdict line says so and nothing else complained.
+    `expected` is one exact line of the program's output that would otherwise count as a complaint."""
     args = hexfile.with_suffix(".args").read_text().split()
     cmd = ([exe, f"+verilator+rand+reset+2", f"+verilator+seed+{seed}"] if sim == "verilator" else ["vvp", exe])
     cmd += [f"+hex={hexfile}", *args, f"+seed={seed}", *plusargs]
+    if COVERAGE:
+        counts = pathlib.Path(COVERAGE) / exe.parent.name / f"{next(RUN_NUMBER)}"
+        counts.parent.mkdir(parents=True, exist_ok=True)
+        cmd += [f"+verilator+coverage+file+{counts}.dat", f"+fcov={counts}.bins"] + ([] if "+rows" in plusargs else ["+rows"])
     log.parent.mkdir(parents=True, exist_ok=True)
     t = time.time()
     ended = sh(cmd, log, timeout=RUN_TIMEOUT)
     text = log.read_text(errors="replace")
     verdict = re.search(r"^TB (PASS|FAIL).*", text, re.M)
+    if expected:
+        text = "\n".join(line for line in text.splitlines() if line != expected)
     bad = re.search(r"Assertion failed|%Error|^ERROR|MISMATCH|TB ERROR|\bERROR:", text, re.M)
     ok = ended and bool(verdict) and verdict.group(1) == "PASS" and not bad
     note = verdict.group(0) if verdict else "no verdict line"
     if bad:
         note += "; " + text[bad.start():].splitlines()[0][:120]
+    if COVERAGE:
+        with open(f"{counts}.bins", "a") as f:
+            for key, prefix in ((r"TB rows needed=\w+ hit=(\w+)", "row/H"), (r"TB latency checked=\d+ situations=(\w+)", "latency/")):
+                m = re.search(key, text)
+                f.writelines(f"{prefix}{i} 1\n" for i in range(32) if m and int(m.group(1), 16) >> i & 1)
     return Result("", ok, note, log, text, time.time() - t)
 
 
@@ -294,14 +322,19 @@ def directed(args):
         sources = [s for s in sources if any(n in s.stem for n in args.names)]
     configs = args.configs or list(CONFIGS)
     cases = [(c, s, device_for(s, c)) for c in configs for s in sources if applies(s, c)]
-    sims = build_sims([("verilator", d) for _, _, d in cases] + [("iverilog", d) for c, _, d in cases if c in MAIN])
+    sims = build_sims([("verilator", d) for _, _, d in cases] +
+                      [("iverilog", d) for c, _, d in cases if c in MAIN and not COVERAGE])
     jobs = []
     with cf.ThreadPoolExecutor(JOBS) as pool:
         programs = {k: pool.submit(build_program, k[1], WORK / "directed" / k[0], k[2]) for k in cases}
         programs = {k: v.result() for k, v in programs.items()}
     for (config, src, device), hexfile in programs.items():
         extra = lockstep_args(src)
-        for mode, (plus, seeds) in MODES.items():
+        modes = dict(MODES)
+        for lo, hi in re.findall(r"^// sweep: drsp (\d+) (\d+)$", src.read_text(encoding="utf-8"), re.M):
+            for n in range(int(lo), int(hi) + 1):
+                modes[f"drsp{n}s"] = (["+imode=0", "+dmode=3", "+drdy=0", f"+drsp={n}"], [1])
+        for mode, (plus, seeds) in modes.items():
             for seed in seeds:
                 for sim in ("verilator", "iverilog"):
                     if (sim, device) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
