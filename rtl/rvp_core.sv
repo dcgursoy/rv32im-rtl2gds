@@ -359,8 +359,9 @@ module rvp_core #(
   end
 
   // --- EX: ALU (section 5.5) ------------------------------------------------------------------
-  // The ALU also computes the link value pc + 4 and the data address rs1 + imm. A carrier
-  // from ID selects x0 + imm, which passes the instruction word in imm on to the result.
+  // The ALU also computes the link value pc + 4, and rs1 + imm for a load or store, which goes
+  // into the result; the request does not use it. A carrier from ID selects x0 + imm, which
+  // passes the instruction word in imm on to the result.
   logic [31:0] alu_a, alu_b, alu_result;
 
   assign alu_a = (idex_q.ctrl.opa_sel == rvp_pkg::OPA_PC) ? {idex_q.pc, 2'b00} : ex_rs1_val;
@@ -425,15 +426,18 @@ module rvp_core #(
     endcase
   end
 
-  // Target: rs1 + imm with bit 0 cleared for JALR. pc + imm of a branch or JAL was added in ID
-  // and is in imm; so the target of these is a register, and only the comparison stands between
-  // a branch and the fetch address.
-  logic [31:0] ex_jalr_sum, ex_target;
-  logic        unused_jalr_bit0;
+  // The second adder: rs1 + imm, the data address of a load or store and, with bit 0 cleared, the
+  // target of JALR. It has no operand multiplexer and does not subtract, so the way to the data
+  // interface and through its ready input into the stall is shorter than through the ALU.
+  logic [31:0] ex_addr;
 
-  assign ex_jalr_sum      = ex_rs1_val + idex_q.imm;
-  assign ex_target        = (idex_q.ctrl.ct == rvp_pkg::CT_JALR) ? {ex_jalr_sum[31:1], 1'b0} : idex_q.imm;
-  assign unused_jalr_bit0 = ex_jalr_sum[0];
+  assign ex_addr = ex_rs1_val + idex_q.imm;
+
+  // Target. pc + imm of a branch or JAL was added in ID and is in imm; so the target of these is
+  // a register, and only the comparison stands between a branch and the fetch address.
+  logic [31:0] ex_target;
+
+  assign ex_target = (idex_q.ctrl.ct == rvp_pkg::CT_JALR) ? {ex_addr[31:1], 1'b0} : idex_q.imm;
 
   // A carrier has ct = CT_NONE, so it never transfers.
   logic ex_ct_taken;
@@ -471,8 +475,8 @@ module rvp_core #(
   always_comb begin
     case (ex_size)
       rvp_pkg::SZ_BYTE: ex_misaligned = 1'b0;
-      rvp_pkg::SZ_HALF: ex_misaligned = alu_result[0];
-      rvp_pkg::SZ_WORD: ex_misaligned = (alu_result[1:0] != 2'b00);
+      rvp_pkg::SZ_HALF: ex_misaligned = ex_addr[0];
+      rvp_pkg::SZ_WORD: ex_misaligned = (ex_addr[1:0] != 2'b00);
       default:          ex_misaligned = 1'b0;     // not a legal size; the decoder rejects it
     endcase
   end
@@ -499,11 +503,11 @@ module rvp_core #(
   always_comb begin
     case (ex_size)
       rvp_pkg::SZ_BYTE: begin
-        ex_strb  = 4'b0001 << alu_result[1:0];
+        ex_strb  = 4'b0001 << ex_addr[1:0];
         ex_wdata = {4{ex_rs2_val[7:0]}};
       end
       rvp_pkg::SZ_HALF: begin
-        ex_strb  = alu_result[1] ? 4'b1100 : 4'b0011;
+        ex_strb  = ex_addr[1] ? 4'b1100 : 4'b0011;
         ex_wdata = {2{ex_rs2_val[15:0]}};
       end
       default: begin
@@ -513,7 +517,7 @@ module rvp_core #(
     endcase
   end
 
-  assign dmem_req_addr_o  = alu_result;
+  assign dmem_req_addr_o  = ex_addr;
   assign dmem_req_we_o    = (idex_q.ctrl.cls == rvp_pkg::CLS_STORE);
   assign dmem_req_strb_o  = ex_strb;
   assign dmem_req_wdata_o = dmem_req_we_o ? (ex_wdata & {{8{ex_strb[3]}}, {8{ex_strb[2]}},
@@ -550,7 +554,7 @@ module rvp_core #(
         end
 
         // Misaligned target or data address: the instruction becomes a carrier. The result
-        // is its mtval, the target or the data address (which the ALU has computed).
+        // is its mtval, the target or the data address, which the ALU has computed too.
         if (ex_exc_target) begin
           exmem_d.cls    = rvp_pkg::CLS_EXC;
           exmem_d.rd     = 5'd0;

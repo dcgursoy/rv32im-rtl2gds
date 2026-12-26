@@ -578,9 +578,12 @@ interrupt.
   `dmem_rsp_err_i` to `dmem_req_valid_o`, as in section 4.6, now through the response merge,
   rule S1 and the region select: a few gates. The asynchronous dependence of every output on
   the reset pad is as in section 4.6.
-- Long paths the decode creates: from the EX adder through the 16-bit region compare to
-  `dmem_req_valid_o`, and from the same compare through the selected ready into the stall
-  logic of section 5.8. Both are candidates for the timing work of section 9.1.
+- The core's ready is `dmem_req_ready_i`, also for a timer request, which the timer takes in the
+  same cycle. A timer request that finds the pin low is remembered in a flop and taken in the next
+  cycle, whatever the pin does. So the region compare is not in the way into the stall logic of
+  section 5.8. A timer access costs one cycle more only while the slave on the pins is not ready.
+- The long path the decode creates goes from the address adder in EX through the 16-bit region
+  compare to `dmem_req_valid_o`.
 
 ## 5. Microarchitecture
 
@@ -624,7 +627,7 @@ flowchart LR
         fwd[forward muxes] --> alu[ALU, compare]
         fwd --> tgt[rs1 + imm]
         fwd --> md[mul/div]
-        alu --> dreq([dmem request])
+        tgt --> dreq([dmem request])
     end
     subgraph MEM
         drsp([dmem response]) --> ld[load align]
@@ -818,10 +821,12 @@ Rules:
   a 32-bit barrel shifter. Operand A is `rs1`, the PC or 0; operand B is `rs2`, the immediate
   or 4.
 - **Branch comparison.** Equality and signed/unsigned less-than on the forwarded operands.
-- **Target adder.** An adder computes `rs1 + imm`, the target of JALR. For branches and JAL the target
-  is `pc + imm`, which ID has already added (section 5.4); it arrives in the immediate field of ID/EX.
-  The ALU computes the link value `pc + 4` for JAL and JALR and the data address `rs1 + imm` for loads
-  and stores.
+- **Address adder.** A second adder computes `rs1 + imm`: the data address of a load or store,
+  and the target of JALR. It has no operand multiplexer and never subtracts, which makes the way
+  to the data interface shorter than through the ALU. The ALU computes the link value `pc + 4` for
+  JAL and JALR, and for a load or store the same sum once more, for the result field.
+- **Target.** For branches and JAL it is `pc + imm`, which ID has already added (section 5.4);
+  it arrives in the immediate field of ID/EX.
 - **Redirect.** A taken branch, JAL or JALR that is not a carrier and whose target is aligned
   redirects IF to the target, provided neither MEM nor WB holds a flush-class instruction
   (the same registered condition as rule S1). The redirect is raised once, in the first cycle
@@ -2300,7 +2305,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
-| 1.9 | 2026-12-26 | During M6, three changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. |
+| 1.9 | 2026-12-26 | During M6, five changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles, with one exception named below. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. Section 5.5: the data address comes from the adder of the JALR target instead of from the ALU. Section 4.8: the region compare no longer decides the ready the core sees; a timer access takes one cycle more if the slave on the pins is not ready at that moment. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. |
 
 ## 17. References
 

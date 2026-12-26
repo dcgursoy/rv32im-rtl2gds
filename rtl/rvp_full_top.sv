@@ -152,8 +152,22 @@ module rvp_full_top #(
 
   assign sel_timer        = (dmem_req_addr_o[31:16] == TIMER_BASE[31:16]);
   assign dmem_req_valid_o = core_req_valid && !sel_timer;
-  assign tmr_req_valid    = core_req_valid && sel_timer;
-  assign core_req_ready   = sel_timer || dmem_req_ready_i;
+
+  // The core gets the ready of the pins whatever the address is, so that the stall logic does not
+  // wait for the compare. The timer takes a request in the same cycle. A request for the timer
+  // that finds the pins not ready is remembered and taken in the next cycle.
+  logic tmr_wait_q;
+
+  assign core_req_ready = dmem_req_ready_i || tmr_wait_q;
+  assign tmr_req_valid  = core_req_valid && sel_timer && core_req_ready;
+
+  always_ff @(posedge clk_i or negedge rst_n) begin
+    if (!rst_n) begin
+      tmr_wait_q <= 1'b0;
+    end else begin
+      tmr_wait_q <= core_req_valid && sel_timer && !core_req_ready;
+    end
+  end
 
   assign core_rsp_valid = dmem_rsp_valid_i || tmr_rsp_valid;
   assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;
@@ -289,6 +303,8 @@ module rvp_full_top #(
     if (rst_n) begin
       // One outstanding access in the whole data path: the two sources never answer together.
       a_one_response: assert (!(dmem_rsp_valid_i && tmr_rsp_valid));
+      // A request that waits stays (rule P2), so the flag always belongs to a timer request.
+      a_tmr_wait:     assert (!tmr_wait_q || (core_req_valid && sel_timer));
     end
   end
 `endif

@@ -96,11 +96,11 @@ MUTANTS = {
     "bgeu_signed":    ("rvp_core", "ex_cond = !ex_ltu;", "ex_cond = !ex_lt;", "sem"),
     "lbu_signed":     ("rvp_core", "{24{!exmem_q.funct3[2] && load_byte[7]}}", "{24{load_byte[7]}}", "sem"),
     "lh_half":        ("rvp_core", "load_half = exmem_q.result[1] ?", "load_half = exmem_q.result[0] ?", "sem"),
-    "sb_lane":        ("rvp_core", "ex_strb  = 4'b0001 << alu_result[1:0];", "ex_strb  = 4'b0001;", "sem"),
+    "sb_lane":        ("rvp_core", "ex_strb  = 4'b0001 << ex_addr[1:0];", "ex_strb  = 4'b0001;", "sem"),
     "jalr_misalign":  ("rvp_core", "assign ex_exc_target = ex_ct_taken && ex_target[1];", "assign ex_exc_target = ex_ct_taken && ex_target[1] && (idex_q.ctrl.ct != rvp_pkg::CT_JALR);", "sem"),
     "md_operand":     ("rvp_core", ".b_i     (ex_rs2_val)", ".b_i     (idex_q.op2)", "sem"),
     # CSRs, traps and interrupts
-    "jalr_bit0":      ("rvp_core", "{ex_jalr_sum[31:1], 1'b0}", "ex_jalr_sum", "csr"),
+    "jalr_bit0":      ("rvp_core", "{ex_addr[31:1], 1'b0}", "ex_addr", "csr"),
     "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "csr"),
     "csr_ro_write":   ("rvp_decode", "legal    = csr_legal;", "legal    = 1'b1;", "trap"),
     "csr_no_hold":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = load_use_hold;", "csr"),
@@ -120,7 +120,7 @@ MUTANTS = {
     "timer_one_late": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q > mtimecmp_q);", "timer"),
     "time_high_adds": ("rvp_timer", "if (we) mtime_d = {merge(mtime_q[63:32], req_wdata_i, req_strb_i), mtime_q[31:0]};", "if (we) mtime_d[63:32] = merge(mtime_q[63:32], req_wdata_i, req_strb_i);", "timer"),
     "region_size":    ("rvp_full_top", "(dmem_req_addr_o[31:16] == TIMER_BASE[31:16]);", "(dmem_req_addr_o[31:17] == TIMER_BASE[31:17]);", "top"),
-    "timer_ready":    ("rvp_full_top", "assign core_req_ready   = sel_timer || dmem_req_ready_i;", "assign core_req_ready   = dmem_req_ready_i;", "top"),
+    "timer_ready":    ("rvp_full_top", "assign core_req_ready = dmem_req_ready_i || tmr_wait_q;", "assign core_req_ready = dmem_req_ready_i;", "top"),
     "merge_source":   ("rvp_full_top", "assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;", "assign core_rsp_err   = tmr_rsp_err || dmem_rsp_err_i;", "top"),
     "error_hangs":    ("rvp_core", "assign mem_wait    = mem_pending && !dmem_rsp_valid_i;", "assign mem_wait    = mem_pending && !(dmem_rsp_valid_i && !dmem_rsp_err_i);", "live"),
     "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
@@ -141,7 +141,7 @@ BRIDGE_DEPTH = 400                        # the start-up frames alone take some 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 132, 81, 17, 18, 5, 49, 1, 8, 19),
+    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 132, 81, 17, 18, 5, 49, 1, 8, 21),
     "tiny1": (67, 95, 75, 84, 77, 92, 155, 71, 122, 73, 17, 18, 5, 41, 1),
     "tiny2": (69, 97, 77, 87, 79, 94, 157, 73, 124, 75, 17, 18, 5, 41, 1),
 }.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}

@@ -41,6 +41,7 @@ module top_props (
   // --- The core's side ------------------------------------------------------------------------
   (* hierconn *) wire        \dut.core_req_valid ;
   (* hierconn *) wire        \dut.core_req_ready ;
+  (* hierconn *) wire        \dut.tmr_wait_q ;
   (* hierconn *) wire        \dut.core_rsp_valid ;
   (* hierconn *) wire        \dut.core_rsp_err ;
   (* hierconn *) wire [31:0] \dut.core_rsp_rdata ;
@@ -51,6 +52,7 @@ module top_props (
   (* hierconn *) wire        \dut.u_core.open ;
 
   logic        region, c_xfer;
+  logic        t_waited;                         // a timer request was there in the last cycle and not taken
   logic        q_open, q_timer, q_known, q_err;  // one transferred, unanswered request of the core
   logic        q_we, q_soft;
   logic [3:0]  q_strb;
@@ -62,8 +64,10 @@ module top_props (
   always_ff @(posedge clk_i or negedge rst_sync) begin
     if (!rst_sync) begin
       {q_open, q_timer, q_known, q_err, q_we, q_soft} <= '0;
+      t_waited <= 1'b0;
       {q_strb, q_wdata, q_off} <= '0;
     end else begin
+      t_waited <= \dut.core_req_valid && region && !c_xfer;
       if (c_xfer) begin
         q_open  <= 1'b1;
         q_timer <= region;
@@ -98,7 +102,9 @@ module top_props (
       p_t_region:  assert (!dmem_req_valid || !region);
       p_t_pins:    assert (!(\dut.core_req_valid && !region) ||
                            (dmem_req_valid && (\dut.core_req_ready == dmem_req_ready)));
-      p_t_timer:   assert (!(\dut.core_req_valid && region) || \dut.core_req_ready );
+      // A timer request is taken at once if the pins are ready, else one cycle later.
+      p_t_timer:   assert (!(\dut.core_req_valid && region && (dmem_req_ready || t_waited)) || \dut.core_req_ready );
+      i_t_wait:    assert (\dut.tmr_wait_q == t_waited);
       // To the core the two sources look like one slave that keeps P4 and P5.
       p_t_p4:      assert (!\dut.core_rsp_valid || q_open);
       p_t_quick:   assert (!(q_open && q_timer) || \dut.core_rsp_valid );
