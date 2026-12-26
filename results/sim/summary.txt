@@ -1,0 +1,34 @@
+# Written by scripts/regression.py: every simulation suite and its own result lines.
+# git tree of rtl/: f8d3cb254b96
+lint: lint.sh
+  lint: 114 runs, all clean
+unit: unit.sh
+  unit: 60 runs, all pass
+directed: sim.sh directed
+  directed: interrupt latency checked 8826 times in zero-wait runs
+  directed: 2939 runs, 0 failed, 9440492 instructions compared with Spike, 50867 exceptions, 99554 interrupts
+random: sim.sh random --seeds 1:201
+  random: seeds 1 to 200, every memory timing, on full, full@core, tiny1, tiny1@core, tiny2, tiny2@core
+  random: 1200 runs, 0 failed, 13328880 instructions compared with Spike, 58995 exceptions, 106798 interrupts
+rvtests: sim.sh rvtests
+  rvtests: 126 runs, 0 failed, 39612 instructions compared with Spike, 658 exceptions
+act4-full: act4.sh full
+  act4_full: 202 runs, 0 failed, 976289 instructions compared with Spike, 4220 exceptions, 46 interrupts
+act4-tiny: act4.sh tiny
+  act4_tiny: 156 runs, 0 failed, 388158 instructions compared with Spike
+compiled: bench.sh lockstep
+  compiled: 54 runs, 0 failed, 7806067 instructions compared with Spike
+inject: sim.sh inject
+  inject: 20 corrupted records, 20 reported at the right place
+xsim: sim.sh xsim
+  xsim: 30 runs, 0 failed, 58628 retirements identical in both simulators
+pins: sim.sh pins
+  pins: 136 runs, 0 failed, 425843 cycles with identical pins
+midreset: sim.sh midreset
+  midreset: 64 runs, 0 failed, 2661549 cycles after a reset in mid-run with the pins of a fresh run
+system: sim.sh system
+  system: 26 runs, 0 failed, 58128 instructions compared with Spike, 80 exceptions, 32 interrupts
+system-random: sim.sh random --configs sys1 sys2 --seeds 1:31
+  random: seeds 1 to 30, every memory timing, on sys1, sys2
+  random: 60 runs, 0 failed, 636635 instructions compared with Spike, 4500 exceptions, 5576 interrupts
+14 suites, 0 failed
