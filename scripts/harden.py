@@ -2,9 +2,10 @@
 """Place and route of the FULL macro with LibreLane (docs/spec.md section 9.1).
 
   harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR] [--latency FILE]
-                     [--set KEY=VALUE...] [--timing-only]
+                     [--variant N] [--set KEY=VALUE...] [--timing-only]
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
+  harden.py cluster NAME...         median and range of a noise cluster
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
                                     final netlist of a full run
 
@@ -15,6 +16,10 @@ values into the table of the run and repeats the timing step on the same layout,
 Then it runs the rest of the flow: IR drop, GDS, DRC twice, XOR, LVS and the checkers. With
 --timing-only it leaves that out, and the run is labelled so.
 
+--variant N builds an equivalent design for a noise cluster: the source files in another order and
+the instances in the core under other names. The place and route of such a twin takes other decisions,
+which shows how much of a difference between two designs is luck.
+
 "Signoff clean" is the definition of section 9.1; everything that is missing or wrong is listed. The
 exit status is 0 only for a clean run (with --timing-only: only if the timing part is clean).
 Nothing is written into the repository. Run through scripts/harden.sh.
@@ -24,8 +29,10 @@ import hashlib
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -210,6 +217,23 @@ def show(r):
     return "\n".join(out)
 
 
+def make_variant(d, n):
+    """An equivalent of the RTL in directory d; returns the order of its source files. The package
+    has to stay first."""
+    rng = random.Random(n)
+    order = SOURCES[1:]
+    rng.shuffle(order)
+    prefix = "".join(rng.choice("abcdefghjkmnpqrstvwxyz") for _ in range(3))
+    names = {m for s in SOURCES for m in re.findall(r"\bu_[a-z]\w*(?=\s*\()", (d / f"{s}.sv").read_text(encoding="utf-8"))}
+    for s in SOURCES:
+        f = d / f"{s}.sv"
+        text = f.read_text(encoding="utf-8")
+        for name in names:
+            text = re.sub(rf"\b{name}\b", f"{prefix}_{name[2:]}", text)
+        f.write_text(text, encoding="utf-8")
+    return [SOURCES[0], *order]
+
+
 def run(args):
     d = WORK / args.name
     if d.exists():
@@ -218,12 +242,13 @@ def run(args):
     rtl = pathlib.Path(args.rtl) if args.rtl else REPO / "rtl"
     for s in SOURCES:
         shutil.copy(rtl / f"{s}.sv", d / "rtl")
+    sources = make_variant(d / "rtl", args.variant) if args.variant else SOURCES
     for f in (REPO / "flow/full").iterdir():
         shutil.copy(f, d)
     if args.latency:
         shutil.copy(args.latency, d / "latency.tcl")
     config = json.loads((d / "config.json").read_text())
-    config.update({"VERILOG_FILES": [f"dir::rtl/{s}.sv" for s in SOURCES], "CLOCK_PERIOD": args.period, "FP_CORE_UTIL": args.util})
+    config.update({"VERILOG_FILES": [f"dir::rtl/{s}.sv" for s in sources], "CLOCK_PERIOD": args.period, "FP_CORE_UTIL": args.util})
     if args.density:
         config["PL_TARGET_DENSITY_PCT"] = args.density
     for item in args.set:
@@ -233,7 +258,7 @@ def run(args):
         except json.JSONDecodeError:
             config[key] = value
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
-    info = {"name": args.name, "period": args.period, "util": args.util, "settings": args.set, "timing_only": args.timing_only,
+    info = {"name": args.name, "period": args.period, "util": args.util, "settings": args.set, "variant": args.variant, "timing_only": args.timing_only,
             "rtl_tree": provenance.rtl_tree() if not args.rtl else str(rtl)}
 
     status, seconds, peak = flow(d, f"--to {STA}", "log.txt")
@@ -269,6 +294,21 @@ def table(names):
               + ("clean" if r["clean"] else f"{len(r['problems'])} problems") + (", timing only" if r["timing_only"] else ""))
 
 
+def cluster(names):
+    """Median and range of the period each path class needs, over the members of a cluster."""
+    runs = [json.loads((WORK / n / "summary.json").read_text()) for n in names]
+    print(f"{len(runs)} runs, {len({r['netlist'] for r in runs})} different netlists, rtl {', '.join(sorted({r['rtl_tree'] for r in runs}))}")
+    for key in ("r2r", "in2r", "r2out", "in2out", "reset", "headline"):
+        v = [r["headline_period"] if key == "headline" else r["period_limits"][key] for r in runs]
+        print(f"  {key:9s} median {statistics.median(v):6.2f} ns, range {min(v):6.2f} to {max(v):6.2f}")
+    v = [r["cells"].get("design__instance__area__stdcell", 0) for r in runs]
+    print(f"  cell area median {statistics.median(v):.0f} um^2, range {min(v):.0f} to {max(v):.0f}")
+    for r in runs:
+        w = max(r["period_limits"], key=r["period_limits"].get)
+        p = r["worst"][f"{w} max"]
+        print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells, {p['from']} -> {p['to']}")
+
+
 def power(name):
     """Activity-based power of a finished run. The window comes from scripts/gls.py."""
     d = WORK / name
@@ -282,7 +322,9 @@ def power(name):
     r = subprocess.run(["bash", REPO / "scripts/with-librelane.sh", f"sta -no_splash -exit '{d}/power.tcl'"],
                        env={**os.environ, **{k: str(v) for k, v in env.items()}}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     (d / "power.log").write_text(r.stdout + r.stderr)
-    if "=== end" not in r.stdout or re.search(r"^(Error|Warning)", r.stdout, re.M):
+    # Tap cells have no timing model, because there is nothing to time in them.
+    odd = [x for x in re.findall(r"^(?:Error|Warning).*", r.stdout + r.stderr, re.M) if not re.search(r"module sky130_fd_sc_hd__tap\w+ not found", x)]
+    if "=== end" not in r.stdout or odd:
         print(r.stdout[-3000:] + r.stderr[-1000:])
         return 1
     text = r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
@@ -304,7 +346,8 @@ def main():
     p.add_argument("--latency")
     p.add_argument("--set", nargs="*", default=[])
     p.add_argument("--timing-only", action="store_true")
-    for name in ("show", "table"):
+    p.add_argument("--variant", type=int, default=0)
+    for name in ("show", "table", "cluster"):
         sub.add_parser(name).add_argument("names", nargs="+")
     sub.add_parser("power").add_argument("name")
     args = ap.parse_args()
@@ -312,7 +355,9 @@ def main():
         return power(args.name)
     if args.command == "run":
         return run(args)
-    if args.command == "table":
+    if args.command == "cluster":
+        cluster(args.names)
+    elif args.command == "table":
         table(args.names)
     else:
         for n in args.names:
