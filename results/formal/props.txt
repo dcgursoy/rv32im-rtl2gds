@@ -1,0 +1,29 @@
+# Project-owned properties (formal/props/core_props.sv). PASS in a group other than cover means proven
+# by k-induction (SBY prove mode, smtbmc boolector) for the stated k, without a depth limit.
+# git tree of rtl/: de5d8bad4de4
+# config group    k statements result   seconds
+  full   rtl      3         59 PASS           5
+  full   reg      3        101 PASS          11
+  full   pc       3         66 PASS           7
+  full   insn     3         78 PASS           8
+  full   bus      3         69 PASS           6
+  full   trap     3         84 PASS           6
+  full   cover   26         17 PASS           9
+#   first step: c_overlap 7, c_stale 7, c_commit 8, c_rec1 8, c_store 8, c_ex_stall 8, c_load_fault 8, c_load 8, c_fetch_fault 8, c_full_pipe 8, c_rec2 9, c_discard 9, c_rec3 10, c_rec4 11, c_rec5 12, c_after_trap 13, c_rec6 13
+  tiny1  rtl      3         57 PASS           4
+  tiny1  reg      3         83 PASS           5
+  tiny1  pc       3         64 PASS           3
+  tiny1  insn     3         74 PASS           3
+  tiny1  bus      3         67 PASS           5
+  tiny1  trap     3         82 PASS           4
+  tiny1  cover   26         17 PASS          13
+#   first step: c_commit 8, c_rec1 8, c_store 8, c_fetch_fault 8, c_load_fault 8, c_load 8, c_stale 9, c_ex_stall 9, c_overlap 9, c_discard 9, c_rec2 11, c_full_pipe 12, c_after_trap 13, c_rec3 14, c_rec4 17, c_rec5 20, c_rec6 23
+  tiny2  rtl      3         58 PASS           4
+  tiny2  reg      3         84 PASS           5
+  tiny2  pc       3         65 PASS           5
+  tiny2  insn     3         76 PASS           5
+  tiny2  bus      3         68 PASS           4
+  tiny2  trap     3         83 PASS           4
+  tiny2  cover   26         17 PASS           6
+#   first step: c_stale 7, c_overlap 7, c_commit 8, c_load 8, c_rec1 8, c_store 8, c_load_fault 8, c_fetch_fault 8, c_ex_stall 8, c_rec2 9, c_full_pipe 9, c_discard 9, c_rec3 11, c_rec4 12, c_after_trap 13, c_rec5 14, c_rec6 15
+# 21 runs, 21 as required

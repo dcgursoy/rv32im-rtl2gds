@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint unit sim rvtests act4 random props formal tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -63,6 +63,16 @@ act4:
 	bash scripts/act4.sh full
 	bash scripts/act4.sh tiny
 
+# Formal verification (docs/formal.md). props: project-owned properties proven by induction,
+# and seeded faults that they have to find, in about a minute. formal: the riscv-formal checks
+# as well, about 45 minutes with JOBS=4. Both write results/formal/.
+props:
+	bash scripts/props.sh --save
+	bash scripts/props.sh --mutants --save
+
+formal: props
+	bash scripts/rvfi.sh --save
+
 # Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
 # minutes. Writes results/tiny/template.txt.
 tt-template:
@@ -74,9 +84,9 @@ random:
 
 ci: lint unit sim
 
-quick: env selftest ci rvtests
+quick: env selftest ci rvtests props
 
-test: env selftest formal-smoke ci rvtests act4 random
+test: env selftest formal-smoke ci rvtests act4 random formal
 
-reproduce: env selftest formal-smoke tt-template
-	@echo "reproduce: results/env/ and results/tiny/ regenerated"
+reproduce: env selftest formal-smoke formal tt-template
+	@echo "reproduce: results/env/, results/formal/ and results/tiny/ regenerated"
