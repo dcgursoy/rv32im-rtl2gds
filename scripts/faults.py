@@ -115,9 +115,23 @@ def save(blocks):
         f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(blocks) + "\n")
 
 
+def properties():
+    """{fault: the property that found it and the step} from the result file of props.py --mutants."""
+    f = REPO / "results/formal/props_mutants.txt"
+    return dict(re.findall(r"^  (\w+) +\w+ +FAIL +(.*)$", f.read_text(), re.M)) if f.exists() else {}
+
+
+def own_row(name, own):
+    return f"    {'properties':10s} {'found' if name in own else 'not run':10s} {own.get(name, '')}"
+
+
 def join(files):
-    """Puts the parts together. The verdicts are read again from the text."""
-    found = {}
+    """Puts the parts together. The verdicts are read again from the text; what the properties say is
+    taken from their result file as it is now, which has to belong to the same RTL."""
+    found, own = {}, properties()
+    head = re.search(r"^# git tree of rtl/: (\w+)", (REPO / "results/formal/props_mutants.txt").read_text(), re.M).group(1)
+    if head != provenance.rtl_tree():
+        raise SystemExit(f"faults.py: results/formal/props_mutants.txt belongs to rtl {head}, not to the RTL in rtl/")
     for f in files:
         head, body = f.read_text().split("\n", 1)
         if head != f"rtl {provenance.rtl_tree()}":
@@ -125,7 +139,8 @@ def join(files):
         name = body.split(":", 1)[0]
         if name not in FAULTS or name in found or len(re.findall(r"^    (?:directed|random|rvfi) ", body, re.M)) != len(LAYERS):
             raise SystemExit(f"faults.py: {f} is not one complete result, or the second for its fault")
-        found[name] = body.rstrip("\n")
+        found[name] = "\n".join([x for x in body.rstrip("\n").split("\n") if not x.startswith("    properties")]
+                                + ([own_row(name, own)] if name != "none" else []))
     if set(found) != set(FAULTS):
         raise SystemExit(f"faults.py: no result for {', '.join(sorted(set(FAULTS) - set(found)))}")
     hits = {n: len(re.findall(r"^    \w+ +found ", b, re.M)) for n, b in found.items()}
@@ -152,8 +167,7 @@ def main():
     if args.save and (len(args.only) < len(FAULTS) or len(args.layers) < len(LAYERS)):
         raise SystemExit("faults.py: --save needs every fault and every layer")
     text, missed, false_alarms = [], 0, 0
-    own = REPO / "results/formal/props_mutants.txt"
-    own = dict(re.findall(r"^  (\w+) +\w+ +FAIL +(.*)$", own.read_text(), re.M)) if own.exists() else {}
+    own = properties()
     for name in args.only:
         d = WORK / name
         shutil.rmtree(d, ignore_errors=True)
@@ -175,7 +189,7 @@ def main():
         if name == "none":
             false_alarms = found + sum("no result" in x or "inconclusive" in x for x in rows)
         else:
-            rows.append(f"    {'properties':10s} {'found' if name in own else 'not run':10s} {own.get(name, '')}")
+            rows.append(own_row(name, own))
             missed += not found and name not in own
         block = "\n".join([f"{name}: {FAULTS[name]}", *rows])
         print(block, flush=True)
