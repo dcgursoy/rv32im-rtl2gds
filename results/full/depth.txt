@@ -1,0 +1,10 @@
+# Written by scripts/harden.py depth: the deepest path of the synthesised logic, as ABC reports it after mapping:
+# logic levels / delay in ns (typical corner, no wires). Synthesis only, at 17 ns.
+      git tree             variant 1       variant 2       variant 4            median
+base  1d283da05439        42 /  7.65      42 /  7.65      42 /  7.65        42 /  7.65
+M     dd5abadc2f57        31 /  5.93      31 /  5.93      31 /  5.93        31 /  5.93
+F     a00cd5601aeb        30 /  5.32      30 /  5.32      30 /  5.32        30 /  5.32
+T     f7d01d393338        35 /  6.05      35 /  6.05      35 /  6.05        35 /  6.05
+R     f8d3cb254b96        32 /  6.00      32 /  6.00      32 /  6.00        32 /  6.00
+I     27602dcf7743        27 /  5.24      27 /  5.24      27 /  5.24        27 /  5.24
+J     85ba04b5b1f9        30 /  5.92      30 /  5.92      30 /  5.92        30 /  5.92

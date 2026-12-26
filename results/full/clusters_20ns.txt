@@ -1,7 +1,7 @@
 # Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).
 # Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.
 clock 20.0 ns, slow corner; members of every cluster (variant at utilisation): 1 at 45 %, 2 at 45 %
-cells without a counterpart in the most similar other member: base 68 %, M 73 %, F 68 %, T 65 %, R 66 %
+cells without a counterpart in the most similar other member: base 68 %, M 73 %, F 68 %, T 65 %, R 66 %, I 68 %, J 63 %
 
 period needed, register to register (ns)
   rtl                     median  lowest highest    MHz   against the row before    against the first row
@@ -10,6 +10,8 @@ period needed, register to register (ns)
   F a00cd5601aeb           19.73   19.66   19.81   50.7     -0.3 %       overlap    +15.2 %  ranges apart
   T f7d01d393338           19.91   19.44   20.37   50.2     -0.9 %       overlap    +14.2 %  ranges apart
   R f8d3cb254b96           18.38   18.14   18.63   54.4     +8.3 %  ranges apart    +23.7 %  ranges apart
+  I 27602dcf7743           18.09   18.00   18.18   55.3     +1.6 %       overlap    +25.7 %  ranges apart
+  J 85ba04b5b1f9           19.73   19.47   19.98   50.7     -8.3 %  ranges apart    +15.2 %  ranges apart
 
 period needed, port-limited (ns)
   rtl                     median  lowest highest    MHz   against the row before    against the first row
@@ -18,6 +20,8 @@ period needed, port-limited (ns)
   F a00cd5601aeb           19.04   18.67   19.40   52.5     +0.8 %       overlap     +3.2 %       overlap
   T f7d01d393338           18.89   18.79   19.00   52.9     +0.7 %       overlap     +4.0 %  ranges apart
   R f8d3cb254b96           18.79   18.59   18.98   53.2     +0.6 %       overlap     +4.6 %  ranges apart
+  I 27602dcf7743           18.13   17.85   18.40   55.2     +3.6 %  ranges apart     +8.4 %  ranges apart
+  J 85ba04b5b1f9           18.23   18.15   18.32   54.8     -0.6 %       overlap     +7.8 %  ranges apart
 
 period needed, the larger of the two (ns)
   rtl                     median  lowest highest    MHz   against the row before    against the first row
@@ -26,6 +30,8 @@ period needed, the larger of the two (ns)
   F a00cd5601aeb           19.73   19.66   19.81   50.7     -0.3 %       overlap    +15.2 %  ranges apart
   T f7d01d393338           19.91   19.44   20.37   50.2     -0.9 %       overlap    +14.2 %  ranges apart
   R f8d3cb254b96           18.79   18.59   18.98   53.2     +6.0 %  ranges apart    +21.0 %  ranges apart
+  I 27602dcf7743           18.20   18.00   18.40   54.9     +3.2 %  ranges apart    +24.9 %  ranges apart
+  J 85ba04b5b1f9           19.73   19.47   19.98   50.7     -7.7 %  ranges apart    +15.2 %  ranges apart
 
 standard cell area (um^2)
   base 1d283da05439       182242  182103  182382
@@ -33,6 +39,8 @@ standard cell area (um^2)
   F a00cd5601aeb          175212  175063  175362
   T f7d01d393338          174784  174698  174871
   R f8d3cb254b96          177558  177466  177649
+  I 27602dcf7743          181178  181001  181354
+  J 85ba04b5b1f9          173216  173135  173296
 
 slowest path of every member at the slow corner
   c1_base   r2r     22.11 ns  27 cells  48 buffers  gds_core.idex_q[123] -> gds_core.gds_fetch.head_pc_q[30]
@@ -55,3 +63,11 @@ slowest path of every member at the slow corner
   c1_R      r2out   18.98 ns  24 cells  13 buffers  gds_core.fwd1_mem_q -> imem_req_addr_o[31]
   c2_R      r2r     18.14 ns  26 cells  13 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[0] -> xbw_core.exmem_q[51]
   c2_R      r2out   18.59 ns  24 cells  11 buffers  xbw_core.fwd1_wb_q -> imem_req_addr_o[31]
+  c1_I      r2r     18.18 ns  18 cells  20 buffers  gds_core.fwd1_wb_q -> gds_timer.mtime_q[12]
+  c1_I      r2out   18.40 ns  15 cells  18 buffers  gds_core.fwd1_wb_q -> dmem_req_valid_o
+  c2_I      r2r     18.00 ns  19 cells  16 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[0] -> xbw_core.exmem_q[41]
+  c2_I      r2out   17.85 ns  11 cells  17 buffers  xbw_core.fwd1_mem_q -> imem_req_addr_o[7]
+  c1_J      r2r     19.98 ns  24 cells  23 buffers  gds_core.g_muldiv.gds_muldiv.lo_q[1] -> gds_core.exmem_q[52]
+  c1_J      r2out   18.32 ns  14 cells  14 buffers  gds_core.fwd1_mem_q -> dmem_req_valid_o
+  c2_J      r2r     19.47 ns  21 cells  18 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[0] -> xbw_core.exmem_q[40]
+  c2_J      r2out   18.15 ns  15 cells  13 buffers  xbw_core.fwd1_wb_q -> imem_req_addr_o[30]

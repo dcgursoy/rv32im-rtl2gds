@@ -101,7 +101,7 @@ gds:
 	bash scripts/layouts.sh final
 
 # Every other layout that a number in docs/physical.md or results/full/ rests on: the noise clusters
-# and the sweeps in flow/full/runs.txt. Finished ones are not repeated. More than sixty runs of 30 to 90
+# and the sweeps in flow/full/runs.txt. Finished ones are not repeated. More than a hundred runs of 30 to 90
 # minutes each, so days on one machine; .github/workflows/batch.yml builds the same files on hosted
 # runners. Writes the comparisons and results/full/runs.tsv.
 layouts:

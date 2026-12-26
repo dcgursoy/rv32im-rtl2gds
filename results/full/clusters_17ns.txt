@@ -1,0 +1,115 @@
+# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).
+# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.
+clock 17.0 ns, PL_RESIZER_SETUP_BUFFERING=false, slow corner; members of every cluster (variant at utilisation): 1 at 45 %, 2 at 45 %, 1 at 44.5 %, 2 at 45.5 %, 4 at 44 %
+cells without a counterpart in the most similar other member: base 69 %, M 68 %, F 69 %, T 68 %, R 66 %, I 69 %, J 64 %
+
+period needed, register to register (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  base 1d283da05439        21.72   21.66   22.30   46.0
+  M dd5abadc2f57           18.40   18.26   18.89   54.4    +18.0 %  ranges apart    +18.0 %  ranges apart
+  F a00cd5601aeb           17.63   17.41   18.00   56.7     +4.3 %  ranges apart    +23.2 %  ranges apart
+  T f7d01d393338           18.54   18.00   19.18   53.9     -4.9 %  ranges apart    +17.1 %  ranges apart
+  R f8d3cb254b96           17.57   17.52   18.01   56.9     +5.5 %       overlap    +23.6 %  ranges apart
+  I 27602dcf7743           17.19   17.04   17.26   58.2     +2.2 %  ranges apart    +26.3 %  ranges apart
+  J 85ba04b5b1f9           17.70   17.18   18.35   56.5     -2.9 %       overlap    +22.7 %  ranges apart
+
+period needed, port-limited (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  base 1d283da05439        21.30   20.71   23.02   46.9
+  M dd5abadc2f57           17.93   17.57   19.17   55.8    +18.8 %  ranges apart    +18.8 %  ranges apart
+  F a00cd5601aeb           16.27   15.90   16.54   61.5    +10.2 %  ranges apart    +31.0 %  ranges apart
+  T f7d01d393338           17.13   16.48   18.10   58.4     -5.1 %       overlap    +24.3 %  ranges apart
+  R f8d3cb254b96           17.99   17.48   18.16   55.6     -4.7 %       overlap    +18.4 %  ranges apart
+  I 27602dcf7743           16.33   15.99   17.62   61.2    +10.1 %       overlap    +30.4 %  ranges apart
+  J 85ba04b5b1f9           16.30   15.81   16.76   61.3     +0.2 %       overlap    +30.7 %  ranges apart
+
+period needed, the larger of the two (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  base 1d283da05439        22.28   21.66   23.02   44.9
+  M dd5abadc2f57           18.40   18.26   19.17   54.4    +21.1 %  ranges apart    +21.1 %  ranges apart
+  F a00cd5601aeb           17.63   17.41   18.00   56.7     +4.3 %  ranges apart    +26.3 %  ranges apart
+  T f7d01d393338           18.54   18.00   19.18   53.9     -4.9 %  ranges apart    +20.2 %  ranges apart
+  R f8d3cb254b96           18.01   17.88   18.16   55.5     +3.0 %       overlap    +23.7 %  ranges apart
+  I 27602dcf7743           17.19   17.11   17.62   58.2     +4.7 %  ranges apart    +29.6 %  ranges apart
+  J 85ba04b5b1f9           17.70   17.18   18.35   56.5     -2.9 %       overlap    +25.8 %  ranges apart
+
+standard cell area (um^2)
+  base 1d283da05439       184975  180368  189357
+  M dd5abadc2f57          184244  183168  184921
+  F a00cd5601aeb          176671  175984  178011
+  T f7d01d393338          176711  176130  176925
+  R f8d3cb254b96          178181  178014  178345
+  I 27602dcf7743          181031  180413  181513
+  J 85ba04b5b1f9          173906  173705  174644
+
+slowest path of every member at the slow corner
+  t1_base   r2r     21.66 ns  31 cells  24 buffers  gds_core.g_muldiv.gds_muldiv.lo_q[5] -> gds_core.exmem_q[53]
+  t1_base   r2out   20.71 ns  29 cells   8 buffers  gds_core.gds_csr.wb_cls_i[2] -> imem_req_addr_o[31]
+  t2_base   r2r     21.72 ns  29 cells  20 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[5] -> xbw_core.exmem_q[53]
+  t2_base   r2out   21.30 ns  29 cells  11 buffers  xbw_core.memwb_q[58] -> imem_req_addr_o[31]
+  t3_base   r2r     21.70 ns  22 cells  26 buffers  gds_core.gds_csr.wb_cls_i[2] -> gds_core.gds_alu.op_i[3]
+  t3_base   r2out   22.31 ns  29 cells  13 buffers  gds_core.gds_csr.wb_cls_i[2] -> imem_req_addr_o[31]
+  t4_base   r2r     22.28 ns  29 cells  22 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[3] -> xbw_core.exmem_q[52]
+  t4_base   r2out   21.28 ns  29 cells  11 buffers  xbw_core.memwb_q[58] -> imem_req_addr_o[31]
+  t5_base   r2r     22.30 ns  24 cells  23 buffers  vkb_core.memwb_q[58] -> vkb_core.idex_q[38]
+  t5_base   r2out   23.02 ns  29 cells  12 buffers  vkb_core.memwb_q[58] -> imem_req_addr_o[31]
+  t1_M      r2r     18.39 ns  18 cells  21 buffers  gds_core.gds_alu.op_i[3] -> gds_core.exmem_q[17]
+  t1_M      r2out   17.57 ns  16 cells  17 buffers  gds_core.gds_alu.op_i[1] -> dmem_req_valid_o
+  t2_M      r2r     18.26 ns  19 cells  22 buffers  xbw_core.idex_q[122] -> xbw_core.xbw_fetch.word_q[60]
+  t2_M      r2out   17.93 ns  15 cells  19 buffers  xbw_core.idex_q[122] -> dmem_req_valid_o
+  t3_M      r2r     18.49 ns  18 cells  23 buffers  gds_core.idex_q[122] -> gds_core.idex_q[151]
+  t3_M      r2out   17.76 ns  15 cells  18 buffers  gds_core.idex_q[122] -> dmem_req_valid_o
+  t4_M      r2r     18.40 ns  17 cells  23 buffers  xbw_core.memwb_q[53] -> tmr_rsp_rdata[31]
+  t4_M      r2out   18.38 ns  17 cells  17 buffers  xbw_core.idex_q[123] -> dmem_req_valid_o
+  t5_M      r2r     18.89 ns  19 cells  24 buffers  vkb_core.exmem_q[56] -> vkb_core.id_insn[8]
+  t5_M      r2out   19.17 ns  16 cells  22 buffers  vkb_core.exmem_q[56] -> dmem_req_valid_o
+  t1_F      r2r     17.63 ns  20 cells  20 buffers  gds_core.g_muldiv.gds_muldiv.lo_q[0] -> gds_core.exmem_q[43]
+  t1_F      r2out   16.35 ns  20 cells  10 buffers  gds_core.memwb_q[24] -> imem_req_addr_o[31]
+  t2_F      r2r     18.00 ns  19 cells  24 buffers  xbw_core.fwd2_mem_q -> xbw_core.idex_q[151]
+  t2_F      r2out   16.27 ns  16 cells  18 buffers  xbw_core.fwd2_mem_q -> dmem_req_valid_o
+  t3_F      r2r     17.62 ns  18 cells  22 buffers  gds_core.idex_q[135] -> gds_core.gds_decode.imm_b[11]
+  t3_F      r2out   16.02 ns  12 cells  17 buffers  gds_core.idex_q[135] -> dmem_req_valid_o
+  t4_F      r2r     17.41 ns  20 cells  21 buffers  xbw_core.memwb_q[23] -> xbw_core.idex_q[161]
+  t4_F      r2out   15.90 ns  15 cells  13 buffers  xbw_core.memwb_q[23] -> dmem_req_addr_o[12]
+  t5_F      r2r     17.99 ns  20 cells  21 buffers  vkb_core.fwd2_wb_q -> vkb_core.idex_q[156]
+  t5_F      r2out   16.54 ns  17 cells  16 buffers  vkb_core.fwd2_wb_q -> dmem_req_valid_o
+  t1_T      r2r     18.54 ns  25 cells  15 buffers  gds_core.fwd2_wb_q -> gds_core.gds_fetch.word_q[44]
+  t1_T      r2out   17.13 ns  20 cells  13 buffers  gds_core.fwd2_wb_q -> dmem_req_valid_o
+  t2_T      r2r     18.29 ns  25 cells  21 buffers  xbw_core.fwd2_wb_q -> xbw_core.xbw_fetch.word_q[59]
+  t2_T      r2out   17.13 ns  20 cells  18 buffers  xbw_core.fwd2_wb_q -> dmem_req_valid_o
+  t3_T      r2r     18.64 ns  23 cells  18 buffers  gds_core.fwd1_mem_q -> gds_core.gds_fetch.word_q[93]
+  t3_T      r2out   17.45 ns  18 cells  14 buffers  gds_core.fwd1_mem_q -> dmem_req_valid_o
+  t4_T      r2r     19.18 ns  24 cells  18 buffers  xbw_core.fwd2_wb_q -> xbw_core.xbw_fetch.word_q[36]
+  t4_T      r2out   18.10 ns  20 cells  15 buffers  xbw_core.fwd2_wb_q -> dmem_req_valid_o
+  t5_T      r2r     18.00 ns  23 cells  16 buffers  vkb_core.fwd1_mem_q -> vkb_core.vkb_fetch.word_q[56]
+  t5_T      r2out   16.48 ns  19 cells  13 buffers  vkb_core.fwd1_mem_q -> dmem_req_valid_o
+  t1_R      r2r     17.56 ns  26 cells  14 buffers  gds_core.gds_decode.insn_i[6] -> gds_core.idex_q[49]
+  t1_R      r2out   18.06 ns  24 cells   6 buffers  gds_core.fwd1_wb_q -> imem_req_addr_o[31]
+  t2_R      r2r     17.57 ns  25 cells  15 buffers  xbw_core.g_muldiv.xbw_muldiv.want_rem -> xbw_core.exmem_q[51]
+  t2_R      r2out   18.16 ns  24 cells   7 buffers  xbw_core.memwb_q[19] -> imem_req_addr_o[31]
+  t3_R      r2r     18.01 ns  26 cells  14 buffers  gds_core.g_muldiv.gds_muldiv.want_rem -> gds_core.exmem_q[51]
+  t3_R      r2out   17.48 ns  24 cells   6 buffers  gds_core.fwd1_wb_q -> imem_req_addr_o[31]
+  t4_R      r2r     17.52 ns  26 cells  15 buffers  xbw_core.g_muldiv.xbw_muldiv.want_rem -> xbw_core.exmem_q[40]
+  t4_R      r2out   17.88 ns  22 cells  10 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  t5_R      r2r     17.96 ns  24 cells  18 buffers  vkb_core.g_muldiv.vkb_muldiv.div_rem[0] -> vkb_core.g_muldiv.vkb_muldiv.lo_q[0]
+  t5_R      r2out   17.99 ns  22 cells   9 buffers  vkb_core.memwb_q[19] -> dmem_req_valid_o
+  t1_I      r2r     17.04 ns  18 cells  15 buffers  gds_core.fwd1_wb_q -> gds_timer.mtime_q[12]
+  t1_I      in2r    17.62 ns  14 cells  15 buffers  dmem_rsp_valid_i -> gds_core.idex_q[79]
+  t2_I      r2r     17.19 ns  19 cells  15 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[0] -> xbw_core.exmem_q[41]
+  t2_I      in2r    16.33 ns  14 cells  14 buffers  dmem_rsp_valid_i -> xbw_core.idex_q[78]
+  t3_I      r2r     17.26 ns  18 cells  20 buffers  gds_core.fwd1_wb_q -> gds_timer.mtime_q[12]
+  t3_I      r2out   15.99 ns  15 cells  15 buffers  gds_core.fwd1_wb_q -> dmem_req_valid_o
+  t4_I      r2r     17.11 ns  18 cells  20 buffers  xbw_core.fwd1_wb_q -> xbw_timer.mtime_q[12]
+  t4_I      r2out   16.32 ns  15 cells  16 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  t5_I      r2r     17.19 ns  19 cells  13 buffers  vkb_core.g_muldiv.vkb_muldiv.lo_q[0] -> vkb_core.exmem_q[41]
+  t5_I      in2r    16.74 ns  14 cells  14 buffers  dmem_rsp_valid_i -> vkb_core.idex_q[61]
+  t1_J      r2r     17.70 ns  23 cells  17 buffers  gds_core.g_muldiv.gds_muldiv.cnt_q[0] -> gds_core.exmem_q[40]
+  t1_J      r2out   16.30 ns  19 cells   5 buffers  gds_core.fwd1_wb_q -> dmem_req_valid_o
+  t2_J      r2r     17.82 ns  22 cells  13 buffers  xbw_core.fwd1_wb_q -> xbw_core.xbw_fetch.fetch_pc_q[21]
+  t2_J      r2out   16.76 ns  16 cells  12 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  t3_J      r2r     17.28 ns  21 cells  15 buffers  gds_core.fwd2_mem_q -> gds_core.gds_fetch.fetch_pc_q[21]
+  t3_J      r2out   15.81 ns  14 cells  16 buffers  gds_core.fwd2_mem_q -> imem_req_valid_o
+  t4_J      r2r     18.35 ns  23 cells  16 buffers  xbw_core.fwd2_wb_q -> xbw_core.exmem_q[52]
+  t4_J      r2out   16.40 ns  18 cells   7 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  t5_J      r2r     17.18 ns  24 cells  12 buffers  vkb_core.fwd1_mem_q -> vkb_core.vkb_fetch.fetch_pc_q[21]
+  t5_J      r2out   16.21 ns  14 cells  11 buffers  vkb_core.fwd1_mem_q -> dmem_req_valid_o
