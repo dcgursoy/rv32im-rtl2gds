@@ -1,9 +1,9 @@
 # Written by scripts/coverage.py: directed tests in all memory modes, random seeds 1:41, riscv-tests (FULL).
-# git tree of rtl/: f8d3cb254b96
+# git tree of rtl/: 08a9396ef701
 functional bins: 1022 planned, 1013 hit, 9 not hit
 file                                line              branch          expression              toggle
 rvp_alu.sv                       12 / 12               4 / 4               9 / 9           470 / 470
-rvp_core.sv                      56 / 56             40 / 40           172 / 173         3358 / 3370
+rvp_core.sv                      54 / 54             42 / 42           181 / 182         3418 / 3434
 rvp_csr.sv                       47 / 47             12 / 12             54 / 55         1623 / 1974
 rvp_decode.sv                    48 / 48             16 / 16             68 / 72           668 / 702
 rvp_fetch.sv                       7 / 7             30 / 30             55 / 55         1246 / 1250
@@ -13,9 +13,9 @@ rvp_regfile.sv                     4 / 4             12 / 12               8 / 8
 rvp_rst_sync.sv                    1 / 1               2 / 2               2 / 2             10 / 10
 rvp_sync2.sv                       1 / 1               2 / 2               2 / 2             12 / 12
 rvp_timer.sv                     10 / 10             16 / 16               8 / 8           834 / 834
-total                          208 / 208           166 / 166           437 / 443       10527 / 10936
+total                          206 / 206           168 / 168           446 / 452       10587 / 11000
 bin holes, exclusive by construction: 9
-code holes, constant by design: 407
+code holes, constant by design: 411
 code holes, exclusive by construction: 1
 code holes, parameter of this configuration: 7
 

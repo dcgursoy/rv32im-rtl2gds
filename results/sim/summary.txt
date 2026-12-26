@@ -1,5 +1,5 @@
 # Written by scripts/regression.py: every simulation suite and its own result lines.
-# git tree of rtl/: f8d3cb254b96
+# git tree of rtl/: 08a9396ef701
 lint: lint.sh
   lint: 114 runs, all clean
 unit: unit.sh
