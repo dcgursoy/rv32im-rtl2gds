@@ -4,9 +4,10 @@ What the layout reports showed, what was changed, and what each change was worth
 [spec.md](../../docs/spec.md): a gain is claimed only if the ranges of the layouts before and after do not overlap and
 the report shows a structural reason. Percentages are changes of the clock frequency, medians of a cluster.
 
-**In short.** The core needs 16 to 18 ns where it needed 19 to 22, which is 21 to 26 % more clock at the same number of
-cycles. The first two changes made that difference. The later ones moved the limit from one path to the next, and the net
-gain after the second change is inside the scatter of place and route.
+**In short.** The final core needs about 16 to 18 ns where the first one needed 19 to 22. That is 21 to 26 % more clock at the same
+number of cycles, and 15 % at 20 ns, where the flow stops as soon as the clock is met. Nearly all of it comes from the
+first change, in the multiplier. The other six (R in the table is two) moved the limit from one path to the next. They brought a few percent at best, one was a
+loss, and the final version is not separated from the version after the first change at any of the three clocks.
 
 | File | Contents |
 |---|---|
@@ -27,8 +28,9 @@ gain after the second change is inside the scatter of place and route.
 | I | `11d6616` | the adder of T takes its immediate from the instruction word, not from behind the check for illegal instructions | same |
 | J | `c38cf00` | the data fields of ID/EX and EX/MEM load whenever their stage can take something; only the valid bit waits for holds, redirect and flush | same |
 
-J is the final RTL, except for one comment that the review corrected (`7f12cd7`). The benchmarks take the same number of
-cycles on all versions, so CoreMark per second is proportional to the clock: 2.369 CoreMark/MHz at `-O2`.
+J is the final RTL, except for one comment that the review corrected (`7f12cd7`). The independent reviews proved the core before and
+after the changes equal, cycle by cycle ([docs/review](../../docs/review/README.md)), and the benchmarks give the same counts on R and on the
+final version. So CoreMark per second is proportional to the clock: 2.369 CoreMark/MHz at `-O2`.
 
 ## Result
 
@@ -56,76 +58,81 @@ settings without setup buffering, at 16 ns those of the final layout.
 | I | 15.39 (15.17 to 15.61) | 16.24 (14.40 to 16.78) | 16.24 (15.30 to 16.78) | +2.6 %, overlap | +18.4 %, ranges apart | 181,160 |
 | J | 15.94 (15.81 to 16.28) | 14.97 (14.83 to 15.36) | 15.94 (15.81 to 16.28) | +1.8 %, overlap | +20.6 %, ranges apart | 175,232 |
 
-**Which changes count.** Each against the version before it, at 17 ns:
+**Which changes count.** Each against the version before it. 17 ns decides, as section 9.1 says; the set at 20 ns has two layouts of
+each version and the others five.
 
-| Change | Clock | Worst path before | Worst path after | Verdict |
-|---|---|---|---|---|
-| M | +21.1 %, ranges apart | multiplier state to EX/MEM, 29 cells | register compare to EX/MEM or IF/ID, 18 cells | counts |
-| F | +4.3 %, ranges apart | register compare to EX/MEM or IF/ID, 18 cells | forwarding select to the same registers, 20 cells | counts, with a reservation: the path is another one, but it does not have fewer cells. The mapper used the room for a smaller netlist, 4.1 % less cell area |
-| T | -4.9 %, ranges apart | forwarding select to IF/ID, 20 cells | the same, 24 cells | a loss |
-| R | +3.0 %, overlap | forwarding select to IF/ID, 24 cells | several, 26 cells; the address pins | not shown |
-| I | +4.7 %, ranges apart | instruction word through decoder and adder to ID/EX, 26 cells | forwarding select to the timer, 18 cells | counts against R. Most of it is what T had lost: against F it is +2.6 %, inside the scatter |
-| J | -2.9 %, overlap | see below | see below | not shown |
+| Change | 20 ns | 17 ns | 16 ns | Depth after synthesis | Verdict |
+|---|---|---|---|---|---|
+| M | +15.6 %, apart | +21.1 %, apart | +16.9 %, apart | 42 to 31 levels | counts, and holds at every clock |
+| F | -0.3 %, overlap | +4.3 %, apart | +4.4 %, overlap | 31 to 30, and 0.6 ns less | counts at 17 ns only. The comparison it removes is gone from the paths, but the slowest path after routing has 20 cells and not fewer than before (18) |
+| T | -0.9 %, overlap | -4.9 %, apart | -8.2 %, apart | 30 to 35 | a loss |
+| R | +6.0 %, apart | +3.0 %, overlap | +3.1 %, overlap | 35 to 32 | not shown |
+| I | +3.2 %, apart | +4.7 %, apart | +2.6 %, overlap | 32 to 27 | counts at 17 ns. It takes back what T had lost: against F it is +2.6 %, overlap |
+| J | -7.7 %, apart | -2.9 %, overlap | +1.8 %, overlap | 27 to 30 | not shown |
 
-So three changes pass the test against the version before them, and only two of them, M and F, are a gain that lasts. F
-and J need the same period within the scatter (17.63 and 17.70 ns, and 15.76 and 15.94 ns). J has 1.8 % less cell area
-than F at 16 ns, with the ranges apart, and meets 16 ns in three of five layouts, F in two and I in one.
+So three changes pass the rule at the clock that decides, M, F and I, and one of them, M, passes it everywhere. Taken together the six
+changes after M are +4.0 % at 17 ns, +3.2 % at 16 ns and -0.3 % at 20 ns, each time with overlapping ranges.
+
+F would have been as good a place to stop as J: 17.63 and 17.70 ns, 15.76 and 15.94 ns. At 16 ns F meets the clock in four of its five layouts, J in
+three and I in two. Without a violation of any kind it is J three, F two and I one. J has 1.8 % less cell area than F at 16 ns, with the
+ranges apart. It stayed because it was verified and nothing was shown to be better.
 
 ## Each path that was examined
 
 Delays are from the clock edge to the slowest pin of a group of registers, medians of the 17 ns clusters (`groups_17ns.txt`)
 unless another clock is named.
 
-**M. Multiplier.** In the baseline the slowest paths ended in EX/MEM and in the multiply/divide state: 21.1 ns with 29
+**M. Multiplier.** In the baseline the slowest paths ended in EX/MEM and started in the multiplier: 21.1 ns with 29
 cells and 22 buffers. The partial products of a step and the running sum went through two carry-propagate adders one
 after the other. With carry-save adders in front of a single adder the path into EX/MEM has 18 cells and takes 17.7 ns,
-and it no longer starts in the multiplier. The other paths became faster too: the way into the fetch state went from 20.6 ns
-to 17.5, although nothing on it was changed. The section on the mapper below says why.
+and it no longer starts in the multiplier. Paths outside the multiplier became faster too: the way into the fetch state went from
+20.6 ns to 17.5, although nothing on it was changed. The section on the mapper below has a possible reason.
 
-**F. Forwarding.** After M the slow paths began in ID/EX with the comparison of the register numbers, which
+**F. Forwarding.** After M most of the slow paths began in ID/EX with the comparison of the register numbers, which
 decides the operand multiplexers and with them everything in EX. The comparison is now made one stage earlier and its result
-is a flop. The path into EX/MEM went from 17.7 ns to 16.7, those to the pins from 13.7 and 14.0 ns to 12.4.
+is a flop. The path into EX/MEM went from 17.7 ns to 16.7, those to the request pins from 13.7 and 14.0 ns to 12.4.
 
-**T. Branch and JAL target in ID.** The slowest group was now the way from the operands through the target adder and the
-redirect into IF/ID and the fetch state. The adder for `pc + imm` moved into ID, so the target of a branch is a flop. The paths
-it was made for did not become faster (into the fetch state 16.9 ns before, 17.9 after), and nearly every other path became
-four to five cells deeper.
+**T. Branch and JAL target in ID.** Another group of slow paths went from the operands through the target adder and the
+redirect into the fetch unit. The adder for `pc + imm` moved into ID, so the target of a branch is a flop. The paths
+it was made for did not become faster (into the fetch state 16.9 ns before, 17.9 after), and most other paths became
+two to six cells deeper.
 
 **R. Data address and timer select.** Slow paths went through the ALU to the data address, through the compare
 with the timer's region into the ready, and from there into the stall logic. The address now comes from the adder that JALR
 uses, and the compare is no longer in front of the ready. The paths into IF/ID went from 17.0 ns to 14.4 and those into the fetch
-state from 17.9 to 15.8, as intended, but the limit moved to the address pins.
+state from 17.9 to 15.8, as intended, but in most layouts the limit moved to the request pins.
 
 **I. The adder of T without the decoder in front.** The new adder of T got its immediate from the decoder, behind the check
-for illegal instructions, so decoder and adder were in series between IF/ID and ID/EX. The adder now takes the immediate from
-the instruction word, where one bit of the opcode chooses between the two formats. At 16 ns the register-to-register
-period fell from 16.65 to 15.39 ns, with the ranges apart. The slowest path then started at a pin.
+for illegal instructions, so decoder and adder were in series between IF/ID and ID/EX. This was the deepest logic after synthesis
+and the slowest path of one of the five layouts. The adder now takes the immediate from the instruction word, where one bit of the opcode
+chooses between the two formats. The path into ID/EX went from 16.9 ns to 12.6. At 16 ns the register-to-register period fell from
+16.65 to 15.39 ns, with the ranges apart. The slowest path then started at a pin.
 
 **J. Register enables.** That path went from `dmem_rsp_valid_i` through the stall logic into the enable of the data fields of
-ID/EX, which waited for the holds, the redirect and the flush. Only the valid bit needs to. At 16 ns the period of the pins fell
-from 16.24 to 14.97 ns, and register to register rose from 15.39 to 15.94. The two are balanced now, and the larger one is
-not separated from that of I.
+ID/EX, which waited for the holds, the redirect and the flush. Only the valid bit needs to. At 16 ns the median of the pins fell
+from 16.24 to 14.97 ns, with overlapping ranges, and register to register rose from 15.39 to 15.94, with the ranges apart. The larger of
+the two is not separated from that of I.
 
-## What the mapper does with a deep path
+## A possible reason: the mapper
 
-The mapper (ABC) finds the depth of the deepest path of the whole network and then saves area everywhere else up to that
-depth. So one deep path makes all others slower, and removing it makes all others faster. `depth.txt` has the numbers: 42
-levels in the baseline, 31 after M, 30 after F, 35 after T, 27 after I. This explains why T slowed down paths it did not
-touch, and why M helped paths outside the multiplier.
+The mapper (ABC) aims at the depth of the deepest path of the whole network and recovers area where a path is shorter than that.
+If so, one deep path makes others slower, and removing it makes them faster. This agrees with three observations: M helped
+paths outside the multiplier, T slowed down paths it did not touch, and the depth in `depth.txt` moves the same way (42 levels, 31 after M,
+35 after T, 27 after I). It was not tested by itself.
 
-Depth alone does not predict the layout. J has 30 levels against 27 of I, and the same period. The mapper knows neither the
-wires nor the time at which a pin arrives.
+Depth alone does not predict the layout. F and J both have 30 levels, J with 0.6 ns more delay, and they need the same period within the
+scatter. The mapper knows neither the wires nor the time at which a pin arrives.
 
 ## What the clusters show and what they do not
 
-- **Three clocks.** At 20 ns the later versions meet the clock, the flow has no reason to go on, and differences between
-  them disappear or turn around: J is slower there than R. The comparison was therefore repeated at 17 ns, which no version
+- **Three clocks.** At 20 ns nearly all layouts from M on meet the clock, the flow has no reason to go on, and the order of
+  the versions is not the one of the shorter clocks: J is slower there than R. The comparison was therefore repeated at 17 ns, which no version
   meets, and at 16 ns with the settings of the final layout (`flow/full/timing.json`).
 - **No setup buffering at 17 and 16 ns.** At 20 ns the setup repair had put up to 48 buffers into the slowest path of the
   baseline, whose timing was out of reach. That makes the baseline look worse than its logic is.
-- **Members.** Five layouts of each version, with the same five combinations of utilisation (44 to 45.5 %) and variant. A
+- **Members.** Five layouts of each version at 17 and at 16 ns, with the same five combinations of utilisation (44 to 45.5 %) and variant. A
   variant renames instances and nets and changes no logic. About two thirds of the cells or more are then placed among other
-  neighbours, and the period moves by up to 1.5 ns. Single layouts would have shown almost any order of the later versions.
+  neighbours, and the period moves by up to 1.5 ns. Single layouts could have put neighbouring versions in either order.
 - **Synthesis is not part of the scatter.** Every variant gives the same depth after synthesis (`depth.txt`). The mapper does
   react to the RTL in ways that have nothing to do with the intention of a change, and the clusters count that as an effect of
   the change.
@@ -139,4 +146,4 @@ wires nor the time at which a pin arrives.
 | Multiplier with 16 bits per cycle | Measured. 2.480 CoreMark/MHz, 4.7 % more, but the layout needs 20.71 ns instead of 18.96 (one layout each) and the core is 6.7 % larger. CoreMark per second is 4 % lower. |
 | JAL resolved in ID | Saves a cycle for each JAL. All jumps together, JALR included, are 2.7 % of CoreMark's instructions, so at most 1.8 % of the cycles. It puts a second redirect source in front of the fetch address, which is one of the paths at the limit. |
 | Static prediction of backward branches | Could save at most the 13.9 % of the cycles that taken branches cost. It is a change of the architecture with a misprediction path to verify, not a timing fix, and has not been tried. |
-| Faster multiplier or divider stage by an extra cycle | The multiply takes 8.9 % of CoreMark's cycles at 5 cycles each; a sixth would cost 2.2 % of all cycles. After the first change its paths were no longer alone at the limit. |
+| Faster multiplier or divider stage by an extra cycle | Multiplies cost 8.9 % of CoreMark's cycles with their 4 extra cycles each; a fifth would add 2.2 %. After the first change its paths were no longer alone at the limit. |
