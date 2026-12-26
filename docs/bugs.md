@@ -118,3 +118,13 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Fix:** both configurations carry values fitted from an extracted layout (`LAYERS_RC`,
   `scripts/wire_rc.py`). The limits are unchanged.
 - **Caught by:** the electrical checks after extraction, which the configuration turns into errors.
+
+## 9. The packed layout of a full run had no DRC and LVS results (2026-12-26, M6)
+
+- **Symptom:** the first full run on a hosted runner ended with `CLEAN` there. After download, the same
+  run was shown with "no result" for DRC, XOR, LVS and overlaps.
+- **Root cause:** `harden.py pack` stored the state of the timing and extraction steps, but not that of the last
+  step, and only the last one has the metrics of the physical checks. `show` computes the summary again from what
+  is there and overwrote the correct one.
+- **Fix:** `pack` stores the state of the last step.
+- **Caught by:** `harden.py`, which counts a missing result as a problem and not as zero.

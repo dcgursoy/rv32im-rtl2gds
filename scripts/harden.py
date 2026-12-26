@@ -96,6 +96,11 @@ def step_dirs(d, name):
     return sorted(found, key=lambda p: int(p.name.split("-")[0]))
 
 
+def last_state(d):
+    """state_out.json of the last step that finished; its metrics hold those of all steps before it."""
+    return max((d / "runs/run").glob("*/state_out.json"), key=lambda p: int(p.parent.name.split("-")[0]))
+
+
 def insertion(sta):
     """Clock insertion delay per corner: the middle between the earliest and the latest register."""
     result = {}
@@ -285,7 +290,7 @@ def problems(m, sta, table, measured, timing_only, status, cells):
 def summarise(d, info):
     """Collects one run into summary.json and returns it."""
     sta = step_dirs(d, "openroad-stapostpnr")[-1]
-    last = sorted((p for p in (d / "runs/run").glob("*/state_out.json")), key=lambda p: int(p.parent.name.split("-")[0]))[-1]
+    last = last_state(d)
     m = json.loads(last.read_text())["metrics"]
     table, measured = read_table(d / "latency.tcl"), insertion(sta)
     period = info["period"]
@@ -513,7 +518,7 @@ def save(name):
     r = summarise(d, json.loads((d / "info.json").read_text()))
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    last = sorted((d / "runs/run").glob("*/state_out.json"), key=lambda p: int(p.parent.name.split("-")[0]))[-1]
+    last = last_state(d)
     metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
     shutil.copy(d / "config.json", out)
@@ -640,13 +645,15 @@ def power(name):
 
 
 def pack(name, out):
-    """The summary, the netlists, the last timing step and, of a full run, the final files."""
+    """The summary, the netlists, the last timing step, the last metrics and, of a full run, the final files."""
     d = WORK / name
     keep = [d / f for f in ("summary.json", "info.json", "config.json", "latency.tcl", "classes.tcl", "power.tcl", "rvp_full_top.sdc", "log.txt", "rtl")]
     if not json.loads((d / "info.json").read_text())["timing_only"]:
         keep.append(d / "runs/run/final")
     keep += [*(d / "runs/run").glob("*-yosys-synthesis/*.nl.v"), *step_dirs(d, "openroad-rcx")[-1:], *step_dirs(d, "openroad-stapostpnr")[-1:],
              *step_dirs(d, "openroad-fillinsertion")[-1:]]
+    if last_state(d).parent not in keep:
+        keep.append(last_state(d))
     with tarfile.open(out, "w:gz") as tar:
         for p in keep:
             if p.exists():
