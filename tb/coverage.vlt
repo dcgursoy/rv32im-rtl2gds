@@ -1,0 +1,10 @@
+`verilator_config
+// Code coverage counts the RTL only: not the testbench, not the trace-port observer.
+coverage_off -file "*/tb_top.sv"
+coverage_off -file "*/mem_port.sv"
+coverage_off -file "*/bus_checker.sv"
+coverage_off -file "*/hazard_cover.sv"
+coverage_off -file "*/hazard_bind.sv"
+coverage_off -file "*/irq_latency.sv"
+coverage_off -file "*/func_cover.sv"
+coverage_off -file "*/rvp_rvfi.sv"

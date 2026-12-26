@@ -1,0 +1,27 @@
+configs	kind	pattern	class	reason
+all	bin	^wait/fetch_rsp\+(load_use|csr)$	exclusive by construction	Waiting for an instruction means that decode is empty; a hold in decode needs an instruction there.
+all	bin	^wait/data_req\+data_rsp$	exclusive by construction	A data request is made only in a cycle in which MEM does not wait (spec 4.4): the core has one access outstanding.
+all	bin	^wait/data_req\+csr$	exclusive by construction	While a CSR instruction is in EX, MEM or WB nothing behind it leaves decode, so no access is in EX.
+full	bin	^wait/data_req\+muldiv$	exclusive by construction	Both are waits of the one instruction in EX.
+all	bin	^wait/load_use\+csr$	exclusive by construction	A load-use hold needs a load in EX, a CSR hold a CSR instruction in EX, MEM or WB; behind a CSR instruction no load can be in EX.
+full	bin	^wait/load_use\+muldiv$	exclusive by construction	A load and a multiply or divide cannot both be in EX.
+full	bin	^wait/csr\+muldiv$	exclusive by construction	Behind a CSR instruction nothing enters EX, and the CSR instruction itself is no multiply.
+all	bin	^flow/redirect_after_flush$	exclusive by construction	A flush empties EX, so there is no transfer in EX in the next cycle.
+all	code	^rvp_csr\.sv:\d+:\d+ toggle (mstatus|misa|mie|mip|mcause|mcountinhibit)\[	constant by design	Bits of a CSR view that spec 3.2 fixes. The bits that software or hardware can change toggle and are not in this list.
+all	code	^rvp_decode\.sv:\d+:\d+ toggle imm_(u|b|j)\[	constant by design	The low bits of the U, B and J immediates are 0 in the encoding.
+all	code	^rvp_\w+\.sv:\d+:\d+ toggle imem_req_addr_o\[[01]\]	constant by design	Fetch addresses are word addresses.
+all	code	^rvp_core\.sv:\d+:\d+ toggle ex_target\[0\]	constant by design	Bit 0 of a target is cleared (JALR) or 0 in the encoding.
+all	code	^rvp_(decode|core)\.sv:\d+:\d+ toggle (cause_o|id_cause)\[[24]\]	constant by design	Decode creates the causes 1, 2, 3 and 11 only.
+all	code	^rvp_(csr|core)\.sv:\d+:\d+ toggle irq_cause(_o)?\[[014]\]	constant by design	Interrupt causes are 3, 7 and 11: bits 1 and 0 are always 1 and bit 4 is always 0.
+full	code	^rvp_decode\.sv:\d+:\d+ (toggle|expression) .*\| assign bad_reg = RV32E	parameter of this configuration	RV32E is 0, so no register number is out of range.
+full	code	^rvp_decode\.sv:\d+:\d+ toggle bad_reg	parameter of this configuration	RV32E is 0, so no register number is out of range.
+full	code	^rvp_decode\.sv:\d+:\d+ expression \(bad_reg==1\) => 1	parameter of this configuration	RV32E is 0, so no register number is out of range.
+full	code	^rvp_csr\.sv:\d+:\d+ expression \(RV32E==1\) => 0 \| assign misa	parameter of this configuration	RV32E is a parameter.
+full	code	^rvp_core\.sv:\d+:\d+ expression \((idex_q\[\d+\]==0|md_done==1) && dmem_xfer==1\) => 0 \| assign ex_wait	exclusive by construction	A data transfer needs a valid load or store in EX, and then the multiply/divide unit is idle.
+tiny1	bin	^wait/fetch_req\+(fetch_rsp|load_use|csr)$	exclusive by construction	With one fetch entry a request is made only when nothing is outstanding and the entry is free, and then decode is empty.
+tiny1,tiny2	code	^rvp_core\.sv:\d+:\d+ expression \(idex_q\[\d+\]==0 && dmem_xfer==1\) => 0 \| assign ex_wait	exclusive by construction	A data transfer needs a valid load or store in EX.
+tiny1,tiny2	code	^rvp_core\.sv:\d+:\d+ expression .* && md_done==0\) => 1 \| assign ex_wait	parameter of this configuration	EXT_M is 0: there is no multiply/divide unit.
+tiny1,tiny2	code	^rvp_(core|decode)\.sv:\d+:\d+ toggle (md_done|md_result\[\d+\]|id_ctrl\.md|ctrl(_o)?\.md)	parameter of this configuration	EXT_M is 0: there is no multiply/divide unit.
+tiny1,tiny2	code	^rvp_(csr|decode)\.sv:\d+:\d+ expression \(RV32E==0\)	parameter of this configuration	RV32E is a parameter.
+tiny1,tiny2	code	^rvp_(core|decode)\.sv:\d+:\d+ toggle (id_)?(rs1|rs2|rd)(_o)?\[4\]	parameter of this configuration	RV32E has 16 registers: an instruction that names a higher one becomes a carrier, which names none.
+tiny1	code	^rvp_fetch\.sv:\d+:\d+ (line|branch) .*\| (for \(int i = 1; i < FETCH_DEPTH|if \(push_idx == CW'\(i\)\))	parameter of this configuration	With one fetch entry there is no entry to shift from and no second one to choose.

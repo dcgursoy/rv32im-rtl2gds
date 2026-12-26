@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled bench props muldiv formal synth tt-template ci test quick reproduce
+.PHONY: help setup env selftest formal-smoke lint paths unit sim rvtests act4 random compiled bench coverage props muldiv formal synth tt-template ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -104,11 +104,17 @@ compiled:
 bench:
 	bash scripts/bench.sh score --save
 
+# Code and functional coverage of the directed, random and riscv-tests runs on all three
+# configurations; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
+# Writes results/coverage/.
+coverage:
+	bash scripts/coverage.sh --save
+
 ci: lint unit sim
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest formal-smoke ci paths rvtests act4 random compiled formal synth
+test: env selftest formal-smoke ci paths rvtests act4 random compiled coverage formal synth
 
-reproduce: env selftest formal-smoke paths formal synth bench tt-template
+reproduce: env selftest formal-smoke paths formal synth bench coverage tt-template
 	@echo "reproduce: every file under results/ regenerated"

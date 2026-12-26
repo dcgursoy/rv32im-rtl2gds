@@ -1,0 +1,57 @@
+# Coverage
+
+`scripts/coverage.sh` runs the regression with counters and reports what it never reached. It
+builds each configuration with Verilator's line, branch, expression and toggle counters and with
+the functional bins of `tb/func_cover.cc`, runs the directed tests in every memory mode, random
+programs with fixed seeds and, on FULL, riscv-tests, and adds the counts of `rvp_full_top` and of
+`rvp_core` alone. The runs are the ones of the normal regression, with the same checks: a test that
+fails also fails here. Not included, because they are not simulations of the whole core or are
+run without counters: unit tests, architecture tests, compiled benchmarks, formal checks.
+
+Results: `results/coverage/full.txt`, `tiny1.txt` and `tiny2.txt`, with the count of every
+functional bin.
+
+## What counts as covered
+
+- **Code.** Every point of the design files, the same point in several instances once. The trace
+  port is left out: it is not design. A point is covered if it was reached once.
+- **Functional.** 1,022 named bins on FULL, 817 and 820 on the two TINY configurations. The list is
+  the function `plan` in `scripts/coverage.py`:
+
+| Group | Bins |
+|---|---|
+| `insn` | every instruction retired |
+| `value` | every register and immediate operation and every branch with the operands 0, 1, -1, the largest, the smallest and any other value |
+| `branch`, `lane`, `shift`, `divide` | taken, not taken, forwards, backwards, equal operands; every byte lane of every access size; shift by 0, 1, 31; division by zero and the overflow |
+| `fwd` | for every operand of every instruction that reads one: from the register file, through the write-through bypass, from WB, from MEM |
+| `csr` | reads and writes of every CSR |
+| `trap` | every cause, with the instruction it belongs to; with interrupts enabled and disabled |
+| `irq` | each source: what EX and MEM were doing when it became visible, what kind of instruction it displaced; requests withdrawn in each phase |
+| `wait` | each reason to wait, alone and in every pair |
+| `flow` | redirects and flushes next to each other |
+| `pair`, `abort` | a data access behind another one, with and without an error; a multiply or divide dropped in its first, a middle and its last cycle, and the kind of the next one |
+| `row`, `latency` | the rows of the hazard table (spec 5.10) and of the interrupt latency table (3.4) |
+
+A bin that is hit and not planned is an error, so a misspelt name cannot hide a hole.
+
+## Holes
+
+A hole needs a row in `docs/coverage_holes.tsv` that says why it cannot be reached; the script
+fails on a hole without a row and on a row without a hole. Three classes are allowed:
+
+- **exclusive by construction**: two conditions that the design cannot have at the same time;
+- **constant by design**: a bit that the specification fixes, such as the unused bits of a CSR
+  view or the low bits of a fetch address;
+- **parameter of this configuration**: logic for a parameter value the configuration does not
+  have. The other configurations reach it.
+
+A hole that can be reached is not explained, it is closed with a test. The first run found some:
+interrupts that displace ECALL, EBREAK, an illegal word, a fetch error or MRET (now
+`h16_irq_displace`), a multiply or divide dropped in its very last cycle and followed by one of
+the other kind (`h24_muldiv_abort`), misaligned targets for every type of branch
+(`h15_exceptions`), backward branches of every type in RV32E (`h07_redirect`), and operand corners
+that only luck reached (`corner_values`). None of these tests found a bug.
+
+Full coverage of the bins says that the situations occurred while the checkers were looking. It
+does not say that the checkers would notice a fault there; that question is asked by the seeded
+faults (`docs/verification.md`).
