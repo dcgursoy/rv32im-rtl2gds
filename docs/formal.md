@@ -186,7 +186,7 @@ architecture tests and the random programs against Spike.
 
 ## 5. Can the checks fail?
 
-- Each of 50 faults put into a copy of the RTL (`scripts/props.py`, `MUTANTS`) is found by the
+- Each of 54 faults put into a copy of the core or the macro (`scripts/props.py`, `MUTANTS`) is found by the
   property group it is meant for, with a counterexample from reset
   (`results/formal/props_mutants.txt`). Examples: forwarding priority swapped, load-use hold
   removed, a discarded fetch kept, rule S1 without its error condition, `x16` accepted by RV32E,
@@ -195,8 +195,8 @@ architecture tests and the random programs against Spike.
   is an error. Interrupt faults and a hang show 16 or more cycles
   after reset; the search for them assumes memories without wait states, which makes it quick and
   cannot make a counterexample wrong.
-- Each of 5 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge`. They were added
-  after the recorded table was made and are not in it yet; it is made again on the final RTL.
+- Each of 5 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
+  same table.
 - Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
   (`results/formal/muldiv.txt`, last rows).
 - `bus_dmem_io_write_fault` found a real error in the trace port ([`bugs.md`](bugs.md), entry 1).
