@@ -169,7 +169,8 @@ module rvp_core #(
     logic [4:0]      rs2;
     logic [31:0]     op1;         // register values read in ID, or captured during a wait
     logic [31:0]     op2;
-    logic [31:0]     imm;         // for a cause 2 carrier, the instruction word
+    logic [31:0]     imm;         // for a branch or JAL the target, for a cause 2 carrier the
+                                  // instruction word
     logic [4:0]      cause;       // carriers only
     rvp_pkg::csr_acc_t csr;       // CSR instructions only
   } idex_t;
@@ -424,15 +425,15 @@ module rvp_core #(
     endcase
   end
 
-  // Target adder: pc + imm, or rs1 + imm with bit 0 cleared for JALR. Bit 0 of pc + imm is
-  // always 0, so it is dropped in both cases.
-  logic [31:0] ex_target_sum, ex_target;
-  logic        unused_target_bit0;
+  // Target: rs1 + imm with bit 0 cleared for JALR. pc + imm of a branch or JAL was added in ID
+  // and is in imm; so the target of these is a register, and only the comparison stands between
+  // a branch and the fetch address.
+  logic [31:0] ex_jalr_sum, ex_target;
+  logic        unused_jalr_bit0;
 
-  assign ex_target_sum = ((idex_q.ctrl.ct == rvp_pkg::CT_JALR) ? ex_rs1_val : {idex_q.pc, 2'b00})
-                         + idex_q.imm;
-  assign ex_target          = {ex_target_sum[31:1], 1'b0};
-  assign unused_target_bit0 = ex_target_sum[0];
+  assign ex_jalr_sum      = ex_rs1_val + idex_q.imm;
+  assign ex_target        = (idex_q.ctrl.ct == rvp_pkg::CT_JALR) ? {ex_jalr_sum[31:1], 1'b0} : idex_q.imm;
+  assign unused_jalr_bit0 = ex_jalr_sum[0];
 
   // A carrier has ct = CT_NONE, so it never transfers.
   logic ex_ct_taken;
@@ -636,6 +637,13 @@ module rvp_core #(
   assign fwd1_wb  = exmem_q.valid && (exmem_q.rd != 5'd0) && (exmem_q.rd == id_rs1);
   assign fwd2_wb  = exmem_q.valid && (exmem_q.rd != 5'd0) && (exmem_q.rd == id_rs2);
 
+  // Target of a branch or JAL. It takes the place of the immediate, which these do not use again.
+  logic        id_pc_rel;
+  logic [31:0] id_target;
+
+  assign id_pc_rel = (id_ctrl.ct == rvp_pkg::CT_BRANCH) || (id_ctrl.ct == rvp_pkg::CT_JAL);
+  assign id_target = {id_pc, 2'b00} + id_imm;
+
   logic id_wait, id_adv;
 
   assign id_wait = load_use_hold || csr_hold;
@@ -655,7 +663,7 @@ module rvp_core #(
       idex_d.rs2   = id_rs2;
       idex_d.op1   = (id_rs1 == 5'd0) ? 32'd0 : rf_rdata1;
       idex_d.op2   = (id_rs2 == 5'd0) ? 32'd0 : rf_rdata2;
-      idex_d.imm   = id_imm;
+      idex_d.imm   = id_pc_rel ? id_target : id_imm;
       idex_d.cause = id_cause;
       idex_d.csr   = id_csr;
 

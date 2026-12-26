@@ -591,8 +591,9 @@ interrupt.
         +-----------+    +-----------+    +-------------+    +------------+    +-----------+
  imem   | fetch_pc  |    | decode    |    | forward mux |    | wait for   |    | COMMIT    |
  req <--| request   |    | immediate |    | ALU, compare|    | response   |    | regfile wr|
- imem   | fetch FIFO|--->| regfile rd|--->| target adder|--->| load align,|--->| CSR rd/wr |
+ imem   | fetch FIFO|--->| regfile rd|--->| rs1 + imm   |--->| load align,|--->| CSR rd/wr |
  rsp -->| (head is  |    | fwd select|    | mul/div     |    | sign extend|    | trap, MRET|
+        |  IF/ID)   |    | pc + imm  |    | dmem request|    |            |    |           |
         |           |    | load-use  |    |             |    |            |    |           |
         |           |    | CSR hold  |    |             |    |            |    |           |
         |           |    | irq mark  |    |             |    |            |    |           |
@@ -616,12 +617,12 @@ flowchart LR
     subgraph ID
         dec[decode, immediate]
         rf[regfile read]
-        sel[forward selects]
+        sel[forward selects, pc + imm]
         chk[load-use, CSR hold, irq mark]
     end
     subgraph EX
         fwd[forward muxes] --> alu[ALU, compare]
-        fwd --> tgt[target adder]
+        fwd --> tgt[rs1 + imm]
         fwd --> md[mul/div]
         alu --> dreq([dmem request])
     end
@@ -651,8 +652,8 @@ What each stage does and the state it owns:
 | Stage | Work | State |
 |---|---|---|
 | IF | Issues fetch requests, buffers responses, tracks the PC of each buffered instruction. | `fetch_en`, `fetch_pc`, `head_pc`, fetch FIFO (word and error bit per entry), entry count, outstanding count, discard count, request hold register |
-| ID | Decodes the instruction at the FIFO head, builds the immediate, reads the register file, compares register numbers for the forwarding, detects illegal instructions, ECALL and EBREAK, applies the load-use and CSR holds, marks the instruction if an interrupt is requested. | none (the FIFO head is the IF/ID register) |
-| EX | Selects operands (forwarding), runs the ALU, the branch comparison and the target adder, runs the mul/div unit, checks data and target alignment, presents the data request, redirects fetch on a taken control transfer. | ID/EX register, redirect-done flag, mul/div state |
+| ID | Decodes the instruction at the FIFO head, builds the immediate, reads the register file, compares register numbers for the forwarding, adds `pc + imm` for branches and JAL, detects illegal instructions, ECALL and EBREAK, applies the load-use and CSR holds, marks the instruction if an interrupt is requested. | none (the FIFO head is the IF/ID register) |
+| EX | Selects operands (forwarding), runs the ALU, the branch comparison and the address adder, runs the mul/div unit, checks data and target alignment, presents the data request, redirects fetch on a taken control transfer. | ID/EX register, redirect-done flag, mul/div state |
 | MEM | Waits for the data response, extracts and extends load data, records an access fault. | EX/MEM register |
 | WB | Commits: writes the register file, performs CSR reads and writes, takes traps, executes MRET, flushes and redirects after those, drives the RVFI observer. | MEM/WB register, CSRs, `mip` register |
 
@@ -666,7 +667,7 @@ Pipeline register fields (the RVFI observer keeps its own copies of what it repo
 | `rd`, register write enable | yes | yes | yes | |
 | forwarding selects (4 bits) | yes | | | made in ID from the `rs1` and `rs2` indices, valid in the first cycle in EX (section 5.9) |
 | operand values | yes | | | updated by operand capture (H6) |
-| immediate | yes | | | |
+| immediate | yes | | | for a branch or JAL the target `pc + imm`, for a cause 2 carrier the instruction word |
 | result | | yes | yes | see below |
 | cause (5 bits) | yes | yes | yes | carriers only |
 | CSR address and operation | yes | yes | yes | CSR instructions only |
@@ -796,6 +797,8 @@ Rules:
   receives the old CSR value), so the bypassed value is wrong in that cycle. That is
   harmless, because the CSR hold lets no instruction leave ID while a CSR instruction is in
   WB; the fact is asserted (section 8.4).
+- For a branch or JAL the target `pc + imm` is computed here and stored in ID/EX in the place of
+  the immediate, which these instructions do not use otherwise.
 - An instruction that arrives with its fetch error bit set becomes an exception carrier with
   cause 1. An illegal instruction becomes a carrier with cause 2, ECALL with cause 11, EBREAK
   with cause 3.
@@ -815,9 +818,10 @@ Rules:
   a 32-bit barrel shifter. Operand A is `rs1`, the PC or 0; operand B is `rs2`, the immediate
   or 4.
 - **Branch comparison.** Equality and signed/unsigned less-than on the forwarded operands.
-- **Target adder.** A second adder computes `pc + imm` for branches and JAL and `rs1 + imm`
-  for JALR. The ALU computes the link value `pc + 4` for JAL and JALR and the data address
-  `rs1 + imm` for loads and stores.
+- **Target adder.** An adder computes `rs1 + imm`, the target of JALR. For branches and JAL the target
+  is `pc + imm`, which ID has already added (section 5.4); it arrives in the immediate field of ID/EX.
+  The ALU computes the link value `pc + 4` for JAL and JALR and the data address `rs1 + imm` for loads
+  and stores.
 - **Redirect.** A taken branch, JAL or JALR that is not a carrier and whose target is aligned
   redirects IF to the target, provided neither MEM nor WB holds a flush-class instruction
   (the same registered condition as rule S1). The redirect is raised once, in the first cycle
@@ -2296,7 +2300,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.6 | 2026-12-26 | During M4 and M5. No change to the design. Section 2: `rvp_full_top` also checks a parameter (review finding T-2). Section 3.4: an exception, MRET or FENCE.I squashes an interrupt carrier that is already behind it and the decision is made anew (C-1, I-1); if one of them is in the pipeline, the oldest decides the latency and not the largest entry of the table (I-2). Section 4.7: `mip` is not chained between records (T-1). Section 8.4: riscv-formal's instruction models are also applied to every record and proven by induction. Section 8.5: how the functional bins are counted. |
 | 1.7 | 2026-12-26 | During M4 to M6. No change to the design. Section 8.3: the size of the random regression. Section 8.4: a progress property, so that the absence of a hang is also shown by induction. Section 8.8: a control run without a fault, and the limits of the seeded-fault runs. Section 9.1: drivers without a load have no parasitics; how the exceptions are found. |
 | 1.8 | 2026-12-26 | During M7. Section 10.2 describes the TINY system as built instead of as proposed: the bridge's guarantees are proven instead of planned, its start-up sequence resets a RAM left in quad mode, the address decode sits outside the bridge, the read-sample option is `ui_in[7]`, and the throughput is measured. Section 8.4: the bridge is proven by induction instead of checked to a bound. |
-| 1.9 | 2026-12-26 | During M6, two changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. |
+| 1.9 | 2026-12-26 | During M6, three changes that shorten paths of the slow-corner reports of FULL. No instruction takes a different number of cycles. Section 5.11: the partial products are reduced by carry-save adders before the one carry-propagate adder. Section 5.9: the register numbers for the forwarding are compared in ID and the four selects are flops. An instruction in EX behind one that is going to flush may now see a wrong operand. It is dropped, makes no request and no redirect (rule S1), and the properties about operands in EX say so. Sections 5.4, 5.5: `pc + imm` of branches and JAL is added in ID. |
 
 ## 17. References
 

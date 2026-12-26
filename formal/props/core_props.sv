@@ -951,7 +951,7 @@ module core_props (
                          (e.imm + 32'd0 == (is_csr(er_insn) ? (er_insn[14] ? 32'(er_insn[19:15]) : 32'd0) :
                           ((er_insn[6:0] == 7'b0000011) || (er_insn[6:0] == 7'b0100011)) ? data_addr(er_insn, 32'd0) :
                           (er_insn[6:0] == 7'b1100111) ? {{20{er_insn[31]}}, er_insn[31:20]} :
-                          is_ct(er_insn) ? ct_target(er_insn, 32'd0, 32'd0) : e.imm)));
+                          is_ct(er_insn) ? ct_target(er_insn, {e.pc, 2'b00}, 32'd0) : e.imm)));
       i_e_size:  assert (!(e_plain && is_data(er_insn)) || (e.ctrl.funct3 == er_insn[14:12]));
       i_e_csr:   assert (!(e_plain && is_csr(er_insn)) ||
                          ((e.csr.addr == er_insn[31:20]) && (e.csr.op == csr_op_of(er_insn))));
@@ -1219,7 +1219,9 @@ module core_props (
 
   always @(posedge clk_i) begin
     if (rst_ni) begin
-      i_x_decode:  assert (!e_word || ({e.ctrl, e.imm, e.rd, e.rs1, e.rs2} == {x_ctrl, x_imm, x_rd, x_rs1, x_rs2}));
+      i_x_decode:  assert (!e_word || ({e.ctrl, e.rd, e.rs1, e.rs2} == {x_ctrl, x_rd, x_rs1, x_rs2}));
+      i_x_imm:     assert (!e_word || (e.imm == x_imm + (((x_ctrl.ct == rvp_pkg::CT_BRANCH) ||
+                                                          (x_ctrl.ct == rvp_pkg::CT_JAL)) ? {e.pc, 2'b00} : 32'd0)));
       i_x_cause:   assert (!(e_word && e_fl) || (e.cause == x_cause));
       // A failed fetch shows the word 0, which no model knows.
       i_x_e_fault: assert (!(e.valid && !e_word && !e_irq) || (er_insn == 32'd0));

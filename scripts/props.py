@@ -100,7 +100,7 @@ MUTANTS = {
     "jalr_misalign":  ("rvp_core", "assign ex_exc_target = ex_ct_taken && ex_target[1];", "assign ex_exc_target = ex_ct_taken && ex_target[1] && (idex_q.ctrl.ct != rvp_pkg::CT_JALR);", "sem"),
     "md_operand":     ("rvp_core", ".b_i     (ex_rs2_val)", ".b_i     (idex_q.op2)", "sem"),
     # CSRs, traps and interrupts
-    "jalr_bit0":      ("rvp_core", "{ex_target_sum[31:1], 1'b0}", "ex_target_sum", "csr"),
+    "jalr_bit0":      ("rvp_core", "{ex_jalr_sum[31:1], 1'b0}", "ex_jalr_sum", "csr"),
     "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "csr"),
     "csr_ro_write":   ("rvp_decode", "legal    = csr_legal;", "legal    = 1'b1;", "trap"),
     "csr_no_hold":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = load_use_hold;", "csr"),
@@ -141,9 +141,9 @@ BRIDGE_DEPTH = 400                        # the start-up frames alone take some 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 131, 81, 17, 18, 5, 49, 1, 8, 19),
-    "tiny1": (67, 95, 75, 84, 77, 92, 155, 71, 121, 73, 17, 18, 5, 41, 1),
-    "tiny2": (69, 97, 77, 87, 79, 94, 157, 73, 123, 75, 17, 18, 5, 41, 1),
+    "full":  (75, 119, 83, 94, 85, 100, 163, 79, 132, 81, 17, 18, 5, 49, 1, 8, 19),
+    "tiny1": (67, 95, 75, 84, 77, 92, 155, 71, 122, 73, 17, 18, 5, 41, 1),
+    "tiny2": (69, 97, 77, 87, 79, 94, 157, 73, 124, 75, 17, 18, 5, 41, 1),
 }.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}
 
 
