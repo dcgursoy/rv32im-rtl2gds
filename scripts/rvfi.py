@@ -60,17 +60,18 @@ def generate(config):
 def check_assumptions(config, sby):
     """Section 8.8: an assumption is where it belongs and nowhere else (table in docs/formal.md).
     The bound on memory delays (RISCV_FORMAL_FAIRNESS) belongs to liveness and hang, the
-    assumption on x0 to x15 to the insn checks of TINY, and the declaration of every address as
+    assumption on x0 to x15 to the insn and CSR checks of TINY, and the declaration of every address as
     I/O to the bus_dmem_io checks."""
     text, name = sby.read_text(), sby.stem
     block = re.search(r"^\[file assume_stmts\.vh\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S)
     have = {"fairness": "RISCV_FORMAL_FAIRNESS" in text,
             "x0-x15": bool(block and block.group(1).strip()),
             "all I/O": "RISCV_FORMAL_IOADDR" in text}
+    marker = "e_csr" if name.startswith("csrc_any") else "e_reads_rs1"
     want = {"fairness": name.startswith(("liveness", "hang")),
-            "x0-x15": config.startswith("tiny") and name.startswith("insn_"),
+            "x0-x15": config.startswith("tiny") and name.startswith(("insn_", "csrw_", "csrc_any")),
             "all I/O": name.startswith("bus_dmem_io_")}
-    if have != want or (have["x0-x15"] and "e_reads_rs1" not in block.group(1)):
+    if have != want or (have["x0-x15"] and marker not in block.group(1)):
         raise SystemExit(f"rvfi.py: {config}/{name}: assumptions are {have}, expected {want}")
 
 

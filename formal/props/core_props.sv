@@ -12,7 +12,7 @@
 // P5, a reset in the first cycle only, and what a group says about its symbolic memory word.
 //
 // Groups, chosen by macro: PROPS_RTL (the assertions in the RTL and the protocol checker),
-// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP.
+// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT.
 
 `ifndef RVP_FORMAL_DEPTH
 `define RVP_FORMAL_DEPTH 3
@@ -56,6 +56,22 @@ module core_props (
   logic [4:0]  rvfi_rs1_addr, rvfi_rs2_addr, rvfi_rd_addr;
   logic [3:0]  rvfi_mem_rmask, rvfi_mem_wmask, rvfi_mem_fault_rmask, rvfi_mem_fault_wmask;
 
+  logic [31:0] rvfi_csr_mstatus_rmask, rvfi_csr_mstatus_wmask, rvfi_csr_mstatus_rdata, rvfi_csr_mstatus_wdata;
+  logic [31:0] rvfi_csr_misa_rmask, rvfi_csr_misa_wmask, rvfi_csr_misa_rdata, rvfi_csr_misa_wdata;
+  logic [31:0] rvfi_csr_mie_rmask, rvfi_csr_mie_wmask, rvfi_csr_mie_rdata, rvfi_csr_mie_wdata;
+  logic [31:0] rvfi_csr_mip_rmask, rvfi_csr_mip_wmask, rvfi_csr_mip_rdata, rvfi_csr_mip_wdata;
+  logic [31:0] rvfi_csr_mtvec_rmask, rvfi_csr_mtvec_wmask, rvfi_csr_mtvec_rdata, rvfi_csr_mtvec_wdata;
+  logic [31:0] rvfi_csr_mscratch_rmask, rvfi_csr_mscratch_wmask, rvfi_csr_mscratch_rdata, rvfi_csr_mscratch_wdata;
+  logic [31:0] rvfi_csr_mepc_rmask, rvfi_csr_mepc_wmask, rvfi_csr_mepc_rdata, rvfi_csr_mepc_wdata;
+  logic [31:0] rvfi_csr_mcause_rmask, rvfi_csr_mcause_wmask, rvfi_csr_mcause_rdata, rvfi_csr_mcause_wdata;
+  logic [31:0] rvfi_csr_mtval_rmask, rvfi_csr_mtval_wmask, rvfi_csr_mtval_rdata, rvfi_csr_mtval_wdata;
+  logic [31:0] rvfi_csr_mcountinhibit_rmask, rvfi_csr_mcountinhibit_wmask, rvfi_csr_mcountinhibit_rdata, rvfi_csr_mcountinhibit_wdata;
+  logic [63:0] rvfi_csr_mcycle_rmask, rvfi_csr_mcycle_wmask, rvfi_csr_mcycle_rdata, rvfi_csr_mcycle_wdata;
+  logic [63:0] rvfi_csr_minstret_rmask, rvfi_csr_minstret_wmask, rvfi_csr_minstret_rdata, rvfi_csr_minstret_wdata;
+  logic        rvfi_ext_irq_valid;
+  logic [4:0]  rvfi_ext_irq_cause;
+  logic [31:0] rvfi_ext_irq_mip, rvfi_ext_mip;
+
   rvp_core #(
     .RV32E      (RV32E),
     .EXT_M      (EXT_M),
@@ -73,7 +89,20 @@ module core_props (
     .rvfi_valid, .rvfi_order, .rvfi_insn, .rvfi_trap, .rvfi_halt, .rvfi_intr, .rvfi_mode, .rvfi_ixl,
     .rvfi_rs1_addr, .rvfi_rs2_addr, .rvfi_rs1_rdata, .rvfi_rs2_rdata, .rvfi_rd_addr, .rvfi_rd_wdata,
     .rvfi_pc_rdata, .rvfi_pc_wdata, .rvfi_mem_addr, .rvfi_mem_rmask, .rvfi_mem_wmask, .rvfi_mem_rdata,
-    .rvfi_mem_wdata, .rvfi_mem_fault, .rvfi_mem_fault_rmask, .rvfi_mem_fault_wmask
+    .rvfi_mem_wdata, .rvfi_mem_fault, .rvfi_mem_fault_rmask, .rvfi_mem_fault_wmask,
+    .rvfi_csr_mstatus_rmask, .rvfi_csr_mstatus_wmask, .rvfi_csr_mstatus_rdata, .rvfi_csr_mstatus_wdata,
+    .rvfi_csr_misa_rmask, .rvfi_csr_misa_wmask, .rvfi_csr_misa_rdata, .rvfi_csr_misa_wdata,
+    .rvfi_csr_mie_rmask, .rvfi_csr_mie_wmask, .rvfi_csr_mie_rdata, .rvfi_csr_mie_wdata,
+    .rvfi_csr_mip_rmask, .rvfi_csr_mip_wmask, .rvfi_csr_mip_rdata, .rvfi_csr_mip_wdata,
+    .rvfi_csr_mtvec_rmask, .rvfi_csr_mtvec_wmask, .rvfi_csr_mtvec_rdata, .rvfi_csr_mtvec_wdata,
+    .rvfi_csr_mscratch_rmask, .rvfi_csr_mscratch_wmask, .rvfi_csr_mscratch_rdata, .rvfi_csr_mscratch_wdata,
+    .rvfi_csr_mepc_rmask, .rvfi_csr_mepc_wmask, .rvfi_csr_mepc_rdata, .rvfi_csr_mepc_wdata,
+    .rvfi_csr_mcause_rmask, .rvfi_csr_mcause_wmask, .rvfi_csr_mcause_rdata, .rvfi_csr_mcause_wdata,
+    .rvfi_csr_mtval_rmask, .rvfi_csr_mtval_wmask, .rvfi_csr_mtval_rdata, .rvfi_csr_mtval_wdata,
+    .rvfi_csr_mcountinhibit_rmask, .rvfi_csr_mcountinhibit_wmask, .rvfi_csr_mcountinhibit_rdata, .rvfi_csr_mcountinhibit_wdata,
+    .rvfi_csr_mcycle_rmask, .rvfi_csr_mcycle_wmask, .rvfi_csr_mcycle_rdata, .rvfi_csr_mcycle_wdata,
+    .rvfi_csr_minstret_rmask, .rvfi_csr_minstret_wmask, .rvfi_csr_minstret_rdata, .rvfi_csr_minstret_wdata,
+    .rvfi_ext_irq_valid, .rvfi_ext_irq_cause, .rvfi_ext_irq_mip, .rvfi_ext_mip
   );
 
   // --- Slave rules (assumed) and master rules (asserted) --------------------------------------
@@ -101,6 +130,7 @@ module core_props (
     logic [31:0]     op2;
     logic [31:0]     imm;
     logic [4:0]      cause;
+    rvp_pkg::csr_acc_t csr;
   } idex_t;
   typedef struct packed {
     logic            valid;
@@ -110,6 +140,7 @@ module core_props (
     logic [31:0]     result;
     logic [4:0]      cause;
     logic [2:0]      funct3;
+    rvp_pkg::csr_acc_t csr;
   } exmem_t;
   typedef struct packed {
     logic            valid;
@@ -118,6 +149,7 @@ module core_props (
     logic [4:0]      rd;
     logic [31:0]     result;
     logic [4:0]      cause;
+    rvp_pkg::csr_acc_t csr;
   } memwb_t;
   typedef struct packed {
     logic [31:0] insn;
@@ -189,12 +221,15 @@ module core_props (
   assign f_head_pc = \dut.u_fetch.head_pc_q ;
 
   // Flush-class instructions: nothing younger will commit.
-  logic e_fl, m_fl, w_fl, m_mem, w_wr;
+  logic e_fl, m_fl, w_fl, m_mem, w_wr, e_irq, m_irq, w_irq;
   assign e_fl  = e.valid && e.ctrl.cls[2];
   assign m_fl  = m.valid && m.cls[2];
   assign w_fl  = w.valid && w.cls[2];
   assign m_mem = m.valid && ((m.cls == rvp_pkg::CLS_LOAD) || (m.cls == rvp_pkg::CLS_STORE));
   assign w_wr  = w.valid && (w.rd != 5'd0);
+  assign e_irq = e.valid && (e.ctrl.cls == rvp_pkg::CLS_IRQ);
+  assign m_irq = m.valid && (m.cls == rvp_pkg::CLS_IRQ);
+  assign w_irq = w.valid && (w.cls == rvp_pkg::CLS_IRQ);
 
   // --- Statements every group builds on -------------------------------------------------------
   always @(posedge clk_i) begin
@@ -202,17 +237,14 @@ module core_props (
       // The checkers count what the design counts.
       i_ichk_out:    assert (i_out == 8'(f_out));
       i_dchk_out:    assert (d_out == (m_mem ? 8'd1 : 8'd0));
-      // A carrier writes no register and is not a control transfer. Until M2
-      // and M3 there are no CSR instructions, no interrupts and no multiply or divide.
+      // A carrier writes no register and is not a control transfer.
       i_e_carrier:   assert (!e_fl || ((e.rd == 5'd0) && (e.ctrl.ct == rvp_pkg::CT_NONE) && !e.ctrl.md));
       i_m_carrier:   assert (!m_fl || (m.rd == 5'd0));
       i_w_carrier:   assert (!w_fl || (w.rd == 5'd0));
-      i_no_csr:      assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_CSR)) &&
-                             !(m.valid && (m.cls == rvp_pkg::CLS_CSR)) &&
-                             !(w.valid && (w.cls == rvp_pkg::CLS_CSR)));
-      i_no_irq:      assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_IRQ)) &&
-                             !(m.valid && (m.cls == rvp_pkg::CLS_IRQ)) &&
-                             !(w.valid && (w.cls == rvp_pkg::CLS_IRQ)));
+      // Nothing follows a CSR instruction into the pipeline before it has committed.
+      i_csr_alone:   assert (!(m.valid && (m.cls == rvp_pkg::CLS_CSR)) || !e.valid);
+      i_csr_alone_w: assert (!(w.valid && (w.cls == rvp_pkg::CLS_CSR)) || (!e.valid && !m.valid));
+      i_e_csr_ct:    assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_CSR)) || (e.ctrl.ct == rvp_pkg::CT_NONE));
       // A multiply or divide is an ordinary instruction, and exists only with the unit.
       i_md_class:    assert (!(e.valid && e.ctrl.md) || (EXT_M && (e.ctrl.cls == rvp_pkg::CLS_ORDINARY) &&
                              (e.ctrl.ct == rvp_pkg::CT_NONE)));
@@ -376,8 +408,10 @@ module core_props (
 `ifdef PROPS_PC
   // --- PC chain -------------------------------------------------------------------------------
   // p_pc: the PC of every record is the next PC of the record before it, and that of the first
-  // record is RESET_PC. This is "pc_fwd" without its bound; until M3 there are no interrupts,
-  // so there is no exception to it. p_order: records are numbered without a gap.
+  // record is RESET_PC. This is "pc_fwd" without its bound. p_irq_pc: an interrupt entry saves
+  // exactly the PC that the next record would have had, and the record after it is the one at
+  // the vector. Together: no instruction is lost or executed twice around an interrupt.
+  // p_order: records are numbered without a gap.
   logic [31:0] c_next;
   logic [63:0] c_order;
 
@@ -388,6 +422,8 @@ module core_props (
     end else if (rvfi_valid) begin
       c_next  <= rvfi_pc_wdata;
       c_order <= c_order + 64'd1;
+    end else if (rvfi_ext_irq_valid) begin
+      c_next  <= {rvfi_csr_mtvec_rdata[31:2], 2'b00};
     end
   end
 
@@ -403,6 +439,7 @@ module core_props (
   always @(posedge clk_i) begin
     if (rst_ni) begin
       p_pc:       assert (!rvfi_valid || (rvfi_pc_rdata == c_next));
+      p_irq_pc:   assert (!rvfi_ext_irq_valid || (!rvfi_valid && (rvfi_csr_mepc_wdata == c_next)));
       p_order:    assert (!rvfi_valid || (rvfi_order == c_order));
       i_order:    assert (\dut.u_rvfi.order_q == c_order);
       i_c_align:  assert (c_next[1:0] == 2'b00);
@@ -447,11 +484,11 @@ module core_props (
       p_nferr:  assert (!(rvfi_valid && (rvfi_pc_rdata == {a_addr, 2'b00}) && !a_err) ||
                         !rvfi_mem_fault || (rvfi_mem_fault_rmask != '0) || (rvfi_mem_fault_wmask != '0));
       i_e_word: assert (!(e.valid && (e.pc == a_addr)) || ((er_insn == a_seen) &&
-                        (a_err == ((e.ctrl.cls == rvp_pkg::CLS_EXC) && (e.cause == rvp_pkg::CAUSE_INSN_FAULT)))));
+                        (e_irq || (a_err == ((e.ctrl.cls == rvp_pkg::CLS_EXC) && (e.cause == rvp_pkg::CAUSE_INSN_FAULT))))));
       i_m_word: assert (!(m.valid && (m.pc == a_addr)) || ((mr.insn == a_seen) &&
-                        (a_err == ((m.cls == rvp_pkg::CLS_EXC) && (m.cause == rvp_pkg::CAUSE_INSN_FAULT)))));
+                        (m_irq || (a_err == ((m.cls == rvp_pkg::CLS_EXC) && (m.cause == rvp_pkg::CAUSE_INSN_FAULT))))));
       i_w_word: assert (!(w.valid && (w.pc == a_addr)) || ((wr.insn == a_seen) &&
-                        (a_err == ((w.cls == rvp_pkg::CLS_EXC) && (w.cause == rvp_pkg::CAUSE_INSN_FAULT)))));
+                        (w_irq || (a_err == ((w.cls == rvp_pkg::CLS_EXC) && (w.cause == rvp_pkg::CAUSE_INSN_FAULT))))));
     end
   end
 `endif
@@ -515,7 +552,8 @@ module core_props (
                            !((m.cls == rvp_pkg::CLS_EXC) && ((m.cause == rvp_pkg::CAUSE_LOAD_FAULT) ||
                                                              (m.cause == rvp_pkg::CAUSE_STORE_FAULT)))));
       i_e_cause:   assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_EXC)) ||
-                           ((e.cause == rvp_pkg::CAUSE_INSN_FAULT) || (e.cause == rvp_pkg::CAUSE_ILLEGAL)));
+                           ((e.cause == rvp_pkg::CAUSE_INSN_FAULT) || (e.cause == rvp_pkg::CAUSE_ILLEGAL) ||
+                            (e.cause == rvp_pkg::CAUSE_BREAKPOINT) || (e.cause == rvp_pkg::CAUSE_ECALL_M)));
       i_w_access:  assert (!(w.valid && !d_done_q) || ((wr.rmask == '0) && (wr.wmask == '0)));
     end
   end
@@ -524,8 +562,23 @@ module core_props (
 `ifdef PROPS_TRAP
   // --- What may retire without a trap ---------------------------------------------------------
   // p_complete: a word that is not an instruction of this configuration never retires without
-  // a trap. The list is written from section 3.1 and does not use the decoder. For TINY it
-  // contains the rule on x16 to x31.
+  // a trap. The list is written from sections 3.1 and 3.2 and does not use the decoder. For
+  // TINY it contains the rule on x16 to x31. ECALL and EBREAK are not on it: they always trap.
+  function automatic logic csr_there(input logic [11:0] a);
+    csr_there = (a == 12'h300) || (a == 12'h301) || (a == 12'h304) || (a == 12'h305) || (a == 12'h310) ||
+                (a == 12'h320) || ((a >= 12'h323) && (a <= 12'h33F)) || ((a >= 12'h340) && (a <= 12'h344)) ||
+                (a == 12'hB00) || ((a >= 12'hB02) && (a <= 12'hB1F)) || (a == 12'hB80) ||
+                ((a >= 12'hB82) && (a <= 12'hB9F)) || ((a >= 12'hF11) && (a <= 12'hF15));
+  endfunction
+  function automatic logic is_csr(input logic [31:0] i);
+    is_csr = (i[6:0] == 7'b1110011) && (i[13:12] != 2'd0);
+  endfunction
+  function automatic logic csr_writes(input logic [31:0] i);
+    csr_writes = (i[13:12] == 2'd1) || (i[19:15] != 5'd0);
+  endfunction
+  function automatic logic is_env(input logic [31:0] i);
+    is_env = (i == 32'h0000_0073) || (i == 32'h0010_0073);
+  endfunction
   function automatic logic supported(input logic [31:0] i);
     logic [2:0] f3;
     logic       reads2, reads1, writes;
@@ -543,32 +596,42 @@ module core_props (
                               (EXT_M && (i[31:25] == 7'd1)) ||                             // M extension
                               ((i[31:25] == 7'b0100000) && ((f3 == 3'd0) || (f3 == 3'd5)));
       7'b0001111: supported = (f3 <= 3'd1);                                                // FENCE FENCE.I
+      7'b1110011: supported = is_csr(i) ? (csr_there(i[31:20]) && !(csr_writes(i) && (i[31:28] == 4'hF))) :
+                              ((i == 32'h3020_0073) || (i == 32'h1050_0073));              // MRET WFI
       default:    supported = 1'b0;
     endcase
     reads2 = (i[6:0] == 7'b0110011) || (i[6:0] == 7'b0100011) || (i[6:0] == 7'b1100011);
-    reads1 = reads2 || (i[6:0] == 7'b0010011) || (i[6:0] == 7'b0000011) || (i[6:0] == 7'b1100111);
+    reads1 = reads2 || (i[6:0] == 7'b0010011) || (i[6:0] == 7'b0000011) || (i[6:0] == 7'b1100111) ||
+             (is_csr(i) && !i[14]);
     writes = (i[6:0] != 7'b0100011) && (i[6:0] != 7'b1100011) && (i[6:0] != 7'b0001111);
     if (RV32E && ((reads2 && i[24]) || (reads1 && i[19]) || (writes && i[11]))) supported = 1'b0;
   endfunction
 
+  // A fetch that failed enters the FIFO as the word 0, which is not a supported instruction.
+  for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_err_word
+    always @(posedge clk_i) begin
+      if (rst_ni) i_err_word: assert (!\dut.u_fetch.err_q [i] || (\dut.u_fetch.word_q [32*i +: 32] == 32'd0));
+    end
+  end
   always @(posedge clk_i) begin
     if (rst_ni) begin
       p_complete:  assert (!rvfi_valid || rvfi_trap || supported(rvfi_insn));
       p_trap_rd:   assert (!(rvfi_valid && rvfi_trap) || (rvfi_rd_addr == 5'd0));
       p_intr:      assert (!rvfi_valid || (rvfi_intr == t_last));
-      i_e_support: assert (!e.valid || (supported(er_insn) ||
-                           ((e.ctrl.cls == rvp_pkg::CLS_EXC) && ((e.cause == rvp_pkg::CAUSE_ILLEGAL) ||
-                                                                 (e.cause == rvp_pkg::CAUSE_INSN_FAULT)))));
-      i_e_illegal: assert (!(e.valid && supported(er_insn)) ||
-                           !((e.ctrl.cls == rvp_pkg::CLS_EXC) && (e.cause == rvp_pkg::CAUSE_ILLEGAL)));
-      i_m_support: assert (!m.valid || supported(mr.insn) || (m.cls == rvp_pkg::CLS_EXC));
-      i_w_support: assert (!w.valid || supported(wr.insn) || (w.cls == rvp_pkg::CLS_EXC));
-      // p_illegal: cause 2 goes with exactly the words that are not supported and were fetched
-      // without an error.
+      i_e_support: assert (!e.valid || e_irq || supported(er_insn) ||
+                           ((e.ctrl.cls == rvp_pkg::CLS_EXC) &&
+                            ((e.cause == rvp_pkg::CAUSE_INSN_FAULT) ||
+                             (e.cause == (is_env(er_insn) ? (er_insn[20] ? rvp_pkg::CAUSE_BREAKPOINT : rvp_pkg::CAUSE_ECALL_M)
+                                                          : rvp_pkg::CAUSE_ILLEGAL)))));
+      i_e_illegal: assert (!(e.valid && supported(er_insn)) || (e.ctrl.cls != rvp_pkg::CLS_EXC));
+      i_m_support: assert (!m.valid || supported(mr.insn) || m_irq || (m.cls == rvp_pkg::CLS_EXC));
+      i_w_support: assert (!w.valid || supported(wr.insn) || w_irq || (w.cls == rvp_pkg::CLS_EXC));
+      // p_illegal: cause 2 goes with exactly the words that are not supported, are not ECALL or
+      // EBREAK and were fetched without an error.
       p_illegal_w: assert (!(w.valid && (w.cls == rvp_pkg::CLS_EXC) && (w.cause == rvp_pkg::CAUSE_ILLEGAL)) ||
-                           !supported(wr.insn));
+                           (!supported(wr.insn) && !is_env(wr.insn)));
       i_illegal_m: assert (!(m.valid && (m.cls == rvp_pkg::CLS_EXC) && (m.cause == rvp_pkg::CAUSE_ILLEGAL)) ||
-                           !supported(mr.insn));
+                           (!supported(mr.insn) && !is_env(mr.insn)));
     end
   end
 
@@ -597,25 +660,437 @@ module core_props (
                          ((rvfi_rd_addr == 5'd0) && no_access && (rvfi_pc_wdata == rvfi_pc_rdata + 32'd4)));
       p_fencei:  assert (!fi_q || (!e.valid && !m.valid && !w.valid && (f_count == '0) &&
                                    (8'(f_out) - 8'(f_disc) == 8'(fi_new_q))));
-      i_e_fence: assert (!(e.valid && is_fence(er_insn)) || (e.ctrl.cls == rvp_pkg::CLS_EXC) ||
+      i_e_fence: assert (!(e.valid && is_fence(er_insn)) || (e.ctrl.cls == rvp_pkg::CLS_EXC) || e_irq ||
                          ((e.ctrl.cls == (er_insn[12] ? rvp_pkg::CLS_FENCEI : rvp_pkg::CLS_ORDINARY)) &&
                           (e.rd == 5'd0) && (e.ctrl.ct == rvp_pkg::CT_NONE)));
-      i_m_fence: assert (!(m.valid && is_fence(mr.insn)) || (m.cls == rvp_pkg::CLS_EXC) ||
+      i_m_fence: assert (!(m.valid && is_fence(mr.insn)) || (m.cls == rvp_pkg::CLS_EXC) || m_irq ||
                          ((m.cls == (mr.insn[12] ? rvp_pkg::CLS_FENCEI : rvp_pkg::CLS_ORDINARY)) &&
                           (m.rd == 5'd0) && (mr.next_pc == m.pc + 30'd1)));
-      i_w_fence: assert (!(w.valid && is_fence(wr.insn)) || (w.cls == rvp_pkg::CLS_EXC) ||
+      i_w_fence: assert (!(w.valid && is_fence(wr.insn)) || (w.cls == rvp_pkg::CLS_EXC) || w_irq ||
                          ((w.cls == (wr.insn[12] ? rvp_pkg::CLS_FENCEI : rvp_pkg::CLS_ORDINARY)) &&
                           (w.rd == 5'd0) && (wr.next_pc == w.pc + 30'd1)));
     end
   end
 
-  logic t_last;                    // the last record was a trap
+  logic t_last;                    // the last event was a trap entry of either kind
   always_ff @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni)         t_last <= 1'b0;
-    else if (rvfi_valid) t_last <= rvfi_trap;
+    if (!rst_ni)                 t_last <= 1'b0;
+    else if (rvfi_valid)         t_last <= rvfi_trap;
+    else if (rvfi_ext_irq_valid) t_last <= 1'b1;
   end
   (* hierconn *) wire \dut.u_rvfi.intr_q ;
   always @(posedge clk_i) if (rst_ni) i_intr: assert (\dut.u_rvfi.intr_q == t_last);
+`endif
+
+`ifdef PROPS_CSR
+  // --- CSR state, exceptions and interrupts against a reference model -------------------------
+  // The model below holds the CSR state of section 3.2 and changes it on every record and every
+  // interrupt entry as sections 3.2 to 3.4 say. It sees the instruction word, the PC, the
+  // operand and the fault flags of the record, and the interrupt inputs; it does not look into
+  // the core. p_s_*: the core's state equals the model's in every cycle, so every CSR read and
+  // every effect of a write, a trap entry and MRET is the specified one. p_n_*, p_rd: each
+  // record shows the change its instruction made and the value it read.
+  logic        s_mie, s_mpie, n_mie, n_mpie;               // mstatus
+  logic [2:0]  s_en, n_en, s_ip;                           // external, timer, software
+  logic [31:2] s_tvec, n_tvec, s_epc, n_epc;
+  logic [31:0] s_scratch, n_scratch, s_tval, n_tval;
+  logic [5:0]  s_cause, n_cause;                           // interrupt, code
+  logic        s_cy, n_cy, s_ir, n_ir;                     // mcountinhibit
+  logic [63:0] s_cycle, n_cycle, s_inst, n_inst;
+  logic        s_wr_cycle, s_wr_inst;                      // this record writes the counter
+
+  logic [31:0] s_old, s_opnd, s_new;
+  logic [11:0] s_addr;
+  assign s_addr = rvfi_insn[31:20];
+
+  always @* begin
+    s_old = 32'd0;                                         // the many registers that read 0
+    case (s_addr)
+      12'h300: s_old = 32'h0000_1800 + (s_mpie ? 32'd128 : 32'd0) + (s_mie ? 32'd8 : 32'd0);
+      12'h301: s_old = 32'h4000_0000 + (RV32E ? 32'h10 : 32'h100) + (EXT_M ? 32'h1000 : 32'd0);
+      12'h304: s_old = (s_en[2] ? 32'd2048 : 32'd0) + (s_en[1] ? 32'd128 : 32'd0) + (s_en[0] ? 32'd8 : 32'd0);
+      12'h305: s_old = {s_tvec, 2'b00};
+      12'h320: s_old = (s_ir ? 32'd4 : 32'd0) + (s_cy ? 32'd1 : 32'd0);
+      12'h340: s_old = s_scratch;
+      12'h341: s_old = {s_epc, 2'b00};
+      12'h342: s_old = {s_cause[5], 26'd0, s_cause[4:0]};
+      12'h343: s_old = s_tval;
+      12'h344: s_old = (s_ip[2] ? 32'd2048 : 32'd0) + (s_ip[1] ? 32'd128 : 32'd0) + (s_ip[0] ? 32'd8 : 32'd0);
+      12'hB00: s_old = s_cycle[31:0];
+      12'hB80: s_old = s_cycle[63:32];
+      12'hB02: s_old = s_inst[31:0];
+      12'hB82: s_old = s_inst[63:32];
+      12'hF13: s_old = 32'd1;
+      default: ;
+    endcase
+    s_opnd = rvfi_insn[14] ? 32'(rvfi_insn[19:15]) : (rvfi_insn[19:15] == 5'd0) ? 32'd0 : rvfi_rs1_rdata;
+    s_new  = (rvfi_insn[13:12] == 2'd1) ? s_opnd :
+             (rvfi_insn[13:12] == 2'd2) ? (s_old | s_opnd) : (s_old & ~s_opnd);
+  end
+
+  // The cause and mtval that section 3.3 gives a record that traps.
+  function automatic logic [31:0] data_addr(input logic [31:0] i, input logic [31:0] rs1);
+    data_addr = rs1 + (i[5] ? {{20{i[31]}}, i[31:25], i[11:7]} : {{20{i[31]}}, i[31:20]});
+  endfunction
+  function automatic logic [31:0] ct_target(input logic [31:0] i, input logic [31:0] pc, input logic [31:0] rs1);
+    ct_target = !i[2] ? pc  + {{20{i[31]}}, i[7], i[30:25], i[11:8], 1'b0} :
+                i[3]  ? pc  + {{12{i[31]}}, i[19:12], i[20], i[30:21], 1'b0} :
+                        ((rs1 + {{20{i[31]}}, i[31:20]}) & 32'hFFFF_FFFE);
+  endfunction
+  function automatic logic is_ct(input logic [31:0] i);
+    is_ct = (i[6:5] == 2'b11) && (i[6:0] != 7'b1110011);
+  endfunction
+  function automatic logic is_data(input logic [31:0] i);
+    is_data = (i[6:0] == 7'b0000011) || (i[6:0] == 7'b0100011);
+  endfunction
+  logic [4:0]  t_cause;
+  logic [31:0] t_val, t_rs1;
+  assign t_rs1 = (rvfi_insn[19:15] == 5'd0) ? 32'd0 : rvfi_rs1_rdata;
+  always @* begin
+    if (rvfi_mem_fault && (rvfi_mem_fault_rmask == 4'd0) && (rvfi_mem_fault_wmask == 4'd0)) begin
+      t_cause = 5'd1;  t_val = rvfi_pc_rdata;
+    end else if (rvfi_insn == 32'h0000_0073) begin
+      t_cause = 5'd11; t_val = 32'd0;
+    end else if (rvfi_insn == 32'h0010_0073) begin
+      t_cause = 5'd3;  t_val = rvfi_pc_rdata;
+    end else if (!supported(rvfi_insn)) begin
+      t_cause = 5'd2;  t_val = rvfi_insn;
+    end else if (rvfi_insn[6]) begin
+      t_cause = 5'd0;  t_val = ct_target(rvfi_insn, rvfi_pc_rdata, t_rs1);
+    end else begin
+      t_cause = (rvfi_insn[5] ? 5'd6 : 5'd4) + (rvfi_mem_fault ? 5'd1 : 5'd0);
+      t_val   = data_addr(rvfi_insn, t_rs1);
+    end
+  end
+
+  logic ct_bit1, misaligned;
+  logic [31:0] t_target, t_addr;
+  assign t_target   = ct_target(rvfi_insn, rvfi_pc_rdata, t_rs1);
+  assign t_addr     = data_addr(rvfi_insn, t_rs1);
+  assign ct_bit1    = t_target[1];
+  assign misaligned = (rvfi_insn[13:12] == 2'd1) ? t_addr[0] : (rvfi_insn[13:12] == 2'd2) && (t_addr[1:0] != 2'd0);
+
+  always @* begin
+    {n_mie, n_mpie, n_en, n_tvec, n_epc} = {s_mie, s_mpie, s_en, s_tvec, s_epc};
+    {n_scratch, n_tval, n_cause, n_cy, n_ir} = {s_scratch, s_tval, s_cause, s_cy, s_ir};
+    n_cycle = s_cy ? s_cycle : s_cycle + 64'd1;
+    n_inst  = (rvfi_valid && !rvfi_trap && !s_ir) ? s_inst + 64'd1 : s_inst;
+    s_wr_cycle = 1'b0;
+    s_wr_inst  = 1'b0;
+    if (rvfi_ext_irq_valid || (rvfi_valid && rvfi_trap)) begin
+      n_mpie  = s_mie;
+      n_mie   = 1'b0;
+      n_epc   = rvfi_pc_rdata[31:2];
+      n_cause = rvfi_ext_irq_valid ? {1'b1, rvfi_ext_irq_cause} : {1'b0, t_cause};
+      n_tval  = rvfi_ext_irq_valid ? 32'd0 : t_val;
+    end else if (rvfi_valid && (rvfi_insn == 32'h3020_0073)) begin
+      n_mie  = s_mpie;
+      n_mpie = 1'b1;
+    end else if (rvfi_valid && is_csr(rvfi_insn) && csr_writes(rvfi_insn)) begin
+      case (s_addr)
+        12'h300: {n_mpie, n_mie} = {s_new[7], s_new[3]};
+        12'h304: n_en      = {s_new[11], s_new[7], s_new[3]};
+        12'h305: n_tvec    = s_new[31:2];
+        12'h320: {n_ir, n_cy} = {s_new[2], s_new[0]};
+        12'h340: n_scratch = s_new;
+        12'h341: n_epc     = s_new[31:2];
+        12'h342: n_cause   = {s_new[31], s_new[4:0]};
+        12'h343: n_tval    = s_new;
+        12'hB00: begin n_cycle = {s_cycle[63:32], s_new}; s_wr_cycle = 1'b1; end
+        12'hB80: begin n_cycle = {s_new, s_cycle[31:0]};  s_wr_cycle = 1'b1; end
+        12'hB02: begin n_inst  = {s_inst[63:32], s_new};  s_wr_inst  = 1'b1; end
+        12'hB82: begin n_inst  = {s_new, s_inst[31:0]};   s_wr_inst  = 1'b1; end
+        default: ;
+      endcase
+    end
+  end
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      {s_mie, s_mpie, s_en, s_tvec, s_epc, s_ip} <= '0;
+      {s_scratch, s_tval, s_cause, s_cy, s_ir}   <= '0;
+      {s_cycle, s_inst} <= '0;
+    end else begin
+      {s_mie, s_mpie, s_en, s_tvec, s_epc}     <= {n_mie, n_mpie, n_en, n_tvec, n_epc};
+      {s_scratch, s_tval, s_cause, s_cy, s_ir} <= {n_scratch, n_tval, n_cause, n_cy, n_ir};
+      {s_cycle, s_inst} <= {n_cycle, n_inst};
+      s_ip <= {irq_ext, irq_timer, irq_soft};
+    end
+  end
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      p_s_mstatus:  assert (rvfi_csr_mstatus_rdata  == {19'd0, 2'b11, 3'd0, s_mpie, 3'd0, s_mie, 3'd0});
+      p_s_misa:     assert (rvfi_csr_misa_rdata     == 32'h4000_0000 + (RV32E ? 32'h10 : 32'h100) + (EXT_M ? 32'h1000 : 32'd0));
+      p_s_mie:      assert (rvfi_csr_mie_rdata      == {20'd0, s_en[2], 3'd0, s_en[1], 3'd0, s_en[0], 3'd0});
+      p_s_mip:      assert (rvfi_csr_mip_rdata      == {20'd0, s_ip[2], 3'd0, s_ip[1], 3'd0, s_ip[0], 3'd0});
+      p_s_mtvec:    assert (rvfi_csr_mtvec_rdata    == {s_tvec, 2'b00});
+      p_s_mscratch: assert (rvfi_csr_mscratch_rdata == s_scratch);
+      p_s_mepc:     assert (rvfi_csr_mepc_rdata     == {s_epc, 2'b00});
+      p_s_mcause:   assert (rvfi_csr_mcause_rdata   == {s_cause[5], 26'd0, s_cause[4:0]});
+      p_s_mtval:    assert (rvfi_csr_mtval_rdata    == s_tval);
+      p_s_inhibit:  assert (rvfi_csr_mcountinhibit_rdata == {29'd0, s_ir, 1'b0, s_cy});
+      p_s_mcycle:   assert (rvfi_csr_mcycle_rdata   == s_cycle);
+      p_s_minstret: assert (rvfi_csr_minstret_rdata == s_inst);
+      if (rvfi_valid) begin
+        p_n_mstatus:  assert (rvfi_csr_mstatus_wdata  == {19'd0, 2'b11, 3'd0, n_mpie, 3'd0, n_mie, 3'd0});
+        p_n_misa_mip: assert ((rvfi_csr_misa_wdata == rvfi_csr_misa_rdata) && (rvfi_csr_mip_wdata == rvfi_csr_mip_rdata));
+        p_n_mie:      assert (rvfi_csr_mie_wdata      == {20'd0, n_en[2], 3'd0, n_en[1], 3'd0, n_en[0], 3'd0});
+        p_n_mtvec:    assert (rvfi_csr_mtvec_wdata    == {n_tvec, 2'b00});
+        p_n_mscratch: assert (rvfi_csr_mscratch_wdata == n_scratch);
+        p_n_mepc:     assert (rvfi_csr_mepc_wdata     == {n_epc, 2'b00});
+        p_n_mcause:   assert (rvfi_csr_mcause_wdata   == {n_cause[5], 26'd0, n_cause[4:0]});
+        p_n_mtval:    assert (rvfi_csr_mtval_wdata    == n_tval);
+        p_n_inhibit:  assert (rvfi_csr_mcountinhibit_wdata == {29'd0, n_ir, 1'b0, n_cy});
+        p_n_mcycle:   assert (rvfi_csr_mcycle_wdata   == (s_wr_cycle ? n_cycle : s_cycle));
+        p_n_minstret: assert (rvfi_csr_minstret_wdata == (s_wr_inst ? n_inst : s_inst));
+        // The value read. A trapping one writes no register (p_trap_rd).
+        p_rd:         assert (!(is_csr(rvfi_insn) && !rvfi_trap) ||
+                              ((rvfi_rd_addr == rvfi_insn[11:7]) &&
+                               (rvfi_rd_wdata == ((rvfi_insn[11:7] == 5'd0) ? 32'd0 : s_old))));
+        // Where execution goes on. The record after it is p_pc's business.
+        p_vector:     assert (!rvfi_trap || (rvfi_pc_wdata == {s_tvec, 2'b00}));
+        p_mret:       assert (rvfi_trap || (rvfi_insn != 32'h3020_0073) ||
+                              ((rvfi_pc_wdata == {s_epc, 2'b00}) && (rvfi_rd_addr == 5'd0) && no_access));
+        p_plain:      assert (rvfi_trap || !(is_csr(rvfi_insn) || (rvfi_insn == 32'h1050_0073)) ||
+                              ((rvfi_pc_wdata == rvfi_pc_rdata + 32'd4) && no_access &&
+                               ((rvfi_insn != 32'h1050_0073) || (rvfi_rd_addr == 5'd0))));
+        p_env:        assert (!is_env(rvfi_insn) || rvfi_trap);
+        // Only a misaligned target or data address or a bus error makes a supported instruction
+        // trap. So a write to a register that ignores writes does not.
+        p_no_trap:    assert (!(rvfi_trap && supported(rvfi_insn) && !rvfi_mem_fault) ||
+                              (is_ct(rvfi_insn) && ct_bit1) || (is_data(rvfi_insn) && misaligned));
+      end
+    end
+  end
+
+  // What the class and the fields of an instruction in EX, MEM and WB have to do with its word.
+  function automatic logic [2:0] cls_of(input logic [31:0] i);
+    cls_of = (i[6:0] == 7'b0000011) ? rvp_pkg::CLS_LOAD : (i[6:0] == 7'b0100011) ? rvp_pkg::CLS_STORE :
+             is_csr(i) ? rvp_pkg::CLS_CSR : (i == 32'h3020_0073) ? rvp_pkg::CLS_MRET :
+             ((i[6:0] == 7'b0001111) && i[12]) ? rvp_pkg::CLS_FENCEI : rvp_pkg::CLS_ORDINARY;
+  endfunction
+  function automatic logic [1:0] csr_op_of(input logic [31:0] i);
+    csr_op_of = !csr_writes(i) ? 2'd0 : i[13:12];
+  endfunction
+  // Fits a carrier's cause and mtval field to its instruction. A data access fault is only
+  // known in WB.
+  function automatic logic exc_fits(input logic [31:0] i, input logic [31:0] pc, input logic [31:0] rs1,
+                                    input logic [4:0] cause, input logic [31:0] val, input logic access);
+    logic mis;
+    mis = (i[13:12] == 2'd1) ? val[0] : (i[13:12] == 2'd2) && (val[1:0] != 2'd0);
+    case (cause)
+      5'd0:    exc_fits = is_ct(i) && supported(i) && (val == ct_target(i, pc, rs1)) && val[1] && !access;
+      5'd1:    exc_fits = (i == 32'd0) && !access;
+      5'd2:    exc_fits = !supported(i) && !is_env(i) && (val == i) && !access;
+      5'd3:    exc_fits = (i == 32'h0010_0073) && !access;
+      5'd4:    exc_fits = (i[6:0] == 7'b0000011) && supported(i) && (val == data_addr(i, rs1)) && mis && !access;
+      5'd5:    exc_fits = (i[6:0] == 7'b0000011) && supported(i) && (val == data_addr(i, rs1)) && access;
+      5'd6:    exc_fits = (i[6:0] == 7'b0100011) && supported(i) && (val == data_addr(i, rs1)) && mis && !access;
+      5'd7:    exc_fits = (i[6:0] == 7'b0100011) && supported(i) && (val == data_addr(i, rs1)) && access;
+      5'd11:   exc_fits = (i == 32'h0000_0073) && !access;
+      default: exc_fits = 1'b0;
+    endcase
+  endfunction
+  function automatic logic [31:0] rs1_of(input logic [31:0] i, input logic [31:0] v);
+    rs1_of = (i[19:15] == 5'd0) ? 32'd0 : v;
+  endfunction
+
+  logic e_plain, m_plain, w_plain;      // neither kind of carrier
+  assign e_plain = e.valid && !e_irq && (e.ctrl.cls != rvp_pkg::CLS_EXC);
+  assign m_plain = m.valid && !m_irq && (m.cls != rvp_pkg::CLS_EXC);
+  assign w_plain = w.valid && !w_irq && (w.cls != rvp_pkg::CLS_EXC);
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_e_cls:   assert (!e_plain || (e.ctrl.cls == cls_of(er_insn)));
+      i_m_cls:   assert (!m_plain || (m.cls == cls_of(mr.insn)));
+      i_w_cls:   assert (!w_plain || (w.cls == cls_of(wr.insn)));
+      i_e_rd:    assert (!(e_plain && is_csr(er_insn)) || (e.rd == er_insn[11:7]));
+      i_m_rd:    assert (!(m_plain && is_csr(mr.insn)) || (m.rd == mr.insn[11:7]));
+      i_w_rd:    assert (!(w_plain && is_csr(wr.insn)) || (w.rd == wr.insn[11:7]));
+      i_e_nord:  assert (!(e_plain && (er_insn == 32'h1050_0073)) || (e.rd == 5'd0));
+      i_m_nord:  assert (!(m_plain && (mr.insn == 32'h1050_0073)) || (m.rd == 5'd0));
+      i_w_nord:  assert (!(w_plain && (wr.insn == 32'h1050_0073)) || (w.rd == 5'd0));
+      i_e_ct:    assert (!e_plain || ((e.ctrl.ct != rvp_pkg::CT_NONE) == is_ct(er_insn)));
+      i_e_ctk:   assert (!(e_plain && is_ct(er_insn)) ||
+                         (e.ctrl.ct == (!er_insn[2] ? rvp_pkg::CT_BRANCH : er_insn[3] ? rvp_pkg::CT_JAL : rvp_pkg::CT_JALR)));
+      // rs1 of what uses it here: loads, stores, JALR, and CSR instructions with a register
+      i_e_rs1:   assert (!(e_plain && ((er_insn[6:0] == 7'b0000011) || (er_insn[6:0] == 7'b0100011) ||
+                                       (er_insn[6:0] == 7'b1100111) || is_csr(er_insn))) ||
+                         (e.rs1 == ((is_csr(er_insn) && er_insn[14]) ? 5'd0 : er_insn[19:15])));
+      i_e_add:   assert (!(e_plain && ((er_insn[6:0] == 7'b0000011) || (er_insn[6:0] == 7'b0100011) || is_csr(er_insn))) ||
+                         ((e.ctrl.alu_op == rvp_pkg::ALU_ADD) && (e.ctrl.opa_sel == rvp_pkg::OPA_RS1) &&
+                          (e.ctrl.opb_sel == rvp_pkg::OPB_IMM) && !e.ctrl.md));
+      i_e_imm:   assert (!e_plain ||
+                         (e.imm + 32'd0 == (is_csr(er_insn) ? (er_insn[14] ? 32'(er_insn[19:15]) : 32'd0) :
+                          ((er_insn[6:0] == 7'b0000011) || (er_insn[6:0] == 7'b0100011)) ? data_addr(er_insn, 32'd0) :
+                          (er_insn[6:0] == 7'b1100111) ? {{20{er_insn[31]}}, er_insn[31:20]} :
+                          is_ct(er_insn) ? ct_target(er_insn, 32'd0, 32'd0) : e.imm)));
+      i_e_size:  assert (!(e_plain && is_data(er_insn)) || (e.ctrl.funct3 == er_insn[14:12]));
+      i_e_csr:   assert (!(e_plain && is_csr(er_insn)) ||
+                         ((e.csr.addr == er_insn[31:20]) && (e.csr.op == csr_op_of(er_insn))));
+      i_m_csr:   assert (!(m_plain && is_csr(mr.insn)) ||
+                         ((m.csr.addr == mr.insn[31:20]) && (m.csr.op == csr_op_of(mr.insn)) &&
+                          (m.result == (mr.insn[14] ? 32'(mr.insn[19:15]) : rs1_of(mr.insn, mr.rs1_val)))));
+      i_w_csr:   assert (!(w_plain && is_csr(wr.insn)) ||
+                         ((w.csr.addr == wr.insn[31:20]) && (w.csr.op == csr_op_of(wr.insn)) &&
+                          (w.result == (wr.insn[14] ? 32'(wr.insn[19:15]) : rs1_of(wr.insn, wr.rs1_val)))));
+      i_m_addr:  assert (!m_mem || (m.result == data_addr(mr.insn, rs1_of(mr.insn, mr.rs1_val))));
+      i_m_next:  assert (!(m_plain && !is_ct(mr.insn)) || (mr.next_pc == m.pc + 30'd1));
+      i_w_next:  assert (!(w_plain && !is_ct(wr.insn)) || (wr.next_pc == w.pc + 30'd1));
+      // Exception carriers. In EX these are the ones from ID; their mtval is made from imm.
+      i_e_exc:   assert (!(e.valid && (e.ctrl.cls == rvp_pkg::CLS_EXC)) ||
+                         ((e.cause != 5'd0) && (e.rs1 == 5'd0) && (e.ctrl.alu_op == rvp_pkg::ALU_ADD) &&
+                          (e.ctrl.opa_sel == rvp_pkg::OPA_RS1) && (e.ctrl.opb_sel == rvp_pkg::OPB_IMM) && !e.ctrl.md &&
+                          exc_fits(er_insn, 32'd0, 32'd0, e.cause, e.imm, 1'b0)));
+      i_m_exc:   assert (!(m.valid && (m.cls == rvp_pkg::CLS_EXC)) ||
+                         (exc_fits(mr.insn, {m.pc, 2'b00}, rs1_of(mr.insn, mr.rs1_val), m.cause, m.result, 1'b0)));
+      i_w_exc:   assert (!(w.valid && (w.cls == rvp_pkg::CLS_EXC)) ||
+                         (exc_fits(wr.insn, {w.pc, 2'b00}, rs1_of(wr.insn, wr.rs1_val), w.cause, w.result,
+                                   (wr.rmask != 4'd0) || (wr.wmask != 4'd0))));
+    end
+  end
+
+  // Interrupts (section 3.4). p_irq: at the entry, the interrupt is enabled and was pending in
+  // the cycle the decision was made, and no enabled one of higher priority was. The mip of that
+  // cycle is recorded here, from the interrupt inputs, when an instruction leaves ID.
+  // p_irq_next: if the event before was a CSR instruction or MRET and since the cycle after it
+  // an interrupt has been requested without a break, no instruction completes: the next event
+  // is the interrupt entry.
+  (* hierconn *) wire \dut.ex_adv ;
+  (* hierconn *) wire \dut.mem_wait ;
+  logic [2:0] e_ip, m_ip, w_ip;
+  logic       s_req, g_after, g_all;
+  assign s_req = s_mie && ((s_en & s_ip) != 3'd0);
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      {e_ip, m_ip, w_ip} <= '0;
+      {g_after, g_all}   <= 2'b00;
+    end else begin
+      if (\dut.id_adv )    e_ip <= s_ip;
+      if (\dut.ex_adv )    m_ip <= e_ip;
+      if (!\dut.mem_wait ) w_ip <= m_ip;
+      if (rvfi_valid || rvfi_ext_irq_valid) begin
+        g_after <= rvfi_valid && !rvfi_trap && (is_csr(rvfi_insn) || (rvfi_insn == 32'h3020_0073));
+        g_all   <= 1'b1;
+      end else begin
+        g_all   <= g_all && s_req;
+      end
+    end
+  end
+
+  function automatic logic irq_fits(input logic [4:0] cause, input logic [2:0] en, input logic [2:0] ip);
+    case (cause)
+      5'd11:   irq_fits = en[2] && ip[2];
+      5'd3:    irq_fits = en[0] && ip[0] && !(en[2] && ip[2]);
+      5'd7:    irq_fits = en[1] && ip[1] && !(en[2] && ip[2]) && !(en[0] && ip[0]);
+      default: irq_fits = 1'b0;
+    endcase
+  endfunction
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      p_irq:      assert (!rvfi_ext_irq_valid || (s_mie && irq_fits(rvfi_ext_irq_cause, s_en, w_ip)));
+      p_irq_mip:  assert (!rvfi_ext_irq_valid || (rvfi_ext_irq_mip == {20'd0, w_ip[2], 3'd0, w_ip[1], 3'd0, w_ip[0], 3'd0}));
+      p_irq_next: assert (!(rvfi_valid && g_after && g_all && s_req));
+      i_e_irq:    assert (!(e_irq && !m_fl && !w_fl) || (s_mie && irq_fits(e.cause, s_en, e_ip)));
+      i_m_irq:    assert (!(m_irq && !w_fl) || (s_mie && irq_fits(m.cause, s_en, m_ip)));
+      i_g_e:      assert (!(g_after && g_all && s_req && e.valid) || e_irq || m_fl || w_fl);
+      i_g_m:      assert (!(g_after && g_all && s_req && m.valid) || m_irq);
+      i_mip_e:    assert (\dut.u_rvfi.ex_mip_q  == {20'd0, e_ip[2], 3'd0, e_ip[1], 3'd0, e_ip[0], 3'd0});
+      i_mip_m:    assert (\dut.u_rvfi.mem_mip_q == {20'd0, m_ip[2], 3'd0, m_ip[1], 3'd0, m_ip[0], 3'd0});
+      i_mip_w:    assert (\dut.u_rvfi.wb_mip_q  == {20'd0, w_ip[2], 3'd0, w_ip[1], 3'd0, w_ip[0], 3'd0});
+    end
+  end
+`ifdef PROPS_COVER_CSR
+  // Reachability of what the properties above speak about.
+  logic g_mret, g_req;                 // last event an MRET; a request was visible in the last cycle
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      {g_mret, g_req} <= 2'b00;
+    end else begin
+      if (rvfi_valid || rvfi_ext_irq_valid) g_mret <= rvfi_valid && (rvfi_insn == 32'h3020_0073);
+      g_req <= s_req && !rvfi_ext_irq_valid;
+    end
+  end
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      c_irq_ext:    cover (rvfi_ext_irq_valid && (rvfi_ext_irq_cause == 5'd11) && ((s_en & w_ip) == 3'b111));
+      c_irq_soft:   cover (rvfi_ext_irq_valid && (rvfi_ext_irq_cause == 5'd3)  && ((s_en & w_ip) == 3'b011));
+      c_irq_timer:  cover (rvfi_ext_irq_valid && (rvfi_ext_irq_cause == 5'd7));
+      c_irq_after:  cover (rvfi_ext_irq_valid && g_after && g_all && !g_mret);
+      c_irq_mret:   cover (rvfi_ext_irq_valid && g_after && g_all && g_mret);
+      c_irq_gone:   cover (rvfi_ext_irq_valid && ((s_en & s_ip) == 3'd0));      // dropped after the decision
+      c_req_gone:   cover (g_req && !s_req);                                    // dropped before it
+      c_mret_mie:   cover (rvfi_valid && (rvfi_insn == 32'h3020_0073) && s_mpie && !s_mie);
+      c_csr_absent: cover (rvfi_valid && !rvfi_trap && is_csr(rvfi_insn) && csr_writes(rvfi_insn) && (s_addr == 12'h310));
+      c_csr_back:   cover (rvfi_valid && !rvfi_trap && is_csr(rvfi_insn) && (s_addr == 12'h340) && (rvfi_rd_wdata == 32'hA5C3_0F69));
+      c_csr_ro:     cover (rvfi_valid && rvfi_trap && is_csr(rvfi_insn) && (s_addr == 12'hF13));
+      c_exc_0:      cover (rvfi_valid && rvfi_trap && (t_cause == 5'd0));
+      c_exc_3:      cover (rvfi_valid && rvfi_trap && (t_cause == 5'd3));
+      c_exc_4:      cover (rvfi_valid && rvfi_trap && (t_cause == 5'd4));
+      c_exc_6:      cover (rvfi_valid && rvfi_trap && (t_cause == 5'd6));
+      c_exc_7:      cover (rvfi_valid && rvfi_trap && (t_cause == 5'd7));
+      c_exc_11:     cover (rvfi_valid && rvfi_trap && (t_cause == 5'd11));
+      c_wfi:        cover (rvfi_valid && !rvfi_trap && (rvfi_insn == 32'h1050_0073));
+    end
+  end
+`endif
+  (* hierconn *) wire [31:0] \dut.u_rvfi.ex_mip_q ;
+  (* hierconn *) wire [31:0] \dut.u_rvfi.mem_mip_q ;
+  (* hierconn *) wire [31:0] \dut.u_rvfi.wb_mip_q ;
+`endif
+
+`ifdef PROPS_LAT
+`define PROPS_ZERO_WAIT
+`endif
+`ifdef PROPS_ZERO_WAIT
+  // --- One-cycle memories, for the latency and for the search for seeded interrupt faults -----
+  logic i_rsp_due, d_rsp_due;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) {i_rsp_due, d_rsp_due} <= 2'b00;
+    else         {i_rsp_due, d_rsp_due} <= {imem_req_valid && imem_req_ready, dmem_req_valid && dmem_req_ready};
+  end
+  always @* begin
+    m_ready: assume (imem_req_ready && dmem_req_ready);
+    if (rst_ni) m_rsp: assume ((imem_rsp_valid == i_rsp_due) && (dmem_rsp_valid == d_rsp_due));
+  end
+`endif
+
+`ifdef PROPS_LAT
+  // --- Interrupt latency (section 3.4) --------------------------------------------------------
+  // Assumed: ready is always 1, every response comes in the next cycle, no multiply or divide in
+  // EX. Then a request that stays visible leads to an interrupt entry, in which the fetch
+  // request of the handler goes out, at most 7 cycles after the first cycle it is visible in.
+  always @* if (rst_ni) m_md: assume (!(e.valid && e.ctrl.md));
+
+  (* hierconn *) wire \dut.irq_req ;
+  logic [3:0] l_age;               // cycles since the request became visible, this one not counted
+  logic       l_fetch_q;           // the entry was in the last cycle; its request, held or not
+  logic [31:0] l_vec_q;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni)                                     l_age <= 4'd0;
+    else if (!\dut.irq_req || rvfi_ext_irq_valid)    l_age <= 4'd0;
+    else if (l_age != 4'd15)                         l_age <= l_age + 4'd1;
+  end
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      p_latency:  assert ((l_age < 4'd7) || !\dut.irq_req || rvfi_ext_irq_valid);
+      // The handler's request is the one presented in the cycle of the entry: with ready always
+      // 1 no earlier request can still be waiting.
+      p_handler:  assert (!rvfi_ext_irq_valid || (imem_req_valid && (imem_req_addr == {rvfi_csr_mtvec_rdata[31:2], 2'b00})));
+      i_out_due:  assert ((i_out <= 8'd1) && (i_rsp_due == (i_out == 8'd1)) && (d_rsp_due == (d_out == 8'd1)));
+      i_no_held:  assert (!\dut.u_fetch.held_q );
+    end
+  end
+`ifdef PROPS_COVER_LAT
+  // Every latency of the table occurs, so 7 is not only a bound but the maximum.
+  for (genvar i = 3; i <= 7; i++) begin : g_lat
+    always @(posedge clk_i) if (rst_ni) c_lat: cover (rvfi_ext_irq_valid && (32'(l_age) == i));
+  end
+`endif
 `endif
 
   // --- The interesting cases can happen (separate cover run) ----------------------------------

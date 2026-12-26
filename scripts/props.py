@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Project-owned properties of rvp_core, by induction (docs/spec.md section 8.4).
+"""Project-owned properties of the core, the timer and the wrapper of the FULL macro, by
+induction (docs/spec.md section 8.4).
 
   props.py [--configs full tiny1 ...] [--groups rtl reg ...] [--jobs N] [--save]
-  props.py --mutants [--jobs N] [--save]
+  props.py --mutants [--only NAME ...] [--jobs N] [--save]
 
 One SBY run in "prove" mode per property group and configuration, and one "cover" run per
 configuration. A group counts as proven only if SBY's base case and induction both pass at the
@@ -31,7 +32,7 @@ CONFIGS = {
     "tiny1": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=1",
     "tiny2": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=2",
 }
-RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_rvfi", "rvp_core"]
+RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_rvfi", "rvp_core"]
 GROUPS = {                            # group: (k, macro)
     "rtl":   (3, "PROPS_RTL"),
     "reg":   (3, "PROPS_REG"),
@@ -39,8 +40,20 @@ GROUPS = {                            # group: (k, macro)
     "insn":  (3, "PROPS_INSN -DPROPS_BUS"),
     "bus":   (3, "PROPS_BUS"),
     "trap":  (3, "PROPS_TRAP -DPROPS_BUS"),
+    "csr":   (3, "PROPS_CSR -DPROPS_TRAP -DPROPS_BUS"),
+    "lat":   (9, "PROPS_LAT"),
     "cover": (26, "PROPS_COVER"),
+    "ccov":  (26, "PROPS_COVER_CSR -DPROPS_CSR -DPROPS_TRAP -DPROPS_BUS"),
+    "lcov":  (26, "PROPS_COVER_LAT -DPROPS_LAT"),
+    "timer": (2, "PROPS_TIMER"),
+    "top":   (3, "PROPS_TOP"),
 }
+# Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
+OTHER = {
+    "timer": ("timer_props", ["rvp_timer"], "full"),
+    "top":   ("top_props", ["rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"], "full"),
+}
+COVERS = ("cover", "ccov", "lcov")
 # name: (file, original text, faulty text, group that has to find it)
 MUTANTS = {
     "fwd_priority":   ("rvp_core", "mem_fwd_src && (exmem_q.rd == idex_q.rs1)", "mem_fwd_src && (exmem_q.rd == idex_q.rs1) && !(wb_fwd_src && (memwb_q.rd == idex_q.rs1))", "reg"),
@@ -63,18 +76,40 @@ MUTANTS = {
     "flush_target":   ("rvp_core", "flush_target = memwb_q.pc + 30'd1;", "flush_target = memwb_q.pc + 30'd2;", "trap"),
     "shift_funct7":   ("rvp_decode", "3'b101:  legal = (funct7 == 7'b0000000) || (funct7 == 7'b0100000);", "3'b101:  legal = 1'b1;", "trap"),
     "e_register":     ("rvp_decode", "(use_rd  && insn_i[11])", "1'b0", "trap"),
+    # CSRs, traps and interrupts
+    "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "csr"),
+    "csr_ro_write":   ("rvp_decode", "legal    = csr_legal;", "legal    = 1'b1;", "trap"),
+    "csr_no_hold":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = load_use_hold;", "csr"),
+    "csr_new_value":  ("rvp_core", "(memwb_q.cls == rvp_pkg::CLS_CSR) ? csr_rdata : memwb_q.result", "memwb_q.result", "csr"),
+    "csr_clear":      ("rvp_csr", "csr_wdata = csr_rdata_o & ~wb_result_i;", "csr_wdata = ~wb_result_i;", "csr"),
+    "trap_mpie":      ("rvp_csr", "mpie_d        = mie_q;", "mpie_d        = 1'b1;", "csr"),
+    "trap_mtval":     ("rvp_csr", "if (trap_irq || (wb_cause_i == rvp_pkg::CAUSE_ECALL_M)) begin", "if (trap_irq) begin", "csr"),
+    "mret_mie":       ("rvp_csr", "mie_d  = mpie_q;", "mie_d  = 1'b1;", "csr"),
+    "inst_on_trap":   ("rvp_csr", "assign retire   = wb_valid_i && !trap;", "assign retire   = wb_valid_i;", "csr"),
+    "cycle_write":    ("rvp_csr", "mcycle_d   = {mcycle_q[63:32], csr_wdata};", "mcycle_d   = {mcycle_q[63:32], csr_wdata + 32'd1};", "csr"),
+    "irq_priority":   ("rvp_csr", "end else if (pend_soft) begin", "end else if (pend_soft && !pend_timer) begin", "csr"),
+    "irq_cause_late": ("rvp_csr", "mcause_code_d = wb_cause_i;", "mcause_code_d = trap_irq ? irq_cause_o : wb_cause_i;", "csr"),
+    "irq_mepc":       ("rvp_csr", "mepc_d        = wb_pc_i;", "mepc_d        = trap_irq ? wb_pc_i + 30'd1 : wb_pc_i;", "pc"),
+    "irq_executes":   ("rvp_core", "if (irq_req) begin", "if (irq_req && (id_ctrl.cls != rvp_pkg::CLS_STORE)) begin", "csr"),
+    "irq_no_flush":   ("rvp_core", "(cls == rvp_pkg::CLS_EXC)    || (cls == rvp_pkg::CLS_IRQ);", "(cls == rvp_pkg::CLS_EXC);", "pc"),
+    "timer_one_late": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q > mtimecmp_q);", "timer"),
+    "time_high_adds": ("rvp_timer", "if (we) mtime_d = {merge(mtime_q[63:32], req_wdata_i, req_strb_i), mtime_q[31:0]};", "if (we) mtime_d[63:32] = merge(mtime_q[63:32], req_wdata_i, req_strb_i);", "timer"),
+    "region_size":    ("rvp_full_top", "(dmem_req_addr_o[31:16] == TIMER_BASE[31:16]);", "(dmem_req_addr_o[31:17] == TIMER_BASE[31:17]);", "top"),
+    "timer_ready":    ("rvp_full_top", "assign core_req_ready   = sel_timer || dmem_req_ready_i;", "assign core_req_ready   = dmem_req_ready_i;", "top"),
+    "merge_source":   ("rvp_full_top", "assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;", "assign core_rsp_err   = tmr_rsp_err || dmem_rsp_err_i;", "top"),
+    "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
 }
 TIMEOUT = 900
-MUTANT_DEPTH = 16
+MUTANT_DEPTH = 24
 
 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full": (63, 105, 70, 82, 73, 88, 17),
-    "tiny1": (57, 83, 64, 74, 67, 82, 17),
-    "tiny2": (58, 84, 65, 76, 68, 83, 17),
-}.items() for g, n in zip(("rtl", "reg", "pc", "insn", "bus", "trap", "cover"), row)}
+    "full": (64, 106, 72, 83, 74, 92, 155, 68, 17, 18, 5, 8, 19),
+    "tiny1": (58, 84, 66, 75, 68, 84, 147, 62, 17, 18, 5),
+    "tiny2": (59, 85, 67, 77, 69, 86, 149, 63, 17, 18, 5),
+}.items() for g, n in zip(("rtl", "reg", "pc", "insn", "bus", "trap", "csr", "lat", "cover", "ccov", "lcov", "timer", "top"), row)}
 
 
 def run(config, group, mutant=None):
@@ -82,7 +117,8 @@ def run(config, group, mutant=None):
     d = ROOT / (f"mutants/{mutant}" if mutant else config)
     d.mkdir(parents=True, exist_ok=True)
     name = f"{group}"
-    files = [REPO / "rtl" / f"{m}.sv" for m in RTL] + [REPO / "tb/bus_checker.sv", REPO / "formal/props/core_props.sv"]
+    top, rtl, _ = OTHER.get(group, ("core_props", RTL, None))
+    files = [REPO / "rtl" / f"{m}.sv" for m in rtl] + [REPO / "tb/bus_checker.sv", REPO / f"formal/props/{top}.sv"]
     src = d / "src"
     src.mkdir(exist_ok=True)
     for f in files:
@@ -94,15 +130,19 @@ def run(config, group, mutant=None):
             raise SystemExit(f"props.py: mutant {mutant}: the text to replace occurs {text.count(old)} times")
         (src / f"{module}.sv").write_text(text.replace(old, new))
         k = MUTANT_DEPTH
-    cover = group == "cover"
+        # An interrupt needs two CSR writes first, so its faults show late. With one-cycle memories
+        # the search is quick, and a counterexample found there is one all the same.
+        if mutant.startswith("irq_") and group != "lat":
+            macro += " -DPROPS_ZERO_WAIT"
+    cover = group in COVERS
     mode = "bmc" if mutant else "cover" if cover else "prove"
     # "check -assert" stops on a wire without a driver, which is what a misspelt
     # hierarchical name would be.
     (d / f"{name}.sby").write_text(
         f"[options]\nmode {mode}\ndepth {k}\n\n[engines]\nsmtbmc boolector\n\n[script]\n"
-        f"read_verilog -formal -sv -DRVP_RVFI -DRVP_ASSERT -D{macro} {CONFIGS[config]} "
+        "read_verilog -formal -sv " + ("" if group in OTHER else "-DRVP_RVFI ") + f"-DRVP_ASSERT -D{macro} {CONFIGS[config]} "
         + " ".join(f.name for f in files)
-        + "\nprep -flatten -nordff -top core_props\ncheck -assert\n"
+        + f"\nprep -flatten -nordff -top {top}\ncheck -assert\n"
         # Cover runs carry no assertion. A mutant has to be found by the properties themselves,
         # so the statements that only help the induction (names starting with i_) are removed.
         + ("chformal -assert -remove\n" if cover else "chformal -assert -remove c:i_* c:*.i_*\n" if mutant else "")
@@ -127,17 +167,20 @@ def main():
     ap.add_argument("--groups", nargs="*", default=list(GROUPS), choices=list(GROUPS))
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "5")))
     ap.add_argument("--mutants", action="store_true")
+    ap.add_argument("--only", nargs="*", default=list(MUTANTS), choices=list(MUTANTS), help="with --mutants: these faults only")
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
     if args.save and not args.mutants and (len(args.configs) < len(CONFIGS) or len(args.groups) < len(GROUPS)):
         raise SystemExit("props.py: --save needs every group and configuration")
+    if args.save and args.mutants and len(args.only) < len(MUTANTS):
+        raise SystemExit("props.py: --save needs every fault")
     head = provenance.rtl_tree()
     lines, bad = [], 0
     if args.mutants:
-        jobs = [("tiny2" if m == "e_register" else "full", v[3], m) for m, v in MUTANTS.items()]
+        jobs = [("tiny2" if m.startswith("e_") else "full", v[3], m) for m, v in MUTANTS.items() if m in args.only]
         lines.append(f"# {'fault':16s} {'group':6s} {'result':8s} first counterexample")
     else:
-        jobs = [(c, g, None) for c in args.configs for g in args.groups]
+        jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c]
         lines.append(f"# {'config':6s} {'group':6s} {'k':>3s} {'statements':>10s} {'result':8s} {'seconds':>7s}")
     with cf.ThreadPoolExecutor(args.jobs) as pool:
         rows = list(pool.map(lambda a: run(*a), jobs))
@@ -153,8 +196,8 @@ def main():
             if verdict == "PASS" and not ok:
                 print(f"   {c}/{g}: {n} statements in the design, {COUNTS.get((c, g))} expected")
             lines.append(f"  {c:6s} {g:6s} {k:3d} {n:>10s} {verdict:8s} {secs:7.0f}")
-            if g == "cover":
-                steps = {m.group(2): int(m.group(1)) for m in re.finditer(r" Reached cover statement in step (\d+) at core_props: (c_\w+)", log)}
+            if g in COVERS:
+                steps = {m.group(2): int(m.group(1)) for m in re.finditer(r" Reached cover statement in step (\d+) at core_props: ([\w.\[\]\\]*c_\w+)", log)}
                 lines.append("#   first step: " + ", ".join(f"{k} {v}" for k, v in sorted(steps.items(), key=lambda t: t[1])))
         if not ok:
             bad += 1
