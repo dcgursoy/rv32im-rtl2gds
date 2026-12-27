@@ -181,3 +181,16 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Caught by:** the test itself, on a hosted runner. A run of the first 200 ns that prints every change of the pins showed the reason.
 - **Why it escaped:** in the RTL and in the netlist without delays all pins change at the same moment. An earlier layout passed with its delays;
   the order in which the pins change depends on the layout.
+
+## 14. A simulation that was killed counted as a fault that was found (2026-12-27, after M8)
+
+- **Symptom:** none in a recorded result. With every simulation killed on purpose, the campaign of the seeded faults reported "found" for the RTL
+  without a fault.
+- **Root cause:** `scripts/faults.py` took every failed run of the directed tests and of the random programs as a hit. A run that is killed because
+  the memory is used up fails too, but no checker has said anything.
+- **Fix:** a layer finds a fault only if one of its checkers has reported it; otherwise the row says "no result".
+- **Caught by:** a review of all scripts for what they make of a killed run, when the memory ceiling (`scripts/limit.sh`) was added. `make limits` has the
+  test.
+- **Recorded results:** not affected. Each of the 38 hits in `results/faults.txt` names the checker that reported it. The layers that use proofs
+  go by the marker files of the prover and were never open to this.
+- **Why it escaped:** the control run without a fault shows false alarms, but nothing was killed in it.

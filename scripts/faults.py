@@ -69,6 +69,14 @@ def noticed_by(out):
     return ", ".join(f"{k} {n}" for k, n in sorted(kinds.items(), key=lambda t: -t[1]))
 
 
+def judged(rows, out, note):
+    """A run that ended without a message of any checker, one that ran out of memory for example, finds nothing."""
+    by = noticed_by(out)
+    if not rows and re.fullmatch(r"(other \d+)?", by):
+        return False, f"no result, runs ended without a message ({by})"
+    return True, f"{note} ({by})"
+
+
 def directed(env, d):
     out = script("sim.sh", ["directed", "--configs", "full"], env, d / "directed.txt")
     m = re.search(r"directed: (\d+) runs, (\d+) failed", out)
@@ -76,8 +84,9 @@ def directed(env, d):
     if not m:
         return False, "no result"
     rows = len(re.findall(r"^(ROW|LATENCY) ", out, re.M))
-    found = int(m.group(2)) > 0 or rows > 0
-    return found, (f"{m.group(2)} of {m.group(1)} runs, {len(tests)} tests ({noticed_by(out)})" if found else "not found")
+    if int(m.group(2)) == 0 and rows == 0:
+        return False, "not found"
+    return judged(rows, out, f"{m.group(2)} of {m.group(1)} runs, {len(tests)} tests")
 
 
 def random_programs(env, d):
@@ -88,7 +97,7 @@ def random_programs(env, d):
             return False, "no result"
         if int(m.group(2)):
             seeds = {int(s) for s in re.findall(r"^FAIL \S+/seed(\d+):", out, re.M)}
-            return True, f"seed {min(seeds)}; {len(seeds)} of the {BATCH} seeds from {first} ({noticed_by(out)})"
+            return judged(0, out, f"seed {min(seeds)}; {len(seeds)} of the {BATCH} seeds from {first}")
     return False, f"not found in {RANDOM_SEEDS} seeds"
 
 
