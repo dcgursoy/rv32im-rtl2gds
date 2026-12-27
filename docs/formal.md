@@ -96,7 +96,7 @@ Where each property planned in spec 8.4 is:
 | Trap entry, MRET, `rvfi_intr` | `csr`, `trap` | `p_n_mepc`, `p_n_mcause`, `p_n_mtval`, `p_n_mstatus`, `p_vector`, `p_mret`, `p_intr` |
 | Interrupt entry: enabled, pending at the decision, priority, cause kept, nothing executed first | `csr` | `p_irq`, `p_irq_mip`, `p_irq_next` |
 | No instruction lost or repeated around an interrupt | `pc` | `p_irq_pc`, `p_pc`, `p_order` |
-| Interrupt latency | `lat` | `p_latency`, `p_handler` |
+| Interrupt latency, with one-cycle memories and no multiply or divide in EX | `lat` | `p_latency`, `p_handler` |
 | Handshake of the multiply/divide unit | section 4 | `p_idle`, `p_done` |
 | Timer block, wrapper | `timer`, `top` | `p_t_*` |
 

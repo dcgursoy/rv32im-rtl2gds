@@ -650,7 +650,7 @@ flowchart LR
     ld -. forward .-> fwd
     commit -. forward .-> fwd
     commit -. write-through .-> rf
-    tgt -. redirect, 2 cycles .-> fpc
+    alu -. redirect, 2 cycles .-> fpc
     commit -. commit flush, 4 cycles .-> fpc
 ```
 
