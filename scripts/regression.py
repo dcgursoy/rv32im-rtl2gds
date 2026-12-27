@@ -26,6 +26,8 @@ SUITES = {
     "unit": ["unit.sh"],
     "directed": ["sim.sh", "directed"],
     "random": ["sim.sh", "random", "--seeds", SEEDS],
+    # The legal parameter values outside the three configurations (spec section 8.2, parameter sweep).
+    "sweep-random": ["sim.sh", "random", "--configs", "full_i", "full_d1", "full_d2", "full_rst", "tiny1_nrst", "tiny2_m", "--seeds", "1:21"],
     "rvtests": ["sim.sh", "rvtests"],
     "act4-full": ["act4.sh", "full"],
     "act4-tiny": ["act4.sh", "tiny"],
