@@ -317,7 +317,8 @@ What the frames 6 to 9 are to a flash in another mode:
   selected devices cannot collide.
 - Steps 2, 3 and 8 are two-clock frames. A memory in SPI mode sees an incomplete command.
 - **Not covered:** a flash that is in power-down and in QPI mode at the same time (it would need `ABh` in quad framing), and one that is busy
-  with an erase or a program when this chip starts. A power cycle ends both.
+  with an erase or a program, or suspended in one, when this chip starts. A power cycle ends them. On a flash without quad enable and with
+  its `HOLD/RST` bit set, SD3 is `/RESET`, and the waits of the start-up hold it low; such a setting is not supported.
 - If `quad_q` is 0 every flash read uses `03h` (the fall-back). The bridge never writes the
   status register: setting the non-volatile quad-enable bit is left to whoever programs the
   flash. A flash that does not answer (SD1 floating high) reads as quad-enabled.

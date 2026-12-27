@@ -8,7 +8,7 @@
 | `rtl-m2-findings.tsv` | multiply/divide unit and its use in the core | 1 | 3 minor findings |
 | `rtl-m3-findings.tsv` | RTL of milestone M3 | 3 | 5 minor findings, all in the text of the specification |
 | `rtl-m6-findings.tsv` | the first five timing changes of milestone M6, then the last two | 1 each | 5 and 5 minor findings, in the text, comments and assertions |
-| `rtl-m7-findings.tsv` | serial-memory bridge and TINY system | 1 | 1 major finding, documented and **not fixed** in the RTL, and 2 minor ones |
+| `rtl-m7-findings.tsv` | serial-memory bridge and TINY system, then the change of the bridge that followed | 1 | 1 major and 2 minor findings, all fixed; 1 minor one about the changed bridge, documented as a limit |
 
 The RTL reviewers got the specification and the RTL and nothing else: no testbench, no properties,
 no test results. Each wrote a model or properties of their own from the specification.
@@ -47,5 +47,10 @@ no test results. Each wrote a model or properties of their own from the specific
 |---|---|
 | Bridge | 58,000 random requests with hundreds of random resets against own models of the flash and the RAM, written without a look at those of this project; both sampling options, flash with and without its quad-enable bit, memories left in other modes; chip-select times, turnaround and the RAM's refresh limit measured |
 | TINY system | own program with both fetch depths and sampling options: loads and stores of every size, eight access faults, the three interrupts, 32 resets in the middle of the program |
+
+| M7 review of the changed bridge | Own checks |
+|---|---|
+| Start-up | own flash model with every mode of the data sheet, among them two that this project's model does not have (continuous reads with double data rate): each mode without wrap and with all four wrap lengths, 40 cases each with up to three resets inside the start-up, then traffic; no line driven from two sides; the first byte of every frame decoded in both framings, none is a write, an erase or a change of a mode; the RTL before the change and five seeded faults fail the same scan |
+| After the start-up | old and new RTL side by side for 338,000 cycles, no difference on a pin or a response; 29,500 random requests with resets; the TINY system with both fetch depths |
 
 `cycle_model/` holds the cycle model of the largest specification review.
