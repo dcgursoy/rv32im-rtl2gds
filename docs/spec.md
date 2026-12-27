@@ -1812,7 +1812,7 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
   UNKNOWN, TIMEOUT, ERROR or a missing marker fails `make test`; the generated makefile's exit
   status is not used, because it is zero for a failing check. The solver's pre-check for
   contradictory assumptions is never disabled. Cover runs show for most assumption sets that the checked
-  events can be reached; `docs/formal.md`, section 5, names the sets without one and what stands in for it. For every generated check the assumption block of its `.sby` file is
+  events can be reached; `docs/formal.md`, section 5, names the sets without one and those for which a seeded fault shows the same. For every generated check the assumption block of its `.sby` file is
   extracted and compared with the expected values (check name to assumptions) in `scripts/rvfi.py`;
   a difference fails `make test`. `docs/formal.md` has the same table for readers. The table shows that the fairness bounds appear only in
   `liveness` and `hang` (and in the project's own progress property), and the `x0` to `x15` assumption only in the TINY `insn`, `csrw` and

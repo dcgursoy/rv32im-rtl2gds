@@ -270,7 +270,7 @@ def run(config, group, mutant=None, reuse=False):
         + ("chformal -assume -remove c:*u_check*\n" if extra else "")
         + ("chformal -assert -remove\n" if cover else "chformal -assert -remove c:i_* c:*.i_*\n" if mutant else "")
         + ("".join(f"chformal -assert -remove c:{n}\n" for n in not_own(group)) if mutant and group in CORE_OWN else "")
-        # The two statements on the word of a read make the deep search of the bridge ten times as long. They stay in for
+        # The two statements on the word of a read make the deep search of the bridge several times as long. They stay in for
         # the fault they are meant for. A search with fewer statements can only miss a fault, not find one that is not there.
         + ("chformal -assert -remove c:a_rdata_*\n" if mutant and group == "bridge" and mutant != "read_lane" else "")
         + "tee -o assumes.txt select -count t:$check r:FLAVOR=assume %i\n"

@@ -59,7 +59,7 @@ configurations, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The 
 | `csr`, interrupts | At an entry the interrupt is enabled, its cause was pending in the cycle of the decision, and no enabled one of higher priority was. After a CSR instruction or an MRET that leaves an enabled interrupt pending, no instruction completes before the entry, as long as the request stays |
 | `lat` | With one-cycle memories and no multiply or divide in EX, a request that stays visible leads to the interrupt entry, and to the fetch request for the handler, at most 7 cycles after the first cycle in which it is visible. Cover runs reach each of the latencies 3 to 7, so 7 is the maximum |
 | `sem` | What the instructions compute. riscv-formal's own instruction check, unmodified, with its model of 37 RV32I instructions (`full`: and the eight of M), looks at every record of an instruction the model knows. FENCE, FENCE.I, ECALL, EBREAK, MRET, WFI and the CSR instructions are not among them; groups `trap` and `csr` state their effect with this project's own model. Compared are operand registers, result, next PC, address, lanes and data of an access, and whether the instruction traps. This is all `insn_*` checks without a bound. Multiply and divide appear with the substitute functions explained in section 3, so for them it says that the unit gets the right operands and its result reaches the right register, and not that the product is right |
-| `live` | The core never stops. With the assumption on the memories named in section 1, at most 17 cycles in a row pass without a commit (an instruction or a trap entry) in `full` and `tiny1`, and at most 14 in `tiny2`, and without the multiply/divide unit working; the count starts again when the unit works. That the unit always finishes, a divide after 35 cycles, is proven on the unit alone (section 4). Cover runs (`vcov`) reach 17, 17 and 14, so these are the maximum |
+| `live` | The core never stops. With the assumption on the memories named in section 1, a stretch without a commit (an instruction or a trap entry) in which the multiply/divide unit does not work either lasts at most 17 cycles in `full` and `tiny1`, and at most 14 in `tiny2`. When the unit works the count starts again, so one stretch is possible before it and one after. That the unit always finishes, a divide after 35 cycles, is proven on the unit alone (section 4). Cover runs (`vcov`) reach 17, 17 and 14, so these are the maximum |
 
 Three more property modules look at the blocks around the core: the first two in the configuration of
 the FULL macro, the third for TINY.
@@ -204,7 +204,7 @@ architecture tests and the random programs against Spike.
   cannot make a counterexample wrong.
 - Each of 10 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
   same table. Three of them came with the statements on the clocks and the data: the half-bytes of a read put together wrongly, a start-up frame cut short, a RAM
-  write of the wrong length. The two statements on the data make the deep search ten times as long, so they are left out of the runs of the other nine faults.
+  write of the wrong length. The two statements on the data make the deep search several times as long, so they are left out of the runs of the other nine faults.
 - Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
   (`results/formal/muldiv.txt`, last rows).
 - `bus_dmem_io_write_fault` found a real error in the trace port ([`bugs.md`](bugs.md), entry 1).
