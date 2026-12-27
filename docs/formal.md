@@ -35,6 +35,9 @@ responses and interrupt inputs are free. Reset is active in the first cycle only
 | Every data address is I/O (selects the stricter rule, restricts nothing) | `bus_dmem_io_*` only |
 | Memory answers one arbitrary, fixed address always with the same word, or always with an error | the property group `insn` only |
 | Memories without wait states, no multiply or divide in EX | the property group `lat` only |
+| A multiply or divide stays in EX with its operation until it leaves or is flushed (that it stays is proven on the core, `a_md_owner`) | the runs of section 4 |
+| A slave gives no response while it is in reset (rule P8) | the property group `top` |
+| At most two data requests are transferred while one instruction request waits (`m_fair`; not proven on the core) | the property group `bridge` |
 
 `scripts/rvfi.py` compares the generated files with rows two to five before it runs anything.
 
@@ -46,7 +49,7 @@ configurations, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The 
 
 | Group | Statement |
 |---|---|
-| `rtl` | Every assertion in the RTL and in the protocol checker. Both interfaces: a waiting request stays and does not change (P2), nothing is requested in reset (P8), never more than `FETCH_DEPTH` fetches and one data access outstanding. Fetch: the FIFO never overflows, each word enters it under the PC it was fetched from, the first instruction after a redirect has the target PC. Pipeline: a redirect and a commit flush never coincide, no data request is made while an older instruction can still flush, a commit flush never meets a pending access, EX never needs the result of a load in MEM, `x0` is never written |
+| `rtl` | Every assertion in the RTL of the core and in the protocol checker. Both interfaces: a waiting request stays and does not change (P2), nothing is requested in reset (P8), never more than `FETCH_DEPTH` fetches and one data access outstanding. Fetch: the FIFO never overflows, each word enters it under the PC it was fetched from, the first instruction after a redirect has the target PC. Pipeline: a redirect and a commit flush never coincide, no data request is made while an older instruction can still flush, a commit flush never meets a pending access, EX never needs the result of a load in MEM, `x0` is never written |
 | `reg` | Every record shows, for each register it reads, the value the last earlier record with that destination wrote (in TINY also the reset value). This is riscv-formal's `reg` check without a bound. Also: the operands EX uses are those values, unless an older instruction in MEM or WB is going to flush (the one in EX is dropped then and does nothing), and the value stored when an instruction leaves ID while WB writes its source register is the value written |
 | `pc` | The first record has the PC `RESET_PC`; the PC of every later record is the next PC of the one before. Records are numbered without a gap. This is `pc_fwd` without a bound, and without its gap at interrupts: an interrupt entry saves in `mepc` exactly the PC the next record would have had, and the record after it is the first one at the vector. So no instruction is lost or executed twice around an interrupt |
 | `insn` | If memory answers an address always with the same word, every record with that PC shows that word; if it always answers with an error, every such record is a fetch fault. This is `bus_imem` and `bus_imem_fault` without a bound |
@@ -55,8 +58,8 @@ configurations, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The 
 | `csr` | A reference model of the CSR state, written from spec 3.2 to 3.4, runs next to the core and sees only the trace port and the interrupt inputs. In every cycle every CSR of the core has the model's value. This covers the value and the effect of every CSR instruction, all masks and constants, both 64-bit counters, and `mepc`, `mcause`, `mtval` and `mstatus` at every trap entry and MRET. A supported instruction traps only for a misaligned target or address or a bus error |
 | `csr`, interrupts | At an entry the interrupt is enabled, its cause was pending in the cycle of the decision, and no enabled one of higher priority was. After a CSR instruction or an MRET that leaves an enabled interrupt pending, no instruction completes before the entry, as long as the request stays |
 | `lat` | With one-cycle memories and no multiply or divide in EX, a request that stays visible leads to the interrupt entry, and to the fetch request for the handler, at most 7 cycles after the first cycle in which it is visible. Cover runs reach each of the latencies 3 to 7, so 7 is the maximum |
-| `sem` | What the instructions compute. riscv-formal's own instruction check, unmodified, with its model of all of RV32I (`full`: RV32IM), looks at every record: operand registers, result, next PC, address, lanes and data of an access, and whether the instruction traps. This is all `insn_*` checks without a bound. Multiply and divide appear with the substitute functions explained in section 3, so for them it says that the unit gets the right operands and its result reaches the right register, and not that the product is right |
-| `live` | The core never stops. With the assumption on the memories named in section 1, at most 17 cycles in a row pass without a commit (an instruction or a trap entry) in `full` and `tiny1`, and at most 14 in `tiny2`, not counting the cycles in which the multiply/divide unit works. That the unit always finishes, a divide after 35 cycles, is proven on the unit alone (section 4). Cover runs (`vcov`) reach 17, 17 and 14, so these are the maximum |
+| `sem` | What the instructions compute. riscv-formal's own instruction check, unmodified, with its model of 37 RV32I instructions (`full`: and the eight of M), looks at every record of an instruction the model knows. FENCE, FENCE.I, ECALL, EBREAK, MRET, WFI and the CSR instructions are not among them; groups `trap` and `csr` state their effect with this project's own model. Compared are operand registers, result, next PC, address, lanes and data of an access, and whether the instruction traps. This is all `insn_*` checks without a bound. Multiply and divide appear with the substitute functions explained in section 3, so for them it says that the unit gets the right operands and its result reaches the right register, and not that the product is right |
+| `live` | The core never stops. With the assumption on the memories named in section 1, at most 17 cycles in a row pass without a commit (an instruction or a trap entry) in `full` and `tiny1`, and at most 14 in `tiny2`, and without the multiply/divide unit working; the count starts again when the unit works. That the unit always finishes, a divide after 35 cycles, is proven on the unit alone (section 4). Cover runs (`vcov`) reach 17, 17 and 14, so these are the maximum |
 
 Three more property modules look at the blocks around the core: the first two in the configuration of
 the FULL macro, the third for TINY.
@@ -64,14 +67,14 @@ the FULL macro, the third for TINY.
 | Group | Statement |
 |---|---|
 | `timer` (k = 2) | `rvp_timer` equals a model of spec 5.13 for every sequence of requests: read data, error responses, both interrupt outputs |
-| `top` (k = 3) | The wrapper logic of `rvp_full_top`, with the core replaced by any core that keeps the interface rules. The reset is released at the second clock edge, also when the pad is pulled at arbitrary times. No request for the timer's region appears on the pins, every other one does, unchanged. To the core the timer and the pins together look like one slave that keeps P4 and P5, which is what the proofs about the core assume. The external interrupt arrives two cycles late |
-| `bridge` (k = 2) | `rvp_qspi_bridge` with free requests and free data lines. Both core interfaces keep the protocol, and each response comes one cycle after the transfer of its request. After start-up at most one memory is selected. Every frame has the number of clocks its command needs, the chip selects stay high between frames, and the RAM is selected for at most 57 cycles. A data request is transferred within 115 cycles, or 259 with single-bit flash reads, and an instruction request with at most two data requests ahead of it within 180, or 396. Assumed: rules P2 and P8. An open flash read is not continued past the end of the flash, and the start-up takes at most two waits and 203 cycles. Each start-up wait is two cycles in the proof instead of 150 us. The proof does not know the modes of the flash; the unit test does. Cover runs (`bcov`) reach a fetch, a RAM read and a RAM write |
+| `top` (k = 3) | The wrapper logic of `rvp_full_top`, with the core replaced by any core that keeps the interface rules. The reset is released at the second clock edge, also when the pad is pulled at arbitrary times. No request for the timer's region appears on the pins, every other one does, with the core's address, write enable, strobes and data. `msip`, written through the wrapper, arrives at the core's interrupt input and in a read. To the core the timer and the pins together look like one slave that keeps P4 and P5, which is what the proofs about the core assume. The external interrupt arrives two cycles late |
+| `bridge` (k = 2) | `rvp_qspi_bridge` with free data lines and with requests that are free within the assumptions. Both core interfaces keep the protocol, and each response comes one cycle after the transfer of its request. The word of every read answer is the one that was on the data lines at the falling edges of the serial clock, or one clock period of the chip later with the late sampling setting, in the right order of bits and bytes. After start-up at most one memory is selected. Every start-up frame is the command that belongs in its place, with the number of clocks it needs. Every later flash frame is a read, answered after 27 clocks with quad reads and 63 without, then after 8 or 32 for each further word, with no clock behind the last word. A RAM read has 28 clocks, a RAM write 14 and two for each byte. The chip selects stay high between frames, and the RAM is selected for at most 57 cycles. Once start-up is over, a data request is transferred within 115 cycles, or 259 with single-bit flash reads, and an instruction request with at most two data requests ahead of it within 180, or 396. Assumed for all of this: rules P2 and P8, and at most two data requests transferred while one fetch waits. An open flash read is not continued past the end of the flash, and the start-up takes at most two waits and 203 cycles. Each start-up wait is two cycles in the proof instead of 150 us. The proof does not know the modes of the flash; the unit test does. Cover runs (`bcov`) reach a fetch from an open read, and a fetch, a RAM read and a RAM write with each quad setting |
 
 **What the proofs say together.** For any program, any timing and any errors of the two memories
 and any behaviour of the interrupt inputs: the instructions are executed in program order from the
 reset PC, none lost and none twice (`pc`); each is the word memory holds at its PC (`insn`); it reads
-the values its predecessors wrote (`reg`); its effect is that of the ISA model (`sem`), of the CSR
-model (`csr`) or a trap where it is not a legal instruction (`trap`); and its memory access happens on
+the values its predecessors wrote (`reg`); its effect is that of the ISA model (`sem`), of this project's
+model of the CSR and system instructions (`csr`, `trap`) or a trap where it is not a legal instruction (`trap`); and its memory access happens on
 the bus exactly once (`bus`). Left open are the arithmetic of the 32-bit multiplier and divider
 (section 4) and the limits listed in section 6. All statements are about the RTL in simulation
 semantics with the parameters of the three configurations.
@@ -144,7 +147,7 @@ some wait states. It does not see long histories; the proofs of section 2 are th
 | `bus_dmem_io_*` (5) | 15 | 20 | Each load or store is one bus access, in order |
 | `liveness` | 75 in `full`, 45 in `tiny2` | 45 | An instruction that retires at cycle 12 has a successor by that cycle |
 | `hang` | 60 in `full`, 40 in `tiny2` | 40 | Something retires within that many cycles |
-| `cover` | 15 | 20 | The checked events are reachable |
+| `cover` | 15 | 20 | One instruction, four instructions, and a trapping one among three can retire |
 
 The interrupt inputs are free in every check, but an interrupt needs two CSR writes first and is
 not taken before cycle 16. The checks at depth 15 see none; the ones at 20 and more can. What
@@ -186,20 +189,29 @@ architecture tests and the random programs against Spike.
 
 ## 5. Can the checks fail?
 
-- Each of 54 faults put into a copy of the core or the macro (`scripts/props.py`, `MUTANTS`) is found by the
+- Each of 55 faults put into a copy of the core or the macro (`scripts/props.py`, `MUTANTS`) is found by the
   property group it is meant for, with a counterexample from reset
-  (`results/formal/props_mutants.txt`). Examples: forwarding priority swapped, load-use hold
+  (`results/formal/props_mutants.txt`). For the groups of the core only the group's own statements count: the assertions in the RTL,
+  which are group `rtl`, and the statements of other groups are removed from these runs. Until 2026-12-27 they were not, and for 12 of the faults an
+  assertion in the RTL was the first to fail ([`bugs.md`](bugs.md), entry 16). Run again without them, 11 of the 12 are found by a
+  statement of their group. The twelfth, a CSR instruction of RV32E that names `x16` and does not trap, had been listed under `csr`, where no statement is about it.
+  It is a question of what is legal, which `p_complete` in group `trap` states and finds, so it is listed there now. Examples: forwarding priority swapped, load-use hold
   removed, a discarded fetch kept, rule S1 without its error condition, `x16` accepted by RV32E,
   interrupt priority swapped, the cause taken at the entry instead of at the decision, a trap
   counted by `minstret`, a timer region of the wrong size, a load that never ends when its response
   is an error. Interrupt faults and a hang show 16 or more cycles
   after reset; the search for them assumes memories without wait states, which makes it quick and
   cannot make a counterexample wrong.
-- Each of 7 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
-  same table.
+- Each of 10 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
+  same table. Three of them came with the statements on the clocks and the data: the half-bytes of a read put together wrongly, a start-up frame cut short, a RAM
+  write of the wrong length.
 - Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
   (`results/formal/muldiv.txt`, last rows).
 - `bus_dmem_io_write_fault` found a real error in the trace port ([`bugs.md`](bugs.md), entry 1).
+- Cover runs show that the assumptions leave the checked events reachable for the assumptions that all core groups share, for `csr`, `lat`, `sem`, `live` and the bridge, for
+  the divide at 8 bits, and for riscv-formal without its extra assumptions. There is none for `insn`, `top`, the multiplies, the handshake at 32 bits, and
+  the riscv-formal checks with a bound on the memories or a limit on the registers. For the first three the seeded faults show it: each has a counterexample
+  under the same assumptions.
 - A run counts only if its directory holds a PASS marker. FAIL, UNKNOWN, TIMEOUT, ERROR and a
   missing marker are failures, and so is a pass whose log has a Yosys warning about an
   undeclared name or an undriven wire.
@@ -213,6 +225,8 @@ architecture tests and the random programs against Spike.
 - The product and the quotient of the 32-bit unit are tested, not proven (section 4).
 - For TINY the ISA model is RV32I restricted to instructions that name `x0` to `x15`, because
   riscv-formal has no RV32E model. That the others trap is in group `trap`.
+- `rvp_tiny_sys`, which joins core, timer, GPIO and bridge (address decode, merge of the responses), is simulated and not proven. Its two assertions
+  are checked in every simulation of the system.
 - FENCE as an ordering instruction: the core makes one data access at a time and in order,
   which group `bus` proves; there is nothing further for FENCE to do.
 - Interrupt latency with wait states or with a multiply or divide in EX has no bound here. Simulation
