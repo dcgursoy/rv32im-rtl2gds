@@ -204,7 +204,7 @@ architecture tests and the random programs against Spike.
   cannot make a counterexample wrong.
 - Each of 10 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
   same table. Three of them came with the statements on the clocks and the data: the half-bytes of a read put together wrongly, a start-up frame cut short, a RAM
-  write of the wrong length.
+  write of the wrong length. The two statements on the data make the deep search ten times as long, so they are left out of the runs of the other nine faults.
 - Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
   (`results/formal/muldiv.txt`, last rows).
 - `bus_dmem_io_write_fault` found a real error in the trace port ([`bugs.md`](bugs.md), entry 1).
