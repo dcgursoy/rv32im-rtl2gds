@@ -98,6 +98,9 @@ each version at 17 ns:
 | I | the adder of T fed directly from the instruction word | 17.19 ns | +4.7 % |
 | J | data fields of the pipeline registers load without waiting for the control | 17.70 ns | -2.9 %, ranges overlap |
 
+By the rule of the specification a change counts if the ranges are apart and the slowest path has fewer levels of logic. M and I meet both conditions. F has
+separate ranges at 17 ns and no shorter path. The plan had asked for at least three changes that count, so that goal was missed.
+
 The first change made most of the difference, and it is the only one whose ranges are apart at all three clocks that were tried. From the
 baseline to J it is 26 % more clock at 17 ns, 21 % at 16 ns and 15 % at 20 ns, with the same number of cycles. What came after M moved the limit
 from one path to another: J is not separated from M at any clock, and it is as fast as F within the scatter, with 2 % less cell area.
@@ -108,7 +111,8 @@ The full account, path by path, with the changes that were not made, is in
 ## 5. Sweeps
 
 Every row is one layout, so differences of less than about a nanosecond mean nothing by themselves: the clusters
-moved by up to 1.5 ns between layouts of the same RTL, and the period of the pins alone by up to 2.4 ns.
+moved by up to 1.5 ns between layouts of the same RTL, and the period of the pins alone by up to 2.4 ns. Pins above the fanout limit of 10 are not
+counted under "Violations"; `results/full/runs.tsv` has them (six at most in one layout), and the reported layout has none.
 
 **Clock**, final RTL, 45 % utilisation:
 

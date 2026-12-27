@@ -2,11 +2,12 @@
 
 What the layout reports showed, what was changed, and what each change was worth. The rules are in section 9.1 of
 [spec.md](../../docs/spec.md): a gain is claimed only if the ranges of the layouts before and after do not overlap and
-the report shows a structural reason. Percentages are changes of the clock frequency, medians of a cluster.
+the timing report shows a structural reason: a different worst path with fewer logic levels. Percentages are changes of the clock frequency, medians
+of a cluster. "Cell area" includes the tap cells and antenna diodes here, about 5,300 µm²; `docs/physical.md` leaves them out.
 
 **In short.** The final core needs about 16 to 18 ns where the first one needed 19 to 22. That is 21 to 26 % more clock at the same
 number of cycles, and 15 % at 20 ns, where the flow stops as soon as the clock is met. Nearly all of it comes from the
-first change, in the multiplier. The other six (R in the table is two) moved the limit from one path to the next. They brought a few percent at best, one was a
+first change, in the multiplier. Of the seven changes two meet the rule in full, this one and I. The other six (R in the table is two) moved the limit from one path to the next. They brought a few percent at best, one was a
 loss, and the final version is not separated from the version after the first change at any of the three clocks.
 
 | File | Contents |
@@ -64,14 +65,16 @@ each version and the others five.
 
 | Change | 20 ns | 17 ns | 16 ns | Depth after synthesis | Verdict |
 |---|---|---|---|---|---|
-| M | +15.6 %, apart | +21.1 %, apart | +16.9 %, apart | 42 to 31 levels | counts, and holds at every clock |
-| F | -0.3 %, overlap | +4.3 %, apart | +4.4 %, overlap | 31 to 30, and 0.6 ns less | counts at 17 ns only. The comparison it removes is gone from the paths, but the slowest path after routing has 20 cells and not fewer than before (18) |
+| M | +15.6 %, apart | +21.1 %, apart | +16.9 %, apart | 42 to 31 levels | counts, and holds at every clock. The slowest path has 18 cells instead of 29 |
+| F | -0.3 %, overlap | +4.3 %, apart | +4.4 %, overlap | 31 to 30, and 0.6 ns less | does not count. The ranges are apart at 17 ns and the comparison it removes is gone from the paths, but the slowest path after routing has 20 cells and not fewer than before (18) |
 | T | -0.9 %, overlap | -4.9 %, apart | -8.2 %, apart | 30 to 35 | a loss |
 | R | +6.0 %, apart | +3.0 %, overlap | +3.1 %, overlap | 35 to 32 | not shown |
-| I | +3.2 %, apart | +4.7 %, apart | +2.6 %, overlap | 32 to 27 | counts at 17 ns. It takes back what T had lost: against F it is +2.6 %, overlap |
+| I | +3.2 %, apart | +4.7 %, apart | +2.6 %, overlap | 32 to 27 | counts at 17 ns. The slowest path has 18 cells instead of 24. It takes back what T had lost: against F it is +2.6 %, overlap |
 | J | -7.7 %, apart | -2.9 %, overlap | +1.8 %, overlap | 27 to 30 | not shown |
 
-So three changes pass the rule at the clock that decides, M, F and I, and one of them, M, passes it everywhere. Taken together the six
+So two changes meet the rule at the clock that decides, M and I, and one of them, M, meets it everywhere. F meets half of it: separate ranges at
+17 ns and one level less after synthesis, but no shorter path in the layout. The specification asks for at least three counted changes (section 9.1 and
+milestone M6). As it is worded, that criterion is not met. Taken together the six
 changes after M are +4.0 % at 17 ns, +3.2 % at 16 ns and -0.3 % at 20 ns, each time with overlapping ranges.
 
 F would have been as good a place to stop as J: 17.63 and 17.70 ns, 15.76 and 15.94 ns. At 16 ns F meets the clock in four of its five layouts, J in
@@ -105,7 +108,7 @@ state from 17.9 to 15.8, as intended, but in most layouts the limit moved to the
 
 **I. The adder of T without the decoder in front.** The new adder of T got its immediate from the decoder, behind the check
 for illegal instructions, so decoder and adder were in series between IF/ID and ID/EX. This was the deepest logic after synthesis
-and the slowest path of one of the five layouts. The adder now takes the immediate from the instruction word, where one bit of the opcode
+and the slowest path between registers in one of the five layouts. The adder now takes the immediate from the instruction word, where one bit of the opcode
 chooses between the two formats. The path into ID/EX went from 16.9 ns to 12.6. At 16 ns the register-to-register period fell from
 16.65 to 15.39 ns, with the ranges apart. The slowest path then started at a pin.
 

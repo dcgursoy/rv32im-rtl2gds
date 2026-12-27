@@ -12,13 +12,14 @@ reading the conversation that produced the work so far.
 | M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
 | M2 M extension | **Done.** Lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, 200 random programs, properties, the 8-bit equivalence proof and all 176 riscv-formal checks pass on the same RTL; the independent review found no blocker (3 minor findings). | the same |
 | M3 Traps | **Done.** CSRs, traps, interrupts, timer and `rvp_full_top`. Every exit criterion is met; three independent reviewers found no fault in the RTL (5 minor findings, all in the text of the specification, all closed). | the same |
-| M4 Formal | **Done.** On the final RTL all 191 riscv-formal checks pass at depths calibrated by cover runs; the project's properties are proven by induction in all three configurations, among them riscv-formal's instruction models on every record and a bound on the cycles without a commit; all 61 faults seeded for them (54 in the core and its macro, 7 in the bridge) are found. `docs/formal.md` says for every statement whether it is proven or bounded. | `docs/formal.md`, `results/formal/` |
+| M4 Formal | **Done.** On the final RTL all 191 riscv-formal checks pass at depths calibrated by cover runs; the project's properties are proven by induction in all three configurations, among them riscv-formal's instruction models on every record and a bound on the cycles without a commit; all 65 faults seeded for them (55 in the core and its macro, 10 in the bridge) are found, each by a statement of the group it is meant for. `docs/formal.md` says for every statement whether it is proven or bounded. | `docs/formal.md`, `results/formal/` |
 | M5 Coverage | **Done.** On the final RTL: 200 random seeds pass, coverage has no unexplained hole, CoreMark (2.37 per MHz with `-O2`) and Dhrystone are valid, and each of the 19 seeded faults is found by the directed tests, by the random programs and by the project's properties; riscv-formal finds 11 of them, and `docs/verification.md` says why not the others. | `docs/coverage.md`, `docs/verification.md`, `results/coverage/`, `results/faults.txt` |
-| M6 FULL GDS | **Done.** The reported layout is on the final RTL, asked for 16 ns, and clean at nine corners: no DRC, LVS, antenna, setup, hold, slew or capacitance violation. The slowest path needs 15.82 ns; five equivalent layouts need 15.81 to 16.28 ns, so there is no margin. The netlist is proven equivalent to the RTL and simulated, CoreMark included. Seven timing changes are judged with clusters at three clocks; three steps count at 17 ns, the clock that decides, and one of them at every clock. | `docs/physical.md`, `results/full/` |
+| M6 FULL GDS | **Done, except for one exit criterion.** Spec section 12 asks for at least three counted timing changes; two meet the rule of section 9.1. The reported layout is on the final RTL, asked for 16 ns, and clean at nine corners: no DRC, LVS, antenna, setup, hold, slew or capacitance violation. The slowest path needs 15.82 ns; five equivalent layouts need 15.81 to 16.28 ns, so there is no margin. The netlist is proven equivalent to the RTL and simulated, CoreMark included. Seven timing changes were made and measured with clusters at three clocks. Two meet the rule in full (M and I: separate ranges at 17 ns and a slowest path with fewer cells). F has separate ranges at 17 ns but no shorter path after routing, so it does not count. | `docs/physical.md`, `results/full/` |
 | M7 TINY GDS | **Done.** With the final RTL and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge found one major gap; it is fixed (`docs/bugs.md`, entry 12), and the results are recorded again on the new RTL (the comparison layouts of FULL, which does not contain the bridge, keep the older id). Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
 | M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
 
-**The project is finished (2026-12-27): every milestone of spec section 12 is done.** What is left waits for the owner: a
+**The project is finished (2026-12-27): every milestone of spec section 12 is done, with one exit criterion of M6 not met as it is worded** (two
+counted timing changes instead of three). The rule was not relaxed for it. What is left waits for the owner: a
 submission of TINY to the shuttle, which costs money and needs an account. The README lists under "Limitations" what the
 project does not claim.
 
@@ -66,6 +67,10 @@ project does not claim.
 | 2026-12-27 | TINY's flow repairs with more margin for hold and slew than the template (`flow/tiny/src/config.json`) | Two layouts missed hold and slew by little (`docs/tiny.md`, section 4). Candidates with different margins were built side by side to save time; which one is taken was fixed before they had finished: the first clean one in the order of the smallest margin |
 | 2026-12-26 | The GDS of the reported FULL layout is in the repository, compressed, with its checksum | 7 MB, and the result of the project |
 | 2026-12-27 | One ceiling of 60 % of the memory for all jobs of the project together, off on hosted runners (`scripts/limit.sh`) | A limit per process does not bound several solvers side by side, and a limit on address space does not suit the layout tools. A hosted runner is used once and by nobody else |
+| 2026-12-27 | The rule for a timing change that counts stays as it is, although change F then fails it and M6 has two counted changes instead of three | F has separate ranges and one level less after synthesis, but the rule asks for a shorter path in the timing report. Changing the rule after the results are known would be a waiver |
+| 2026-12-27 | A seeded fault meant for a property group of the core counts only if a statement of that group finds it (`not_own` in `scripts/props.py`) | Before, an assertion in the RTL was enough, and the table did not show that every group can fail (`docs/bugs.md`, entry 16) |
+| 2026-12-27 | The clocks of every serial frame and the word of each read answer are proven for the bridge, instead of taking the claim out of the documents | The documents had said it without a property behind it. The proof takes seconds, and three new seeded faults show that it can fail |
+| 2026-12-27 | The random part of the parameter sweep is 20 seeds on each of the six configurations | The specification asks for a short run and gives no number; the main configurations have 200 |
 | 2026-12-26 | The last of seven timing changes is kept although its gain is not separated from the scatter | At 16 ns three of its five layouts are free of any violation, one of the version before, and it has less area; `results/full/improvements.md` reports the comparison as not shown |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
@@ -164,13 +169,13 @@ random programs through the models without finding an architectural error. What 
   `/etc/nix/nix.conf`, a `nix-daemon` systemd service and build users. To remove it:
   `/nix/nix-installer uninstall`.
 - The Tiny Tapeout action uses LibreLane 3.1.0, everything else here 3.1.1. Both are installed;
-  the shuttle's version and PDK commit have to be read again before M7 (`scripts/versions.env`).
+  the shuttle's version and PDK commit have to be read again before a submission (`scripts/versions.env`).
 
 ## How to resume
 
 1. Read `docs/spec.md` (the contract) and this file.
 2. `make env` inside WSL to confirm the tools are still there.
-3. Every milestone is done. Ideas for more are in `docs/interview.md`, questions 19 and 20, and in `results/full/improvements.md`
+3. Every milestone is done, except for the criterion of M6 named above. Ideas for more are in `docs/interview.md`, questions 19 and 20, and in `results/full/improvements.md`
    ("Changes that were not made"). A change to `rtl/` makes every result file that names the old tree id out of date.
 4. `make test` takes a few hours. `make reproduce` also builds every comparison layout and takes days on one machine;
    the workflow `batch.yml` spreads the layouts over hosted runners.
@@ -226,3 +231,7 @@ random programs through the models without finding an architectural error. What 
   start-up, and the final layout. M8.
 - 2026-12-27: after the end: one memory ceiling for all jobs (`make limits`), and bug 14 in the campaign of the seeded faults. The RTL and the
   recorded results are unchanged.
+- 2026-12-27: a final check of every document against the files, by readers who had written neither. Corrected: a full test that failed on an empty Nix
+  cache (bug 15), 12 seeded faults that were credited to the wrong properties (bug 16), a random run of the parameter sweep that had been planned and not
+  run, claims about the bridge that no property made (now proven), the count of timing changes that meet the rule (two, not three), and the wording of some thirty
+  statements. The RTL and the layouts are unchanged; the simulation and property results are recorded again.
