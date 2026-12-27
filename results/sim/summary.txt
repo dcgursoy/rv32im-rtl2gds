@@ -1,9 +1,9 @@
 # Written by scripts/regression.py: every simulation suite and its own result lines.
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 lint: lint.sh
   lint: 114 runs, all clean
 unit: unit.sh
-  unit: 60 runs, all pass
+  unit: 72 runs, all pass
 directed: sim.sh directed
   directed: interrupt latency checked 8826 times in zero-wait runs
   directed: 2939 runs, 0 failed, 9440492 instructions compared with Spike, 50867 exceptions, 99554 interrupts
@@ -27,8 +27,8 @@ pins: sim.sh pins
 midreset: sim.sh midreset
   midreset: 64 runs, 0 failed, 2661549 cycles after a reset in mid-run with the pins of a fresh run
 system: sim.sh system
-  system: 26 runs, 0 failed, 58128 instructions compared with Spike, 80 exceptions, 32 interrupts
+  system: 36 runs, 0 failed, 67923 instructions compared with Spike, 130 exceptions, 52 interrupts
 system-random: sim.sh random --configs sys1 sys2 --seeds 1:31
   random: seeds 1 to 30, every memory timing, on sys1, sys2
-  random: 60 runs, 0 failed, 636635 instructions compared with Spike, 4500 exceptions, 5576 interrupts
+  random: 60 runs, 0 failed, 636882 instructions compared with Spike, 4500 exceptions, 5589 interrupts
 14 suites, 0 failed

@@ -1,5 +1,5 @@
 # Written by scripts/coverage.py: directed tests in all memory modes, random seeds 1:41, riscv-tests (FULL).
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 functional bins: 820 planned, 814 hit, 6 not hit
 file                                line              branch          expression              toggle
 rvp_alu.sv                       12 / 12               4 / 4               9 / 9           470 / 470

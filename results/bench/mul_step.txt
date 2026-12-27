@@ -1,6 +1,6 @@
 # Written by scripts/bench.py. FULL (rvp_full_top) with other widths of the multiplier, in Verilator, one-cycle
 # memories, in lockstep with Spike. The reported score is the one in scores.txt, from a longer run.
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 CoreMark 1.0, 30 iterations, 2000 bytes, -O2
   MUL_STEP  2: 534842 cycles per iteration, 1.870 CoreMark/MHz
   MUL_STEP  4: 459674 cycles per iteration, 2.175 CoreMark/MHz

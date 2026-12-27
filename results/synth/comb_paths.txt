@@ -1,6 +1,6 @@
 # Written by scripts/comb_paths.py: every combinational path from an input to an output of
 # the synthesised netlist. Paths of the asynchronous reset end at the flops.
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 macro full: as documented
   dmem_rsp_err_i -> dmem_req_valid_o
   dmem_rsp_valid_i -> dmem_req_valid_o

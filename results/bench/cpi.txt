@@ -1,5 +1,5 @@
 # Written by scripts/cpi.py. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated.
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 coremark, 2 iterations, -O2
   844165 cycles, 579148 instructions, CPI 1.458, run valid
   mix: ALU 51.9 %, load 18.9 %, branch 18.4 %, store 4.9 %, multiply 3.2 %, jump 2.7 %, system 0.0 %

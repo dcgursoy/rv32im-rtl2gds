@@ -1,6 +1,6 @@
 # Written by scripts/synth.py. Synthesis only: a sanity check, not a physical
 # result. Areas are cell areas before placement, in um^2.
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 full: rvp_full_top on sky130A
   design__lint_error__count            0
   design__lint_warning__count          0

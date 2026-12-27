@@ -1,6 +1,6 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
 # counterexample from reset within 24 cycles (400 for the bridge).
-# git tree of rtl/: 08a9396ef701
+# git tree of rtl/: daa8cb2881b1
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     a_no_load_fwd at step 7
@@ -56,9 +56,11 @@
   merge_source     top    FAIL     p_t_noreg at step 5
   error_hangs      live   FAIL     p_progress at step 20
   irq_slow         lat    FAIL     p_latency at step 20
-  ram_cut_read     bridge FAIL     a_ram_clocks at step 167
-  ram_left_open    bridge FAIL     a_ram_low at step 167
-  fetch_first      bridge FAIL     a_d_bound at step 223
-  no_gap           bridge FAIL     a_cs0_high at step 109
-  answer_unasked   bridge FAIL     a_d_rsp at step 165
-# 59 runs, 59 as required
+  ram_cut_read     bridge FAIL     a_ram_clocks at step 229
+  ram_left_open    bridge FAIL     a_ram_low at step 229
+  fetch_first      bridge FAIL     a_d_bound at step 320
+  no_gap           bridge FAIL     a_cs0_high at step 171
+  past_the_end     bridge FAIL     a_end at step 263
+  early_data_oe    bridge FAIL     a_oe_sd at step 3
+  answer_unasked   bridge FAIL     a_d_rsp at step 262
+# 61 runs, 61 as required
