@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.18 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.19 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-27 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -2281,6 +2281,7 @@ sw/         start-up code, linker scripts, directed tests, benchmark ports
 formal/     riscv-formal configuration and wrappers, project properties
 flow/       full/ (LibreLane configuration, SDC, pin order), tiny/ (exported as a standalone
             Tiny Tapeout project tree with a generated source list, wrapper first)
+fpga/       the FULL macro on an Artix-7 with block RAM and a serial port (fpga/README.md)
 scripts/    setup.sh, versions.env, environment wrappers, self-test, result collection
 results/    every number the README quotes, with the command that produced it
 PROGRESS.md where the work stands, for resuming in a new session
@@ -2390,6 +2391,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.16 | 2026-12-26 | During M7, after an independent review of the bridge (`docs/review/rtl-m7-findings.tsv`). No change to the design. Section 10.2 names two more states of the flash that the start-up does not end: power-down, which `docs/bridge.md` already listed, and burst wrap, which was missing in both (finding B-1, not fixed, `docs/bugs.md` entry 12). |
 | 1.17 | 2026-12-26 | After the review of the bridge, a change of `rvp_qspi_bridge` (`docs/bugs.md`, entry 12). Section 10.2: the start-up ends every mode of the flash named there, instead of asking for a power cycle; an open read is not continued past the end of the flash. FULL and the core are not affected. |
 | 1.18 | 2026-12-27 | After a final check of the documents against the files. No change to the design. Section 5.11: the one condition for division by zero is named. Section 8.2: the random part of the parameter sweep is seeds 1 to 20 (it had not been run); cover rows 27 and 28 are in the table of rows that cannot occur, as the script has had them. Section 8.4: which instructions riscv-formal's model has; the interrupt latency is proven for one-cycle memories without a multiply or divide only; how the progress bound counts; what the `cover` check asks. Section 8.5: the files with the exclusions and the holes. Section 8.8: not every assumption set has a cover run; for a group of the core a seeded fault counts only if a statement of that group finds it; where the expected assumptions are kept. Section 9.1: two criteria of the gate-level runs are worded as the scripts have checked them all along, which is less than the text said: the pin trace covers the two memory ports out of reset (the equivalence proof covers every output), and the set has riscv-tests and no architecture tests. Section 10.2: the full list of flash states that are not recovered, and what is proven about the frames. The criterion of at least three counted timing changes (section 9.1, M6) is unchanged; two meet it (`results/full/improvements.md`). |
+| 1.19 | 2026-12-27 | After the project was finished: `rvp_full_top` on an FPGA. No change to the design. Section 13 names the new folder `fpga/`; its README describes the system around the macro. |
 
 ## 17. References
 

@@ -5,7 +5,8 @@
 #   make test        run every test that exists at the current milestone
 #   make quick       the part of `make test` that finishes in a few minutes
 #   make ci          the part of `make quick` that a hosted runner does on every push
-#   make reproduce   regenerate every number under results/ (days, because of `make layouts`)
+#   make reproduce   regenerate every number under results/ (days, because of `make layouts`),
+#                    except results/fpga/, which needs Vivado: `make fpga`
 #
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
 # removed from them. PROGRESS.md says what exists.
@@ -14,10 +15,10 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga ci test quick reproduce
 
 help:
-	@sed -n '3,8p' Makefile | sed 's/^# //'
+	@sed -n '3,9p' Makefile | sed 's/^# //'
 
 setup:
 	bash scripts/setup.sh
@@ -122,6 +123,16 @@ tt-template:
 tt-rv32e:
 	bash scripts/tt_rv32e.sh --save
 
+# The FPGA system (fpga/README.md): lint, and its self-test program under Verilator, also with the reset
+# button pressed in the middle. Under a minute, without Vivado.
+fpga-sim:
+	bash scripts/fpga.sh selftest
+
+# Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
+# routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about two hours.
+fpga:
+	bash scripts/fpga.sh all --save
+
 # The longer random run with fixed seeds.
 random:
 	bash scripts/sim.sh random --seeds 1:201
@@ -154,11 +165,11 @@ faults:
 
 # The hosted runner has no sources of riscv-tests, so the TINY system runs its firmware there only.
 ci: SYSTEM_ARGS = --firmware-only
-ci: lint unit sim system
+ci: lint unit sim system fpga-sim
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression coverage formal synth
+test: env selftest limits formal-smoke paths regression fpga-sim coverage formal synth
 
 reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated"
