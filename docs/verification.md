@@ -171,7 +171,7 @@ Configurations:
 |---|---|---|
 | `full` | RV32IM, `MUL_STEP` 8, `FETCH_DEPTH` 3, `RESET_PC` 0x8000_0000 | FULL |
 | `tiny1`, `tiny2` | RV32E, `FETCH_DEPTH` 1 and 2, `RF_RESET` 1, `RESET_PC` 0 | TINY |
-| `full_i`, `full_d1`, `full_d2`, `tiny1_nrst` | one parameter changed: no M, `FETCH_DEPTH` 1 and 2, `RF_RESET` inverted | the parameter sweep of spec 8.2 |
+| `full_i`, `full_d1`, `full_d2`, `tiny1_nrst` | one parameter changed: no M, `FETCH_DEPTH` 1 and 2, `RF_RESET` inverted | the parameter sweep of spec 8.2: directed tests, and random programs with seeds 1 to 20 |
 | `full_rst` | FULL with `RF_RESET` 1 and `MUL_STEP` 32 | the same |
 | `tiny2_m` | `tiny2` with M and `MUL_STEP` 1 | the same |
 
@@ -221,7 +221,7 @@ delay in cycles), `dslow` (zero-wait instruction side, slow data side) and `dlat
 a response that takes longer than a divide).
 
 Rule for the hazard rows: every row a test names has to occur in its zero-wait run, unless the
-table in spec 8.2 says it cannot, and in at least one of its runs with wait states. A row that
+table in spec 8.2 says it cannot or need not, and in at least one of its runs with wait states. A row that
 occurs where the table says it cannot is reported as an error too.
 
 ### 5.2 Constrained-random programs
@@ -268,8 +268,9 @@ random values in such words.
 
 `scripts/gls.sh` runs `tb/tb_top.sv`, unchanged, on the final netlist of the FULL macro with the
 functional cell models of the sky130 library under Icarus Verilog (spec section 9.1). A program
-passes if it reports success, no checker of the testbench complains, and the values of all output pins
-are the same, cycle by cycle, as in the RTL run of the same program with the same memory timing.
+passes if it reports success, no checker of the testbench complains, and every output of the two memory ports has
+the same value in every cycle out of reset as in the RTL run of the same program with the same memory timing. The remaining
+output, the synchronised reset, is what tells the comparison when to look; the equivalence proof covers it.
 For this comparison memory outside the program and the response fields that the core ignores hold numbers.
 
 Each program except CoreMark runs again with unknown values there. An unknown word that was fetched and thrown away
@@ -289,7 +290,8 @@ analysis.
 `tb/tb_tiny_sys.sv` puts `rvp_tiny_sys` on a board: the program is in a model of the flash, the data
 in a model of the RAM, and the pads have a delay in each direction. The two models
 (`tb/models`) were written from the data sheets by someone who did not see the bridge, and they count
-every violation of a rule or a timing limit as an error. Every retired instruction is compared with
+every violation of a rule or a timing limit as an error, except frames that a flash in an unknown mode ignores while the start-up
+ends that mode, and what a reset cuts off (`tb/models/README.md`). Every retired instruction is compared with
 Spike, which sees the address map of the system, so what the core gets back through the serial port has
 to be what the program stored. At the end the RAM model is compared with the program's stores, byte by
 byte. The protocol checker sits on both core interfaces and `tb/bridge_pin_props.sv` on the pins; two

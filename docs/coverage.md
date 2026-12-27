@@ -4,8 +4,10 @@
 builds each configuration with Verilator's line, branch, expression and toggle counters and with
 the functional bins of `tb/func_cover.cc`, runs the directed tests in every memory mode, random
 programs with fixed seeds and, on FULL, riscv-tests, and adds the counts of `rvp_full_top` and of
-`rvp_core` alone. The runs are the ones of the normal regression, with the same checks: a test that
-fails also fails here. Not included, because they are not simulations of the whole core or are
+`rvp_core` alone. The programs are those of the normal regression, the random ones with seeds 1 to 40 instead of 1 to 200. They
+run under Verilator only, with the comparison with Spike and the checks of the testbench, but without the assertions
+inside the RTL, which would be counted as code. A test that fails there fails here. Every one of these programs also runs with the assertions in the normal
+regression. Not included, because they are not simulations of the whole core or are
 run without counters: unit tests, architecture tests, compiled benchmarks, formal checks.
 
 Results: `results/coverage/full.txt`, `tiny1.txt` and `tiny2.txt`, with the count of every

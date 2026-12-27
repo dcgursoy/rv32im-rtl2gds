@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Revision | 1.17 (1.0 approved; section 16 lists what changed since) |
-| Date | 2026-12-26 |
+| Revision | 1.18 (1.0 approved; section 16 lists what changed since) |
+| Date | 2026-12-27 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
@@ -1046,7 +1046,8 @@ cycle, a preparation cycle takes absolute values for DIV and REM; `MD_WIDTH` ite
 follow; a final cycle fixes the signs and delivers the result. The quotient is negated when
 the operand signs differ and the divisor is not zero. The remainder takes the sign of the
 dividend. With these two rules the division-by-zero and overflow results of section 3.1 come
-out of the datapath without special cases.
+out of the datapath. The condition on the divisor in the first rule is the only thing done for
+them; there is no separate path for these results.
 
 **Latency** (cycles the instruction occupies EX when MEM does not wait; confirmed in M2 by the
 unit test, by proof on the unit and by the cycle costs of the directed test for H8; any change
@@ -1446,7 +1447,7 @@ and the software interrupt through `msip`. Sweeps that move all three inputs cyc
 and the random stimulus on all three, run on `rvp_core`.
 
 **Parameter sweep.** A short regression (unit checks, the directed set and a short random
-run) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
+run, seeds 1 to 20) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
 = 0, `RV32E` = 1 with `EXT_M` = 1, `FETCH_DEPTH` 1 and 2 with the FULL parameters, and
 `RF_RESET` inverted in each configuration. Each parameter check of section 2 is also shown to
 stop elaboration, with one illegal value per parameter.
@@ -1469,8 +1470,8 @@ the same way: decided in advance from the rules, and confirmed by the row's cove
 
 | Case | Rows that cannot occur | Tested instead |
 |---|---|---|
-| Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 without the M extension | a directed test with ready and response delays fixed by the test |
-| TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11, H12, H21: one instruction enters EX every third cycle, so neighbouring instructions are never in adjacent stages. H25: the next fetch is requested in the cycle the instruction is in EX, so nothing is outstanding when a redirect or a flush happens | the same directed tests with wait states: random, and a fast instruction side with a slow data side, which lets the instructions close up |
+| Zero-wait memory mode, any configuration | H9, H10, H22, H23, H26 and the first half of H24 need wait states; so does H6 without the M extension. So does cover row 28 (the second half of H25, a commit flush some cycles after a redirect), because only a wait in MEM keeps the two apart | a directed test with ready and response delays fixed by the test |
+| TINY with `FETCH_DEPTH` = 1, zero-wait | H1, H2, H3, H5, H11, H12, H21: one instruction enters EX every third cycle, so neighbouring instructions are never in adjacent stages. H25: the next fetch is requested in the cycle the instruction is in EX, so nothing is outstanding when a redirect or a flush happens. Cover row 27 (a multiply or divide aborted by a commit flush) needs neighbours too, and the M extension | the same directed tests with wait states: random, and a fast instruction side with a slow data side, which lets the instructions close up |
 | TINY with `FETCH_DEPTH` = 2, zero-wait | H3: three instructions are never in adjacent stages | the same |
 | `FETCH_DEPTH` = 1 or 2 with the M extension, zero-wait (parameter sweep only) | none of the rows above is impossible, because the instructions behind a multiply or divide close up; a test need not show them either | the same |
 
@@ -1563,8 +1564,9 @@ reported as "no counterexample at depth N", with N stated per check. The word "p
 reserved for properties that pass in SBY's `prove` mode (k-induction), and then k is stated.
 The short answer to "is the core formally verified" is therefore: the project's own
 properties, listed below, say for any program and any memory timing that each instruction has the
-effect of the ISA model, that registers, PC, CSRs and bus are consistent between instructions, and
-that traps and interrupts are entered as section 3 says; `docs/formal.md` records for each
+effect of the ISA model (riscv-formal's where it has one, otherwise this project's), that registers, PC, CSRs and bus are consistent between instructions, and
+that traps and interrupts are entered as section 3 says. Two of them do not hold for any timing: the interrupt latency and
+the bound on the cycles without a commit have assumptions on the memories. `docs/formal.md` records for each
 whether it is proven (engine, k) or bounded (depth). riscv-formal's own checks are run as they are,
 independently written, up to a stated depth from reset. The multiply and divide arithmetic is
 tested, not proven.
@@ -1598,7 +1600,7 @@ constant `misa` of section 3.2 says.
 | `csrw` | CSR instruction semantics for `mscratch`, `mtval`, `mcycle`, `minstret` |
 | `bus_dmem_io_read`, `bus_dmem_io_write`, `bus_dmem_io_order` and the two fault variants, with every data address declared I/O | Each retired access is one bus access, in order. The project-owned property under rule S1 below states the same and does not depend on this |
 | `csrc_any` | `mscratch` reads back what was written |
-| `cover` | Reachability of the checked events, to show the assumptions are not vacuous |
+| `cover` | One instruction, four instructions, and a trapping one among three can retire under the assumptions that every check has |
 
 Three framework checks that revision 0.2 planned are not used. `csrc_inc` fails on a correct
 core whose counters are writable: it tolerates a decrease only when the read retires in the
@@ -1673,8 +1675,8 @@ Known limits of riscv-formal that this project covers another way:
 **Project-owned properties** (SBY, in `formal/props/`), each attempted first in `prove` mode
 and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
 
-- Instruction semantics: riscv-formal's instruction check with its model of the whole ISA,
-  unmodified, applied to every record instead of the one at the checked cycle. It needs no
+- Instruction semantics: riscv-formal's instruction check with its model of 37 RV32I instructions and M,
+  unmodified, applied to every record of an instruction the model knows instead of the one at the checked cycle. It needs no
   statement about earlier cycles, so induction closes it. Multiply and divide appear with
   `RISCV_FORMAL_ALTOPS`, as in the bounded checks.
 - Interface: rules P2, P6 and P8 on both interfaces; at most `FETCH_DEPTH` fetch requests and
@@ -1716,13 +1718,13 @@ and labelled in `docs/formal.md` as proven (engine, k) or bounded (depth):
   it carries, whatever `mip` holds by then; a request that is gone before any instruction
   leaves decode causes no trap and loses no instruction; after an MRET or a CSR write that
   leaves an enabled interrupt pending, with stable inputs, the next event is the interrupt
-  entry and not another instruction; and the latency of section 3.4: if `irq_req` is 1 from
-  cycle `c` until an instruction leaves decode, the fetch request for the handler is
-  presented no later than the table says, plus the remaining mul/div cycles and the fairness
-  bounds.
+  entry and not another instruction; and the latency of section 3.4, with one-cycle memories and
+  no multiply or divide in EX: if `irq_req` is 1 from cycle `c` until an instruction leaves decode, the fetch
+  request for the handler is presented at most 7 cycles later. With wait states or a multiply or divide in EX
+  the latency is checked in simulation and has no proven bound.
 - Mul/div handshake at full length: start, busy, done and abort.
 - Progress: with the fairness bounds of the liveness checks, an instruction or a trap entry commits
-  at least once in a fixed number of cycles, not counting those in which the mul/div unit works.
+  at least once in a fixed number of cycles without the mul/div unit working; the count starts again when the unit works.
   The bound has to be one that induction closes; it need not be the smallest one.
 - Timer block: registers, responses and interrupt outputs equal a model of section 5.13 for any
   sequence of requests.
@@ -1741,7 +1743,7 @@ testbench memory models, the timer and the TINY bridge drive them from registers
 
 - Code coverage from Verilator: line, branch, toggle and expression, merged over the whole
   regression, per configuration. The observer, the testbench and assertion-only code are
-  excluded from the denominator by file, and the exclusion list is in `docs/coverage.md`.
+  excluded from the denominator by file, and the exclusion list is in `tb/coverage.vlt`.
 - Functional coverage is counted in C++ (`tb/func_cover.cc`), so it does not depend on the
   simulator's coverage features. A module bound to the core under Verilator (section 7, rule 4)
   hands it what the stages hold in every cycle and every RVFI record. Every bin has a name. The
@@ -1764,7 +1766,7 @@ testbench memory models, the timer and the TINY bridge drive them from registers
   - an instruction one and two places behind a CSR instruction that reads its `rd`;
   - mul/div aborted in each phase, followed by another mul/div;
   - each CSR read and written; each illegal CSR access kind.
-- Every hole in the final report is listed in `docs/coverage.md` with one of three
+- Every hole in the final report is listed in `docs/coverage_holes.tsv` with one of three
   explanations: unreachable (with the formal run or structural argument that shows it),
   reachable but not worth a test (with the reason), or a test was added and the hole closed.
   A bounded cover run that fails to hit a point is not accepted as proof of unreachability.
@@ -1809,11 +1811,11 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
 - **Formal results.** A result counts only if the check directory holds a PASS marker. FAIL,
   UNKNOWN, TIMEOUT, ERROR or a missing marker fails `make test`; the generated makefile's exit
   status is not used, because it is zero for a failing check. The solver's pre-check for
-  contradictory assumptions is never disabled. Each assumption set has a cover that reaches
-  the checked event. For every generated check the assumption block of its `.sby` file is
-  extracted and compared with a table (check name to assumptions) kept in `docs/formal.md`;
-  a difference fails `make test`. The table shows that the fairness bounds appear only in
-  `liveness` and `hang` (and in the project's own progress property), and the `x0` to `x15` assumption only in the TINY `insn` and
+  contradictory assumptions is never disabled. Cover runs show for most assumption sets that the checked
+  events can be reached; `docs/formal.md`, section 5, names the sets without one and what stands in for it. For every generated check the assumption block of its `.sby` file is
+  extracted and compared with the expected values (check name to assumptions) in `scripts/rvfi.py`;
+  a difference fails `make test`. `docs/formal.md` has the same table for readers. The table shows that the fairness bounds appear only in
+  `liveness` and `hang` (and in the project's own progress property), and the `x0` to `x15` assumption only in the TINY `insn`, `csrw` and
   `csrc_any` checks.
 - **Tools.** The self-test builds a variant of its small design with one assertion made
   false and requires both simulators and SBY to report it, runs an SBY cover check, and
@@ -1824,7 +1826,8 @@ A check that cannot fail proves nothing. The plan includes evidence that each la
   table (MEM and WB forwarding priority swapped, load-use hold removed, a flush class dropped
   from rule S1, operand capture removed, wrong `mepc` for a carrier, CSR hold shortened by a
   cycle, and similar) are each run against the directed tests alone, the fixed-seed random
-  regression alone, and the formal checks alone. Which layer catches each, and how quickly,
+  regression alone, and the formal checks alone. A fault meant for a property group of the core has to be found by a
+  statement of that group, with the assertions in the RTL and the other groups removed from the run. Which layer catches each, and how quickly,
   is recorded in `results/`. The RTL without a fault runs through the same script first and no layer
   may report anything. A faulty core often hangs, so these runs end after a million cycles, half
   the usual watchdog, and the directed tests run under Verilator only. If any fault escapes the random regression, a second generator
@@ -2008,12 +2011,12 @@ macro only.
 **Gate-level simulation.** The testbench of section 8.1 runs on the final netlist with the
 sky130 cell models in functional, unit-delay mode under Icarus Verilog 13.0, with the memory
 models at the macro pins. Pass criteria: the self-check result of each program, and a pin
-trace (every macro output, every cycle) identical to the RTL run of the same program, when memory
+trace (every output of the two memory ports, in every cycle out of reset) identical to the RTL run of the same program, when memory
 outside the program and the response fields that the core ignores are filled with numbers. Each program
 except CoreMark runs a second time with unknown values there. Then the netlist may differ by an
 unknown value on the write enable, the strobes or the write data in a cycle without a data request, for the
 reason given in section 6, and in nothing else; the number of these cycles is reported. Test
-set: smoke tests, a subset of the directed and architecture tests, the reset tests of
+set: smoke tests, directed tests and riscv-tests, the reset tests of
 section 6, and one or two CoreMark iterations for the checksums. Longer runs and the activity
 capture may use Verilator once it has matched Icarus on the short tests. This checks function
 and reset behaviour; timing is signed off by the nine-corner static analysis, not by
@@ -2132,7 +2135,8 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
   to both RAMs at once, first in quad framing and then in SPI framing, so that a RAM left in quad mode
   by another project is reset as well. Then it ends every mode another project can have left on in the flash: the
   continuous modes of the quad and the dual read, QPI mode, power-down and burst wrap. The 150 us are waited a second time
-  behind the wake-up. A flash that is asleep in QPI mode or busy with an erase is not recovered: that needs a power cycle.
+  behind the wake-up. A flash that is asleep in QPI mode, or busy with an erase or a program or suspended in one, is not recovered: that needs a power cycle.
+  A flash with quad enable off and its `HOLD/RST` bit set is not supported, because the waits of the start-up hold it in reset.
 - Flash reads use four data lines if the flash's quad-enable bit, read at start-up, is set, and one
   if it is clear. The bridge never writes the flash.
 - SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the first 150 us, selects whether a
@@ -2146,7 +2150,7 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
 - Once start-up is over, a data request is transferred within 115 cycles, an instruction request with at
   most two data requests served in front of it within 180; with single-bit flash reads 259 and 396.
 
-The protocol rules, the pin rules and these bounds are proven for runs of any length
+The protocol rules, the pin rules, the clocks of every frame, the word in each read answer and these bounds are proven for runs of any length
 (section 8.4). The external interrupt of the core is `ui_in[6]`; both `ui_in[7:6]` are ordinary GPIO
 inputs as well. The software interrupt comes from the timer block.
 
@@ -2385,6 +2389,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.15 | 2026-12-26 | During M6. No change to the design. Sections 6 and 9.1: the gate-level comparison is made with defined and with unknown values in the environment. The first gate-level run of the final netlist failed the old criterion in 24 programs, because three outputs without a meaning are unknown there while the RTL shows 0; section 6 has the analysis. The comparison with defined values has no exception. |
 | 1.16 | 2026-12-26 | During M7, after an independent review of the bridge (`docs/review/rtl-m7-findings.tsv`). No change to the design. Section 10.2 names two more states of the flash that the start-up does not end: power-down, which `docs/bridge.md` already listed, and burst wrap, which was missing in both (finding B-1, not fixed, `docs/bugs.md` entry 12). |
 | 1.17 | 2026-12-26 | After the review of the bridge, a change of `rvp_qspi_bridge` (`docs/bugs.md`, entry 12). Section 10.2: the start-up ends every mode of the flash named there, instead of asking for a power cycle; an open read is not continued past the end of the flash. FULL and the core are not affected. |
+| 1.18 | 2026-12-27 | After a final check of the documents against the files. No change to the design. Section 5.11: the one condition for division by zero is named. Section 8.2: the random part of the parameter sweep is seeds 1 to 20 (it had not been run); cover rows 27 and 28 are in the table of rows that cannot occur, as the script has had them. Section 8.4: which instructions riscv-formal's model has; the interrupt latency is proven for one-cycle memories without a multiply or divide only; how the progress bound counts; what the `cover` check asks. Section 8.5: the files with the exclusions and the holes. Section 8.8: not every assumption set has a cover run; for a group of the core a seeded fault counts only if a statement of that group finds it; where the expected assumptions are kept. Section 9.1: two criteria of the gate-level runs are worded as the scripts have checked them all along, which is less than the text said: the pin trace covers the two memory ports out of reset (the equivalence proof covers every output), and the set has riscv-tests and no architecture tests. Section 10.2: the full list of flash states that are not recovered, and what is proven about the frames. The criterion of at least three counted timing changes (section 9.1, M6) is unchanged; two meet it (`results/full/improvements.md`). |
 
 ## 17. References
 
