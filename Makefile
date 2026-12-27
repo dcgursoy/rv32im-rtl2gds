@@ -14,7 +14,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e ci test quick reproduce
 
 help:
 	@sed -n '3,8p' Makefile | sed 's/^# //'
@@ -31,6 +31,10 @@ env:
 # Writes results/env/selftest.txt.
 selftest:
 	bash scripts/selftest/run.sh
+
+# The memory ceiling that scripts/env.sh puts on all jobs together (scripts/limit.sh), and that a killed run counts as not run.
+limits:
+	bash scripts/limit_test.sh
 
 # riscv-formal's own reference core through the pinned formal tools (several minutes).
 # Writes results/env/riscv_formal_smoke.txt.
@@ -154,7 +158,7 @@ ci: lint unit sim system
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest formal-smoke paths regression coverage formal synth
+test: env selftest limits formal-smoke paths regression coverage formal synth
 
 reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated"

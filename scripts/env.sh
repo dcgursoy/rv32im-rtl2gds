@@ -36,4 +36,5 @@ export RVP_LIBRELANE="$RVP_TOOLS/librelane-$LIBRELANE_VERSION"
 export RISCV_PREFIX="riscv-none-elf-"
 
 unset -f _rvp_add
+. "$_rvp_here/limit.sh"     # the memory of all jobs together
 unset _rvp_here

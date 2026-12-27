@@ -7,6 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/paths.sh"
 . "$HERE/versions.env"
+. "$HERE/limit.sh"
 PROF=/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
 if ! command -v nix-shell >/dev/null 2>&1 && [[ -e "$PROF" ]]; then
   # shellcheck disable=SC1090
