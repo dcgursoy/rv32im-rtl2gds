@@ -65,6 +65,7 @@ project does not claim.
 | 2026-12-26 | Place and route of TINY aims at seven loads on a net, while the signoff keeps the limit of eight | The antenna step adds a diode after the last repair, and two nets of one layout ended with nine loads; changing the limit of the check instead would have been a waiver |
 | 2026-12-27 | TINY's flow repairs with more margin for hold and slew than the template (`flow/tiny/src/config.json`) | Two layouts missed hold and slew by little (`docs/tiny.md`, section 4). Candidates with different margins were built side by side to save time; which one is taken was fixed before they had finished: the first clean one in the order of the smallest margin |
 | 2026-12-26 | The GDS of the reported FULL layout is in the repository, compressed, with its checksum | 7 MB, and the result of the project |
+| 2026-12-27 | One ceiling of 60 % of the memory for all jobs of the project together, off on hosted runners (`scripts/limit.sh`) | A limit per process does not bound several solvers side by side, and a limit on address space does not suit the layout tools. A hosted runner is used once and by nobody else |
 | 2026-12-26 | The last of seven timing changes is kept although its gain is not separated from the scatter | At 16 ns three of its five layouts are free of any violation, one of the version before, and it has less area; `results/full/improvements.md` reports the comparison as not shown |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
@@ -129,6 +130,11 @@ random programs through the models without finding an architectural error. What 
   functions; Verilator and Icarus accept both. The RTL names package items with explicit
   scope and assigns function results to the function name. `unique`/`priority` are not used.
   `scripts/selftest/sv_subset.sv` is the executable record of the allowed subset.
+- A tool that runs away can take the whole virtual machine down: Icarus with `MUL_STEP=-1` and Verilator on a memory of 16 million elements that is
+  only accessed at constant indices each used more than 10 GB, and every session on the machine ended, also those of other users of it. A limit
+  per process is not enough when several solvers run side by side. `scripts/env.sh` puts all jobs of the project under one ceiling
+  (`scripts/limit.sh`); put `. scripts/limit.sh` in front of a command that is typed by hand, too. A killed run has exit status 137 or 143 and
+  counts as not run, never as a pass, a fail, or a fault that was found.
 - Bash reads a script while running it. `scripts/setup.sh` is wrapped in `main` so that
   editing it during a long stage is harmless; do the same for any long-running script.
 - LibreLane's Nix checkout must be a full git clone (a shallow clone fails with "revCount is
@@ -218,3 +224,5 @@ random programs through the models without finding an architectural error. What 
   gate-level comparison of the first run failed for a reason that is not in the design; the choice table and spec section 6 say what was
   changed in it. M7: the bridge, a first layout that failed the stricter signoff, the fitted wire capacitance, a clean one, the review of the bridge, its longer
   start-up, and the final layout. M8.
+- 2026-12-27: after the end: one memory ceiling for all jobs (`make limits`), and bug 14 in the campaign of the seeded faults. The RTL and the
+  recorded results are unchanged.
