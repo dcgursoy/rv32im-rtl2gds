@@ -90,8 +90,8 @@ multiplier at most the second. `scripts/cpi.py` compares every gap between two r
 the cost table of section 5.14 and fails on a gap that the table does not explain.
 
 A taken branch costs two cycles: it is decided in EX, and the request for the target goes out in the same
-cycle. There is no PC register in front of the memory, because the memory's own address register plays
-that part. JAL could be resolved in decode, and backward branches predicted taken, at the price of a
+cycle. The target does not pass through the fetch unit's PC register first: it goes straight to the memory address,
+and the memory's own address register plays that part. JAL could be resolved in decode, and backward branches predicted taken, at the price of a
 misprediction path to verify. Such a change has to be judged in CoreMark per second, since it may gain
 cycles and lose clock.
 
@@ -130,8 +130,9 @@ latch the operands that makes 5 cycles. The partial products and the running sum
 adders written out in the RTL, because synthesis otherwise chains two carry-propagate adders.
 
 The divider is a restoring one on magnitudes, one bit per cycle, with a cycle to latch the operands, one for absolute values and
-one for the signs: 35 cycles. Division by zero and overflow come out of the datapath without a special case
-(section 5.11). The latency is the same for all operands, which keeps the verification and the formal depths
+one for the signs: 35 cycles. Overflow and unsigned division by zero come out of the datapath by themselves. Signed
+division by zero needs one condition: the quotient is not negated when the divisor is zero. Without it -5 / 0 would give 1
+and not -1. There is no separate path for these results (section 5.11). The latency is the same for all operands, which keeps the verification and the formal depths
 simple.
 
 ### 9. What about reset, unknown values and clock domains?
@@ -165,11 +166,12 @@ been manufactured.
 
 ### 11. What is the difference between your bounded checks and your proofs?
 
-A bounded check says that there is no counterexample up to a number of cycles after reset. A proof by
+A bounded check says that there is no counterexample at a stated number of cycles after reset; riscv-formal looks at
+exactly that cycle. A proof by
 induction says that there is none at any depth. [formal.md](formal.md) calls only the second kind proven and
 gives the depth of the first.
 
-The 191 riscv-formal checks are bounded. The depths were not guessed: a cover run asks for the first
+The 191 riscv-formal checks (69 on RV32IM and 61 on each of the two RV32E configurations) are bounded. The depths were not guessed: a cover run asks for the first
 cycle in which each instruction can retire, which is 8 for a simple one and 42 for a divide, and the checks
 look 7 or more cycles further. A check of the divide at depth 40 would pass without having seen a divide.
 Separately, riscv-formal's instruction models are used inside an induction, which removes the limit for that
@@ -199,9 +201,13 @@ another parameter, covered by corner values, random operands and Spike.
 
 ### 14. How do you know that your tests would find a bug, and what does your coverage say?
 
-Bugs were put in on purpose. 61 faults, one at a time, in copies of the RTL: forwarding priority
+Bugs were put in on purpose. 65 faults, one at a time, in copies of the RTL: forwarding priority
 swapped, the load-use hold removed, a flush condition that misses a case. Each is found by the property group
-it is meant for (`results/formal/props_mutants.txt`). A second campaign gives 19 of them to each of the
+it is meant for, by a statement of that group and with the assertions inside the RTL switched off
+(`results/formal/props_mutants.txt`). That was not so at first: for 12 faults it was an assertion in the RTL that had fired,
+which says nothing about the group's own properties. Run again without the assertions, 11 were found by their group; the twelfth
+belongs to another group, which finds it, and was moved there (bug log, entry 16). The properties are proven by induction on the
+good RTL; the search for the counterexample in a faulty copy is bounded. A second campaign gives 19 of them to each of the
 other layers on its own: the directed tests, the random programs and the properties find each of them, riscv-formal 11 (`results/faults.txt`).
 
 Coverage says that situations occurred while the checkers were looking. Code coverage and about a thousand
@@ -235,7 +241,7 @@ In the first layouts it ran inside the multiplier: 29 cells and 21 ns at the slo
 running sum went through two carry-propagate adders in series. With carry-save adders in front of one adder it has 18 cells,
 and the clock rose by 21 %. Next was the comparison of register numbers in front of the forwarding multiplexers
 (question 4). Making it one stage earlier brought 4 %, with ranges that
-are apart at one of three clocks only.
+are apart at one of three clocks only and with a slowest path that has no fewer cells than before.
 
 After that five more changes moved the limit from path to path without a net gain, and the one that failed taught the most.
 Moving the adder for branch targets into decode was meant to shorten the redirect. The median of five layouts became 5 %
@@ -250,7 +256,9 @@ adder into the check for the timer's registers, and ends in the time counter, th
 
 Place and route reacts to any edit, even to a renamed net. So each version was built several times as
 equivalent variants, and a gain counts only if the ranges of both groups do not overlap and the report shows a
-structural reason (`results/full/improvements.md`).
+different slowest path with fewer levels of logic. Two of the seven changes meet that rule in full: the multiplier, and the
+adder fed from the instruction word, which took back the loss of the change before it. The forwarding change does not. The plan had
+asked for three that count, so that goal was missed (`results/full/improvements.md`).
 
 ### 17. Your first layout had thousands of slew violations that the flow did not see. What happened?
 
@@ -317,9 +325,9 @@ stayed, because the privileged specification requires them.
 | Dhrystone | 1.21 and 1.23 DMIPS/MHz |
 | Timing changes | 22.28 to 17.70 ns in the 17 ns set, 19.23 to 15.94 in the 16 ns set (medians of five layouts), at the same number of cycles. After the multiplier alone it was 18.40 and 16.45 |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
-| Lockstep with Spike | 33 million instructions, no difference left |
-| riscv-formal | 191 bounded checks, all pass |
-| Seeded faults | 61 for the proofs, all found; 19 of them for each other layer on its own, none missed by all |
+| Lockstep with Spike | 34 million instructions over all configurations, no difference left |
+| riscv-formal | 191 bounded checks over three configurations, 69 of them on RV32IM, all pass |
+| Seeded faults | 65 for the properties, all found; 19 of them for each other layer on its own, none missed by all |
 
 The benchmark figures are from simulation with a one-cycle memory. They are not certified by EEMBC and not
 measured on silicon. CoreMark at a clock frequency is a simulated number times one from timing analysis, and
