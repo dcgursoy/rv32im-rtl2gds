@@ -31,7 +31,7 @@ for m in "${RTL[@]}"; do
   cp "rtl/$m.sv" "$OUT/src/"
   SOURCES+="    - \"$m.sv\"\n"
 done
-cp flow/tiny/src/project.v "$OUT/src/"
+cp flow/tiny/src/project.v flow/tiny/src/*.sdc "$OUT/src/"
 sed -i "s/@DEPTH@/$DEPTH/; s/@CLOCK_HZ@/$HZ/" "$OUT/src/project.v"
 SOURCES+="    - \"project.v\""
 sed "s/@DENSITY@/$DENSITY/; s/@PERIOD@/$PERIOD/" flow/tiny/src/config.json > "$OUT/src/config.json"

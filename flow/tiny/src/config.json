@@ -38,6 +38,11 @@
   "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 25,
   "RUN_POST_GRT_DESIGN_REPAIR": 1,
 
+  "//": "Added to the template: place and route aims at seven loads on a net, the limit of the cells is eight.",
+  "//": "One layout had two nets at the limit to which the antenna step then added a diode.",
+  "PNR_SDC_FILE": "dir::pnr.sdc",
+  "SIGNOFF_SDC_FILE": "dir::signoff.sdc",
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
