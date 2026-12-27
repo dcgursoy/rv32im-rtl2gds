@@ -10,8 +10,8 @@ configuration. A group counts as proven only if SBY's base case and induction bo
 stated k; the marker file of the run decides, not an exit status.
 
 --mutants checks the checker: each fault of MUTANTS is put into a copy of the RTL, and the
-groups named with it must no longer pass, with a counterexample from reset (FAIL), not merely
-an induction that no longer closes (UNKNOWN). Run through scripts/props.sh.
+group named with it must no longer pass, with a counterexample from reset (FAIL), not merely
+an induction that no longer closes (UNKNOWN). Only the group's own statements count (not_own). Run through scripts/props.sh.
 """
 import argparse
 import concurrent.futures as cf
@@ -54,7 +54,7 @@ GROUPS = {                            # group: (k, macro)
     "timer": (2, "PROPS_TIMER"),
     "top":   (3, "PROPS_TOP"),
     "bridge": (2, "PROPS_BRIDGE"),
-    "bcov":  (280, "FV_COVER"),
+    "bcov":  (330, "FV_COVER"),
 }
 # Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
 OTHER = {
@@ -63,6 +63,7 @@ OTHER = {
     "bridge": ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
     "bcov":  ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
 }
+CORE_OWN = ("reg", "pc", "insn", "bus", "trap", "csr", "lat", "sem", "live")     # groups with statements of their own in core_props.sv
 COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov")
 # Group "live": the most cycles without a commit, outside a multiply or divide, when a request waits
 # at most two cycles and a response takes at most three. Group "vcov" reaches each of them.
@@ -104,7 +105,7 @@ MUTANTS = {
     "md_operand":     ("rvp_core", ".b_i     (ex_rs2_val)", ".b_i     (idex_q.op2)", "sem"),
     # CSRs, traps and interrupts
     "jalr_bit0":      ("rvp_core", "{ex_addr[31:1], 1'b0}", "ex_addr", "csr"),
-    "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "csr"),
+    "e_csr_register": ("rvp_decode", "(use_rd  && insn_i[11])", "(use_rd  && insn_i[11] && (ctrl.cls != rvp_pkg::CLS_CSR))", "trap"),
     "csr_ro_write":   ("rvp_decode", "legal    = csr_legal;", "legal    = 1'b1;", "trap"),
     "csr_no_hold":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = load_use_hold;", "csr"),
     "csr_hold_short": ("rvp_core", "(memwb_q.valid && (memwb_q.cls     == rvp_pkg::CLS_CSR));", "1'b0;", "csr"),
@@ -125,6 +126,7 @@ MUTANTS = {
     "region_size":    ("rvp_full_top", "(dmem_req_addr_o[31:16] == TIMER_BASE[31:16]);", "(dmem_req_addr_o[31:17] == TIMER_BASE[31:17]);", "top"),
     "timer_ready":    ("rvp_full_top", "assign core_req_ready = dmem_req_ready_i || tmr_wait_q;", "assign core_req_ready = dmem_req_ready_i;", "top"),
     "merge_source":   ("rvp_full_top", "assign core_rsp_err   = tmr_rsp_valid ? tmr_rsp_err : dmem_rsp_err_i;", "assign core_rsp_err   = tmr_rsp_err || dmem_rsp_err_i;", "top"),
+    "soft_lost":      ("rvp_full_top", ".irq_soft_i      (irq_soft),", ".irq_soft_i      (1'b0),", "top"),
     "error_hangs":    ("rvp_core", "assign mem_wait    = mem_pending && !dmem_rsp_valid_i;", "assign mem_wait    = mem_pending && !(dmem_rsp_valid_i && !dmem_rsp_err_i);", "live"),
     "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
     # The serial-memory bridge
@@ -134,6 +136,9 @@ MUTANTS = {
     "no_gap":         ("rvp_qspi_bridge", "S_GAP: begin\n        st_d = S_IDLE;", "S_GAP: begin\n        st_d = init ? S_IDLE : S_CMD;", "bridge"),
     "past_the_end":   ("rvp_qspi_bridge", "if ((i_req_addr_i == strm_q) && !strm_zero) begin", "if (i_req_addr_i == strm_q) begin", "bridge"),
     "early_data_oe":  ("rvp_qspi_bridge", "oe_sd0_d  = !strm_zero;", "oe_sd0_d  = 1'b1;", "bridge"),
+    "wrap_short":     ("rvp_qspi_bridge", "((op_q == OP_F16) || (op_q == OP_WRAP)) ? 5'd15", "(op_q == OP_F16) ? 5'd15", "bridge"),
+    "write_length":   ("rvp_qspi_bridge", "(d_req_strb_i[3:2] == 2'b11)) ? 5'd3 : 5'd1);", "(d_req_strb_i[3:2] == 2'b11)) ? 5'd3 : 5'd3);", "bridge"),
+    "read_lane":      ("rvp_qspi_bridge", "smp_first = rd_single ? (cnt_q[2:0] == 3'd0) : !cnt_q[0];", "smp_first = rd_single ? (cnt_q[2:0] == 3'd0) : cnt_q[0];", "bridge"),
     "answer_unasked": ("rvp_qspi_bridge", "d_rsp_valid_q <= d_done && d_req_valid_i;", "d_rsp_valid_q <= d_done || (i_done && d_req_valid_i);", "bridge"),
 }
 TIMEOUT = 900
@@ -145,10 +150,10 @@ BRIDGE_DEPTH = 400                        # the start-up alone takes some 210 cy
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (76, 120, 84, 95, 86, 101, 164, 80, 133, 82, 17, 18, 5, 49, 1, 8, 21),
+    "full":  (76, 120, 84, 95, 86, 101, 164, 80, 133, 82, 17, 18, 5, 49, 1, 8, 24),
     "tiny1": (68, 96, 76, 85, 78, 93, 156, 72, 123, 74, 17, 18, 5, 41, 1),
     "tiny2": (70, 98, 78, 88, 80, 95, 158, 74, 125, 76, 17, 18, 5, 41, 1),
-}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 60, ("tiny1", "bcov"): 3}
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7}
 
 
 def put(path, data):
@@ -178,6 +183,27 @@ def isa_model(src, isa):
         f"always @(posedge clk_i) if (rst_ni) c_x_{i}: cover (\\u_xw.spec_insn_{i}_valid && xw_regs && !rvfi_trap);\n"
         for i in insns).encode())
     return [pathlib.Path(f).name for f in ["checks/rvfi_macros.vh"] + names] + ["isa_covers.svh"]
+
+
+def not_own(group):
+    """The assertions that a fault meant for this group of the core must not be found by, as patterns for "chformal": those in
+    the RTL and in the protocol checker, which are the group "rtl", and the statements of the other groups that this
+    one is built with. What is left are the p_ statements between `ifdef PROPS_<GROUP> and its `endif."""
+    own, block, depth = set(), None, 0
+    for line in (REPO / "formal/props/core_props.sv").read_text().splitlines():
+        if re.match(r"\s*`if", line):
+            depth += 1
+            if depth == 1:
+                block = line.split()[1]
+        elif re.match(r"\s*`endif", line):
+            depth -= 1
+            block = block if depth else None
+        for name in re.findall(r"\b(p_\w+) *: *assert", line):
+            if block is None:
+                raise SystemExit(f"props.py: {name} belongs to no group")
+            if block != f"PROPS_{group.upper()}":
+                own.add(name)
+    return ["a_*", "*.a_*", *sorted(own)]
 
 
 def finished(d, name):
@@ -243,6 +269,7 @@ def run(config, group, mutant=None, reuse=False):
         # The assumption in riscv-formal's check, see core_props.sv.
         + ("chformal -assume -remove c:*u_check*\n" if extra else "")
         + ("chformal -assert -remove\n" if cover else "chformal -assert -remove c:i_* c:*.i_*\n" if mutant else "")
+        + ("".join(f"chformal -assert -remove c:{n}\n" for n in not_own(group)) if mutant and group in CORE_OWN else "")
         + "tee -o assumes.txt select -count t:$check r:FLAVOR=assume %i\n"
         + f"tee -o count.txt select -count t:$check r:FLAVOR={'cover' if cover else 'assert'} %i\n\n[files]\n"
         + "\n".join(f"src/{f}" for f in files + extra) + "\n")
@@ -314,9 +341,11 @@ def main():
         out = REPO / "results/formal" / ("props_mutants.txt" if args.mutants else "props.txt")
         out.parent.mkdir(parents=True, exist_ok=True)
         what = ("Faults put into copies of the RTL; each has to be found by the group named, with a\n"
-                f"# counterexample from reset within {MUTANT_DEPTH} cycles ({BRIDGE_DEPTH} for the bridge).\n" if args.mutants else
-                "Project-owned properties (formal/props, formal/bridge). PASS in a group other than cover means proven\n"
-                "# by k-induction (SBY prove mode, smtbmc boolector) for the stated k, without a depth limit.\n")
+                f"# counterexample from reset within {MUTANT_DEPTH} cycles ({BRIDGE_DEPTH} for the bridge). In the groups of the core only\n"
+                "# the statements of the group itself are checked, without the assertions in the RTL and in the protocol checker.\n" if args.mutants else
+                "Project-owned properties (formal/props, formal/bridge). PASS means proven by k-induction (SBY prove mode,\n"
+                "# smtbmc boolector) for the stated k, without a depth limit; in the cover groups (" + ", ".join(COVERS) + ")\n"
+                "# it means that every cover statement is reached within k cycles.\n")
         out.write_text(f"# {what}# git tree of rtl/: {head}\n" + "\n".join(lines) + "\n", newline="\n")
     return 1 if bad or not rows else 0
 

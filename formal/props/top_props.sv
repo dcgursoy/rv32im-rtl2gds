@@ -50,22 +50,26 @@ module top_props (
   (* hierconn *) wire        \dut.u_timer.rsp_valid_q ;
   (* hierconn *) wire        \dut.u_rst_sync.meta_q ;
   (* hierconn *) wire        \dut.u_core.open ;
+  (* hierconn *) wire [31:0] \dut.u_core.dmem_req_addr_o ;
+  (* hierconn *) wire        \dut.u_core.dmem_req_we_o ;
+  (* hierconn *) wire [3:0]  \dut.u_core.dmem_req_strb_o ;
+  (* hierconn *) wire [31:0] \dut.u_core.dmem_req_wdata_o ;
+  (* hierconn *) wire        \dut.u_core.irq_soft_i ;
 
   logic        region, c_xfer;
   logic        t_waited;                         // a timer request was there in the last cycle and not taken
   logic        q_open, q_timer, q_known, q_err;  // one transferred, unanswered request of the core
-  logic        q_we, q_soft;
-  logic [3:0]  q_strb;
-  logic [31:0] q_wdata;
+  logic        q_soft, q_rsoft;                  // msip; its value when the running request was transferred
+  logic        q_we;
   logic [15:0] q_off;
   assign region = (dmem_req_addr >= 32'h0200_0000) && (dmem_req_addr <= 32'h0200_FFFF);
   assign c_xfer = \dut.core_req_valid && \dut.core_req_ready ;
 
   always_ff @(posedge clk_i or negedge rst_sync) begin
     if (!rst_sync) begin
-      {q_open, q_timer, q_known, q_err, q_we, q_soft} <= '0;
+      {q_open, q_timer, q_known, q_err, q_we, q_soft, q_rsoft} <= '0;
       t_waited <= 1'b0;
-      {q_strb, q_wdata, q_off} <= '0;
+      q_off    <= '0;
     end else begin
       t_waited <= \dut.core_req_valid && region && !c_xfer;
       if (c_xfer) begin
@@ -73,12 +77,11 @@ module top_props (
         q_timer <= region;
         q_off   <= dmem_req_addr[15:0];
         q_we    <= dmem_req_we;
-        q_strb  <= dmem_req_strb;
-        q_wdata <= dmem_req_wdata;
+        q_rsoft <= q_soft;
       end else if (\dut.core_rsp_valid ) begin
         q_open <= 1'b0;
       end
-      // msip as a register of the model, to see one value travel through the wrapper
+      // msip as a register of the model, to see one value travel through the wrapper (p_t_soft, p_t_rsoft)
       if (c_xfer && region && dmem_req_we && (dmem_req_addr[15:2] == 14'd0) && dmem_req_strb[0]) q_soft <= dmem_req_wdata[0];
     end
   end
@@ -102,6 +105,9 @@ module top_props (
       p_t_region:  assert (!dmem_req_valid || !region);
       p_t_pins:    assert (!(\dut.core_req_valid && !region) ||
                            (dmem_req_valid && (\dut.core_req_ready == dmem_req_ready)));
+      p_t_payload: assert ({dmem_req_addr, dmem_req_we, dmem_req_strb, dmem_req_wdata} ==
+                           {\dut.u_core.dmem_req_addr_o , \dut.u_core.dmem_req_we_o , \dut.u_core.dmem_req_strb_o ,
+                            \dut.u_core.dmem_req_wdata_o });
       // A timer request is taken at once if the pins are ready, else one cycle later.
       p_t_timer:   assert (!(\dut.core_req_valid && region && (dmem_req_ready || t_waited)) || \dut.core_req_ready );
       i_t_wait:    assert (\dut.tmr_wait_q == t_waited);
@@ -114,6 +120,10 @@ module top_props (
       p_t_noreg:   assert (!(q_open && q_timer) ||
                            (\dut.core_rsp_err == !((q_off[15:2] == 14'h0000) || (q_off[15:3] == 13'h0800) ||
                                                    (q_off[15:3] == 13'h17FF))));
+      // msip, written through the wrapper, reaches the core as its interrupt input and in a read.
+      p_t_soft:    assert (\dut.u_core.irq_soft_i == q_soft);
+      p_t_rsoft:   assert (!(q_open && q_timer && !q_we && (q_off[15:2] == 14'h0000)) ||
+                           (\dut.core_rsp_rdata == {31'd0, q_rsoft}));
       p_t_irq_ext: assert (\dut.irq_ext == x_2);
       i_t_core:    assert (\dut.u_core.open == q_open);
       i_t_open:    assert (q_open == ((d_out == 8'd1) || \dut.u_timer.rsp_valid_q ));

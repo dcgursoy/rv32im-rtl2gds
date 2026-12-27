@@ -9,7 +9,8 @@
 // Each group below has the property itself (names starting with p_) and, where the property
 // alone is not inductive, the statements about the registers in between that make it so (names
 // starting with i_). Both are asserted: nothing here is assumed except the slave rules P4 and
-// P5, a reset in the first cycle only, and what a group says about its symbolic memory word.
+// P5, a reset in the first cycle only, what a group says about its symbolic memory word, and the
+// timing assumptions of PROPS_LAT, PROPS_LIVE and PROPS_ZERO_WAIT.
 //
 // Groups, chosen by macro: PROPS_RTL (the assertions in the RTL and the protocol checker),
 // PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM.

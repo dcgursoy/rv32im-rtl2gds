@@ -2,9 +2,9 @@
 //
 // The environment is free: any request in any cycle, any value on the pins, either sample option,
 // a flash with or without its quad-enable bit. It is held to rule P2 (a presented request stays,
-// unchanged, until transferred) and P8 (no request in reset), which the bridge relies on, and for
-// the instruction side's bound to FV_ND: at most that many data requests are transferred while one
-// instruction request waits. Each start-up wait is two cycles instead of 150 us.
+// unchanged, until transferred) and P8 (no request in reset), which the bridge relies on, and to FV_ND (m_fair): at most
+// that many data requests are transferred while one instruction request waits. Only the bound of the instruction side
+// needs the last one, but it holds in the whole run. Each start-up wait is two cycles instead of 150 us.
 //
 // Asserted:
 //   - bus_checker on both sides: a response only for a transferred request that has not been
@@ -12,6 +12,10 @@
 //   - a response exactly one cycle after the transfer, on each side, and never on both sides at once
 //     (they share the data register);
 //   - bridge_pin_props on the pad flops;
+//   - a_fl_frame, a_ram_frame: each frame of the start-up is the command meant for its place, with the number of clocks this
+//     command needs, and every later frame is a read or a write with as many clocks as its words need;
+//   - a_fl_word, a_ram_word: a read is answered at the clock at which its word is complete;
+//   - a_rdata_i, a_rdata_d: the word in the answer is the one that was on the data lines;
 //   - a_boot: the start-up takes at most BOOT_MAX cycles, both waits included;
 //   - a_end: an open flash read does not go on past the end of the flash;
 //   - a_d_bound, a_i_bound: from then on a presented data request is transferred within D_MAX
@@ -387,17 +391,212 @@ module bridge_props (
     end
   end
 
+  // --- What the frames say and bring ---------------------------------------------------------------
+  // A listener on the pins. It counts the clocks of each frame, takes the command from the first of them, and collects what is
+  // on the data lines after each falling edge of SCK (with the late sample option one cycle later). From the bridge it
+  // knows only the sample option and whether the flash has its quad-enable bit set.
+  logic       fl_sel, ram_sel, rise, fall, fall_q, take, fl_end, ram_end, fl_rsp;
+  logic [3:0] sd;
+  logic [6:0] ck0_q;                  // clocks of the flash frame, since the last word if one has been answered
+  logic       seen_q;                 // this flash frame has answered a request
+  logic [7:0] cmd0_q, cmd1_q;         // SD0 in the first eight clocks of the frame, flash and RAM
+  logic [7:0] nib1_q;                 // all four lines in the first two clocks of a RAM frame
+  logic       ones0_q, late1_q;       // all four lines high in every clock; the same from the ninth clock on
+  logic [2:0] fr0_q, fr1_q;           // frames before this one: flash (up to 6), RAM (up to 4)
+  logic [31:0] r1_q, r4_q;            // the last 32 bits taken from SD1, and from all four lines
+  logic       quad_rsp;
+  logic [31:0] got, word;
+
+  assign sd       = {uio_out[5], uio_out[4], uio_out[2], uio_out[1]};
+  assign fl_sel   = !uio_out[0];
+  assign ram_sel  = !uio_out[6];
+  assign rise     = uio_out[3] && !p_p_sck;
+  assign fall     = !uio_out[3] && p_p_sck;
+  assign take     = late ? fall_q : fall;
+  assign fl_end   = !fl_sel && !p_p_cs0n;
+  assign ram_end  = !ram_sel && !p_p_cs1n;
+  assign fl_rsp   = i_rsp_valid || (d_rsp_valid && !d_pay_q[61]);
+  assign quad_rsp = quad || (d_rsp_valid && d_pay_q[61]);
+  assign got      = quad_rsp ? r4_q : r1_q;
+  assign word     = {got[7:0], got[15:8], got[23:16], got[31:24]};     // the byte that came first is the lowest
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      fall_q  <= 1'b0;
+      ck0_q   <= '0;
+      seen_q  <= 1'b0;
+      cmd0_q  <= '0;
+      cmd1_q  <= '0;
+      nib1_q  <= '0;
+      ones0_q <= 1'b1;
+      late1_q <= 1'b1;
+      fr0_q   <= '0;
+      fr1_q   <= '0;
+      r1_q    <= '0;
+      r4_q    <= '0;
+    end else begin
+      fall_q <= fall;
+      if (!fl_sel) begin
+        ck0_q   <= '0;
+        seen_q  <= 1'b0;
+        cmd0_q  <= '0;
+        ones0_q <= 1'b1;
+        late1_q <= 1'b1;
+      end else begin
+        ck0_q  <= (fl_rsp ? 7'd0 : ck0_q) + 7'(rise);
+        seen_q <= seen_q || fl_rsp;
+        if (rise && !seen_q && (ck0_q < 7'd8)) cmd0_q <= {cmd0_q[6:0], sd[0]};
+        if (rise && (sd != 4'hF)) ones0_q <= 1'b0;
+        if (rise && (sd != 4'hF) && (ck0_q >= 7'd8)) late1_q <= 1'b0;
+      end
+      if (!ram_sel) begin
+        cmd1_q <= '0;
+        nib1_q <= '0;
+      end else if (rise) begin
+        if (p_ck1_q < 6'd8) cmd1_q <= {cmd1_q[6:0], sd[0]};
+        if (p_ck1_q < 6'd2) nib1_q <= {nib1_q[3:0], sd};
+      end
+      if (fl_end  && (fr0_q != 3'd6)) fr0_q <= fr0_q + 3'd1;
+      if (ram_end && (fr1_q != 3'd4)) fr1_q <= fr1_q + 3'd1;
+      if (take) begin
+        r1_q <= {r1_q[30:0], uio_in[2]};
+        r4_q <= {r4_q[27:0], uio_in[5], uio_in[4], uio_in[2], uio_in[1]};
+      end
+    end
+  end
+
+  // Clocks with write data: two for each byte. No claim for strobes that no store of the core has.
+  logic [5:0] wr_clocks;
+  always_comb begin
+    case (d_pay_q[35:32])
+      4'b0001, 4'b0010, 4'b0100, 4'b1000: wr_clocks = 6'd2;
+      4'b0011, 4'b1100:                   wr_clocks = 6'd4;
+      4'b1111:                            wr_clocks = 6'd8;
+      default:                            wr_clocks = 6'd0;
+    endcase
+  end
+
+  logic fl_read_ok, fl_frame_ok, ram_frame_ok;
+  assign fl_read_ok = seen_q && (ck0_q == 7'd0) && (cmd0_q == (quad ? 8'hEB : 8'h03));
+  always_comb begin
+    case (fr0_q)
+      3'd0:    fl_frame_ok = (ck0_q == 7'd8)  && (cmd0_q == 8'hFF);
+      3'd1:    fl_frame_ok = (ck0_q == 7'd16) && (cmd0_q == 8'hFF) && late1_q;
+      3'd2:    fl_frame_ok = (ck0_q == 7'd2)  && ones0_q;
+      3'd3:    fl_frame_ok = (ck0_q == 7'd8)  && (cmd0_q == 8'hAB);
+      3'd4:    fl_frame_ok = (ck0_q == 7'd15) && (cmd0_q == 8'h35) && (quad == r1_q[1]);   // the last bit needs no clock behind it
+      3'd5:    fl_frame_ok = quad ? ((ck0_q == 7'd16) && (cmd0_q == 8'h77) && late1_q) : fl_read_ok;
+      default: fl_frame_ok = fl_read_ok;
+    endcase
+    case (fr1_q)
+      3'd0:    ram_frame_ok = (p_ck1_q == 6'd2) && (nib1_q == 8'h66);
+      3'd1:    ram_frame_ok = (p_ck1_q == 6'd2) && (nib1_q == 8'h99);
+      3'd2:    ram_frame_ok = (p_ck1_q == 6'd8) && (cmd1_q == 8'h66);
+      3'd3:    ram_frame_ok = (p_ck1_q == 6'd8) && (cmd1_q == 8'h99);
+      default: ram_frame_ok = (d_rsp_valid && d_pay_q[61] && d_pay_q[36]) ?
+                              ((cmd1_q == 8'h38) && ((wr_clocks == 6'd0) || (p_ck1_q == 6'd14 + wr_clocks))) :
+                              ((cmd1_q == 8'hEB) && (p_ck1_q == 6'd28));
+    endcase
+  end
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      a_fl_frame:  assert (!fl_end || fl_frame_ok);
+      a_fl_word:   assert (!fl_rsp || (fl_sel && (cmd0_q == (quad ? 8'hEB : 8'h03)) &&
+                                       (ck0_q == (seen_q ? (quad ? 7'd8 : 7'd32) : (quad ? 7'd27 : 7'd63)))));
+      a_ram_frame: assert (!ram_end || ram_frame_ok);
+      a_ram_word:  assert (!(d_rsp_valid && d_pay_q[61] && !d_pay_q[36]) ||
+                           (ram_sel && (cmd1_q == 8'hEB) && (p_ck1_q == 6'd27 + 6'(late))));
+      a_rdata_i:   assert (!i_rsp_valid || (rsp_rdata == word));
+      a_rdata_d:   assert (!(d_rsp_valid && !d_pay_q[36]) || (rsp_rdata == word));
+    end
+  end
+
+  // Where the listener is, seen from the state of the bridge.
+  logic        fl_frame, single;
+  logic [7:0]  cb;
+  logic [10:0] fl_ck, base, bits, m;
+  logic [2:0]  fx0, fx1, idx0, idx1;
+  logic [31:0] r_now, r_old;
+  assign single   = b_rd_single;
+  assign fl_frame = in_frame && (((op >= OP_F8) && (op <= OP_WRAP)) || b_op_flash_rd);
+  assign fx0      = (fl_end  && (fr0_q != 3'd6)) ? fr0_q + 3'd1 : fr0_q;
+  assign fx1      = (ram_end && (fr1_q != 3'd4)) ? fr1_q + 3'd1 : fr1_q;
+  always_comb begin
+    case (op)
+      OP_RQ66, OP_RS66:     cb = 8'h66;
+      OP_RQ99, OP_RS99:     cb = 8'h99;
+      OP_F8, OP_F16, OP_F2: cb = 8'hFF;
+      OP_WAKE:              cb = 8'hAB;
+      OP_SR2:               cb = 8'h35;
+      OP_WRAP:              cb = 8'h77;
+      default:              cb = b_op_wr ? 8'h38 : (b_op_flash_rd && !quad) ? 8'h03 : 8'hEB;
+    endcase
+    idx0 = (op <= OP_F8) ? 3'd0 : 3'(op - OP_F8);
+    idx1 = (op <= OP_RS99) ? 3'(op) : 3'd4;
+    base = seen_q ? 11'd1 : (op == OP_SR2) ? 11'd8 : single ? 11'd32 : 11'd20;
+    case (st)
+      S_CMD:           fl_ck = cnt;
+      S_ADDR:          fl_ck = 11'd8 + cnt;
+      S_DUMMY:         fl_ck = 11'd14 + cnt;
+      S_RDATA, S_TAIL: fl_ck = base + cnt - sck;
+      default:         fl_ck = (op == OP_SR2) ? 11'd15 : 11'(b_cmd_last) + 11'd1;     // S_END
+    endcase
+    // Bits of the running word received so far, and the ones of the byte that is being received.
+    bits  = (late && (st == S_RDATA) && (sck != 0) && (cnt != 0)) ? cnt - 11'd1 : cnt;
+    bits  = single ? bits : 11'd4 * bits;
+    m     = ((bits - 11'd1) & 11'd7) + 11'd1;
+    r_now = single ? r1_q : r4_q;
+    r_old = r_now >> m;
+  end
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_l_ck0:   assert (!fl_frame || (11'(ck0_q) == fl_ck));
+      i_l_seen:  assert (!(fl_frame && seen_q) || ((op >= OP_FETCH) && ((st == S_RDATA) || (st == S_TAIL))));
+      i_l_pause: assert ((st != S_PAUSE) || ((cmd0_q == (quad ? 8'hEB : 8'h03)) && (fl_rsp || (seen_q && (ck0_q == 7'd0)))));
+      i_l_rsp:   assert (!fl_rsp || (st == S_PAUSE));
+      i_l_cmd0:  assert (!fl_frame || (cmd0_q == ((st == S_CMD) ? ((cnt >= 11'd8) ? cb : (cb >> (11'd8 - cnt))) :
+                                                  (op == OP_F2) ? 8'h03 : cb)));
+      i_l_ones:  assert (!fl_frame || (((op != OP_F2) || ones0_q) && (((op != OP_F16) && (op != OP_WRAP)) || late1_q)));
+      i_l_sd:    assert ((st != S_CMD) || (sd == (((op == OP_RQ66) || (op == OP_RQ99)) ? (cnt[0] ? cb[3:0] : cb[7:4]) :
+                                                  {3'b111, cnt[3] || cb[3'd7 - cnt[2:0]]})));
+      i_l_cmd1:  assert (!(ram_frame || (in_frame && ((op == OP_RS66) || (op == OP_RS99)))) ||
+                         (cmd1_q == (((st == S_CMD) && (cnt < 11'd8)) ? (cb >> (11'd8 - cnt)) : cb)));
+      i_l_cmdr:  assert (!((st == S_LAST) || (st == S_CLOSE)) || (cmd1_q == 8'hEB));
+      i_l_nib1:  assert (!(in_frame && ((op == OP_RQ66) || (op == OP_RQ99))) ||
+                         (nib1_q == (((st == S_CMD) && (cnt < 11'd2)) ? (cb >> (11'd8 - 11'd4 * cnt)) : cb)));
+      i_l_fr0:   assert (init ? (fx0 == idx0) : ((fx0 == 3'd6) || ((fx0 == 3'd5) && !quad)));
+      i_l_fr1:   assert (fx1 == idx1);
+      i_l_fall:  assert (!(fall_q && p_p_sck));
+      i_l_low:   assert (!((st == S_RDATA) && (sck == 0)) || p_p_sck);
+      i_l_late:  assert (!late || !(((st == S_RDATA) && (sck != 0) && (cnt != 0)) || (st == S_TAIL)) || fall_q);
+      i_l_tail:  assert ((st != S_TAIL) || !p_p_sck);
+      i_l_byte:  assert (!(((st == S_RDATA) || (st == S_TAIL)) && (bits != 0)) ||
+                         (((rsp_rdata[31:24] ^ r_now[7:0]) & ~(8'hFF << m)) == 8'h00));
+      i_l_old:   assert (!((st == S_RDATA) || (st == S_TAIL)) ||
+                         (((bits <= 11'd8)  || (rsp_rdata[23:16] == r_old[7:0])) &&
+                          ((bits <= 11'd16) || (rsp_rdata[15:8]  == r_old[15:8])) &&
+                          ((bits <= 11'd24) || (rsp_rdata[7:0]   == r_old[23:16]))));
+      i_l_sr2:   assert (!((st == S_END) && (op == OP_SR2)) || (!take && (rsp_rdata[31:24] == r1_q[7:0])));
+    end
+  end
+
 `ifdef FV_COVER
   // Reachability of the things the assertions talk about.
   always @(posedge clk_i) begin
     if (rst_ni) begin
-      c_i_rsp:   cover (i_rsp_valid);
-      c_d_rd:    cover (d_rsp_valid && !d_pay_q[36]);
-      c_d_wr:    cover (d_rsp_valid && d_pay_q[36] && d_pay_q[61]);
+      c_i_quad:  cover (i_rsp_valid && quad);
+      c_i_bit:   cover (i_rsp_valid && !quad);
+      c_open:    cover (fl_rsp && seen_q);                                 // an open read that goes on
+      c_rd_quad: cover (d_rsp_valid && !d_pay_q[36] && d_pay_q[61] && quad);
+      c_rd_bit:  cover (d_rsp_valid && !d_pay_q[36] && d_pay_q[61] && !quad);
+      c_wr_quad: cover (d_rsp_valid && d_pay_q[36] && d_pay_q[61] && quad);
+      c_wr_bit:  cover (d_rsp_valid && d_pay_q[36] && d_pay_q[61] && !quad);
     end
   end
 `endif
 
   logic unused;
-  assign unused = &{1'b0, rsp_rdata, i_out, d_out};
+  assign unused = &{1'b0, i_out, d_out, d_pay_q[60:37], d_pay_q[31:0]};
 endmodule
