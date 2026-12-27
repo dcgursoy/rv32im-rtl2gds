@@ -78,13 +78,13 @@ was changed in it, and why, is written next to each entry in `flow/tiny/src/conf
 |---|---|
 | Steps of the shuttle's build | all pass, the gate-level test and the precheck included |
 | Die, core | 1289 x 314 µm, 392,988 µm² |
-| Cells | 234,694 µm², 59.7 % of the core; 1,546 flops |
-| Setup | 22.9 ns of 40 left at the slow corner, 1.08 V and 125 °C |
-| Hold | met at the three corners, 0.037 ns at the least |
+| Cells | 259,610 µm², 66.1 % of the core; 1,548 flops |
+| Setup | 21.3 ns of 40 left at the slow corner, 1.08 V and 125 °C |
+| Hold | met at the three corners, 0.111 ns at the least |
 | DRC (routing, Magic, KLayout), LVS, antenna, difference between the two GDS writers | 0 |
 | Slew and capacitance violations at any corner | 0 |
-| Netlist, and netlist with the delays of the layout | the outputs of the RTL in all 214,695 cycles of the firmware test |
-| Power | 4.5 mW at the typical corner, estimated without activity |
+| Netlist, and netlist with the delays of the layout | the outputs of the RTL in all 226,195 cycles of the firmware test |
+| Power | 3.4 mW at the typical corner, estimated without activity |
 
 The build ran on a hosted runner, with the script of section 2 and not with the shuttle's action. The delays of the layout are those of the
 typical corner, of wires and cells; the simulator makes no setup and hold checks, which are left to the timing analysis.
@@ -93,11 +93,20 @@ The second fetch entry fits, so the product has it: with quad reads, straight-li
 ([bridge.md](bridge.md)).
 
 **The first layout was not accepted**, although it went through every step of the shuttle's build: 15 pins exceeded the slew
-limit at the slow corner, the worst by 32 %. The limit stayed as it was. The repair had not seen them, because until the wires are
+limit at the slow corner. The limit stayed as it was. The repair had not seen them, because until the wires are
 routed the flow estimates their capacitance from the technology LEF, which knows nothing about neighbouring wires.
 `scripts/wire_rc.py` compares with the extraction of the finished layout: 0.15 to 0.20 fF per micrometre on Metal2 to Metal4 where the
-LEF gives 0.09 to 0.10. More margin alone did not help (a second layout, with a margin of 40 %, had 13 violations). The
+LEF gives little more than half of that. More margin alone did not help (a second layout, with a larger margin, had 13 violations). The
 configuration now carries the fitted values.
+
+**Three more were refused after the bridge got its longer start-up.** They went through the steps of the shuttle, except the second, which LibreLane itself
+stopped. None of the limits was changed; the repair steps got more room:
+
+| What was wrong | Why | Setting |
+|---|---|---|
+| two nets with nine loads, the cells allow eight | the repair fills nets up to the limit, and the antenna step behind it adds a diode, which counts as a load | place and route aims at seven (`flow/tiny/src/pnr.sdc`), the last timing analysis checks against eight |
+| hold missed by 0.03 ns on one path at the fast corner | routing and the slew repair used up the 0.1 ns that the repair after the clock tree leaves | 0.2 ns |
+| one net over the slew limit at the slow corner | the repair judges slew at the typical corner with a margin of 25 %; at the slow corner a cell is up to 1.65 times slower, which takes 40 % | 45 % |
 
 **Checks that the shuttle does not make.** `scripts/tt_rv32e.sh` runs the whole of it: export, the
 shuttle's steps, and then two scripts of this project.

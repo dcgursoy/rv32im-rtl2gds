@@ -23,7 +23,7 @@ document says how they were applied. TINY has its own page, [tiny.md](tiny.md).
 | Typical transistors, 1.80 V, 25 °C | 6.5 ns of the 16 left |
 | Hold | met at every corner, 0.039 ns at the least |
 | Die, core | 309780 µm² (551 x 562 µm), 290,844 µm² |
-| Cells | 19,371 on 169,808 µm², 60 % of the core; without fill, tap and antenna cells |
+| Cells | 19,371 on 169,808 µm², 58 % of the core; without fill, tap and antenna cells |
 | Wire | 0.67 m |
 | Errors of Magic DRC, KLayout DRC, LVS, antenna; differences between the GDS files of Magic and KLayout | 0, 0, 0, 0; 0 |
 | Slew and capacitance violations at any corner | 0 |
@@ -41,6 +41,9 @@ derating is applied to both clock paths, and every cell is the one of the 1.60 V
 
 Blue: register file. Red: multiplier and divider. Green: CSRs. Brown: timer. Orange: fetch unit. Teal: pipeline
 registers, ALU and control. Purple: clock tree and reset. White: fill and tap cells.
+
+The layouts in the tables of sections 4 and 5 were built before the last change of `rtl/`, which is in the serial-memory bridge of TINY and not in this
+macro. The reported layout was built again after it. Its netlist and its GDS, apart from the dates in the file, are the same as before.
 
 ## 2. Constraints
 
@@ -105,7 +108,7 @@ The full account, path by path, with the changes that were not made, is in
 ## 5. Sweeps
 
 Every row is one layout, so differences of less than about a nanosecond mean nothing by themselves: the clusters
-moved by up to 1.5 ns between layouts of the same RTL.
+moved by up to 1.5 ns between layouts of the same RTL, and the period of the pins alone by up to 2.4 ns.
 
 **Clock**, final RTL, 45 % utilisation:
 
@@ -118,7 +121,7 @@ moved by up to 1.5 ns between layouts of the same RTL.
 | 15 ns | 15.75 | 15.30 | 290,844 | 172,915 | setup |
 
 Asking for less than 16.5 ns does not make this layout faster: it stays at about 15.8 ns. Other layouts of the same RTL end between 15.81
-and 16.28 ns (section 4).
+and 16.28 ns (section 1).
 
 **Utilisation**, final RTL. "Asked for" is the ratio of the cells after synthesis to the core. The repair steps, the clock
 tree and the diodes come on top, so 45 % asked for is 60 % when the layout is finished.

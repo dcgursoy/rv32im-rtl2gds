@@ -12,8 +12,8 @@ that fits a Tiny Tapeout block on IHP's 130 nm process.
 | ISA | RV32IM, Zicsr, Zifencei, machine mode | RV32E, Zicsr, Zifencei, machine mode |
 | Memory | two valid/ready ports, response after one cycle or more | serial flash and a serial RAM behind a bridge |
 | Technology | SkyWater 130 nm, `sky130_fd_sc_hd` | IHP `sg13cmos5l`, 6x2 Tiny Tapeout tiles |
-| Size | die 551 x 562 µm, 19,371 cells on 0.170 mm² | 1289 x 314 µm, 1,546 flops, 60 % of the area used |
-| Clock at the slowest corner | 62.5 MHz | 25 MHz, with 23 of the 40 ns to spare |
+| Size | die 551 x 562 µm, 19,371 cells on 0.170 mm² | 1289 x 314 µm, 1,548 flops, 66 % of the area used |
+| Clock at the slowest corner | 62.5 MHz | 25 MHz, with 21 of the 40 ns to spare |
 | Signoff | clean: DRC, LVS, antenna, setup, hold, slew, capacitance | the same, and all build steps of the shuttle |
 
 ![The reported layout, every cell coloured by the block it belongs to](docs/img/layout.png)
@@ -34,7 +34,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | FULL, clock | signed off at 16 ns, 62.5 MHz | [`full/final/`](results/full/final) |
 | FULL, power | 14.9 mW on CoreMark at 16 ns, 1.80 V, 25 °C | [`full/final/power.txt`](results/full/final/power.txt) |
 | Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
-| TINY, clock and power | 25 MHz; 4.5 mW, estimated without activity | [`tiny/`](results/tiny) |
+| TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
 
 The benchmarks are simulated with a memory that answers in one cycle.
 
@@ -45,7 +45,7 @@ the outside. Five equivalent layouts of the same RTL, this one included, needed 
 in this number.
 
 **What the layout reports changed.** Seven changes to the RTL, in six steps, came out of the slowest paths. Each step was judged on
-five layouts before and five after. Together they brought the period from 22.28 to 17.70 ns (medians of the layouts asked for 17 ns). The first one, carry-save adders in the multiplier, made most of that
+five layouts before and five after, at 17 and at 16 ns, and on two of each at 20 ns. Together they brought the period from 22.28 to 17.70 ns (medians of the layouts asked for 17 ns). The first one, carry-save adders in the multiplier, made most of that
 and is the only one whose gain shows at all three clocks that were tried. The other six moved the limit from one path to the next, one of
 them was a loss, and their net effect is inside the scatter. [`improvements.md`](results/full/improvements.md) has every step with its numbers.
 
@@ -55,10 +55,10 @@ them was a loss, and their net effect is inside the scatter. [`improvements.md`]
   several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 33 million instructions, no difference left.
   Nine tests of CSRs in which the specification differs from Spike by design run without it and check themselves.
 - **Proven, without a bound.** Forwarding, holds, flushes, traps, the CSRs, the bus protocol, the interrupt latency and that the core never
-  stops, by induction, partly under stated assumptions on the memories. So is each instruction against riscv-formal's model, except the
+  stops, by induction, partly under stated assumptions on the memories; the bound on the latency also assumes that no multiply or divide is running. So is each instruction against riscv-formal's model, except the
   32-bit multiply and divide.
 - **Bounded.** 191 riscv-formal checks, each with its depth.
-- **The checks themselves.** 59 faults put into the RTL are all found by the property group meant for them. 19 of them were also given to
+- **The checks themselves.** 61 faults put into the RTL are all found by the property group meant for them. 19 of them were also given to
   each other layer on its own: the directed tests and the random programs find all 19, riscv-formal 11.
 - **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
   in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
@@ -66,17 +66,17 @@ them was a loss, and their net effect is inside the scatter. [`improvements.md`]
   every input is defined. With unknown values in the memory three outputs of FULL may be unknown while there is no request
   ([docs/physical.md](docs/physical.md), section 6).
 - **Reviews.** Readers with the specification and the RTL only, for each step of the core and for the timing changes. They found no
-  blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a state of the flash that
-  its start-up does not end (see the limitations).
+  blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a mode of the flash that
+  its start-up did not end; the bridge was changed and reviewed again.
 - **Bugs.** [docs/bugs.md](docs/bugs.md) lists thirteen: four in the RTL (trace port, parameter checks, two in the serial-memory
-  bridge, of which one is not fixed), four in the verification itself, five in scripts and the layout flow.
+  bridge), four in the verification itself, five in scripts and the layout flow.
 
 **Limitations.**
 
 - Nothing has been manufactured, and nothing was submitted to a shuttle. All speeds are from timing analysis,
   all benchmark scores from simulation. The CoreMark scores are not certified by EEMBC.
-- TINY starts correctly only if the serial flash is not in one of four modes that another project on the same board could have left on. The
-  board then needs a power cycle first ([docs/bugs.md](docs/bugs.md), entry 12, not fixed).
+- TINY shares its board with other projects. Its start-up ends every mode that they can have left on in the serial flash, with two exceptions that need a
+  power cycle: a flash asleep in QPI mode, and one busy with an erase ([docs/bridge.md](docs/bridge.md), section 8).
 - The 32-bit multiplier and divider are tested, not proven; the same RTL is proven at 8 bits.
 - The riscv-formal checks are bounded. [docs/formal.md](docs/formal.md) gives the depth of each and says which
   statements are proven without a bound, and under which assumptions on the memories.

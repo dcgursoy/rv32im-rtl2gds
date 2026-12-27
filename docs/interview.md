@@ -80,7 +80,7 @@ four registered select bits (section 5.9). That costs four flops and no cycle.
 
 If the instruction waits in EX while its producers leave, the selected values are written back into the
 operand register. This is row H6 of the hazard table, and it is easy to forget: a test with a one-cycle
-memory and no multiply never reaches it.
+memory and no multiply or divide never reaches it.
 
 ### 5. Where do the cycles go, and what would a branch predictor buy?
 
@@ -199,7 +199,7 @@ another parameter, covered by corner values, random operands and Spike.
 
 ### 14. How do you know that your tests would find a bug, and what does your coverage say?
 
-Bugs were put in on purpose. 59 faults, one at a time, in copies of the RTL: forwarding priority
+Bugs were put in on purpose. 61 faults, one at a time, in copies of the RTL: forwarding priority
 swapped, the load-use hold removed, a flush condition that misses a case. Each is found by the property group
 it is meant for (`results/formal/props_mutants.txt`). A second campaign gives 19 of them to each of the
 other layers on its own: the directed tests, the random programs and the properties find each of them, riscv-formal 11 (`results/faults.txt`).
@@ -216,8 +216,9 @@ The serial-memory bridge of TINY ended a RAM read one clock before the last byte
 right, because the last bits had been sampled, so every program passed, and the bridge's first unit test passed with a memory model
 written along with the bridge. A second model, written from the data sheet by somebody who had not seen the bridge, reported it at
 once. A model by the designer repeats the designer's reading of the data sheet (bug log, entry 6).
-The bridge has a second one that is known and not fixed: its start-up does not end a burst wrap that another project left on in the
-flash. An independent reader found it after the layout (entry 12, with the reason why it stayed).
+The bridge had a second one: its start-up did not end a burst wrap that another project left on in the flash, and the core then executed
+wrong words. An independent reader found it after the layout was finished. The start-up now ends five such modes, the layout was built again, and every
+result was recorded again (entry 12).
 
 In the pipeline itself none was found after its RTL first passed its own tests, and that needs an explanation rather
 than a claim. The errors were found earlier, on paper. Independent readers of the first revision of the specification
@@ -297,15 +298,12 @@ with less logic depth were not always faster after routing.
 
 It shows that one code base can be configured, verified and laid out for a very different target. It is not the
 core one would design for that job alone. The bridge keeps the flash read open, and still the next instruction
-takes 17 cycles and any other access up to 58, both with quad reads ([bridge.md](bridge.md)), so a five-stage pipeline is idle most
+takes 17 cycles and any other access up to 58, both with quad reads and without the wait for an access that is still running ([bridge.md](bridge.md)), so a five-stage pipeline is idle most
 of the time. A multicycle core would be about as fast and smaller. Compressed instructions would help most,
 because the time goes into shifting instruction bits; they were left out because they change the fetch unit, the
 alignment rules and the set of formal models.
 
-A next revision should also bring the flash into its normal state at start-up. Now the board needs a power cycle if another project left
-the flash in one of four modes (bug log, entry 12).
-
-To fit, it gave up sixteen registers, the multiplier and one FIFO entry. The 64-bit counters and the timer
+To fit, it gave up sixteen registers, the multiplier, the divider and one FIFO entry. The 64-bit counters and the timer
 stayed, because the privileged specification requires them.
 
 ## Numbers to know
@@ -318,10 +316,10 @@ stayed, because the privileged specification requires them.
 | CoreMark | 2.37 per MHz at `-O2`, 2.51 with tuned options; CPI 1.458 and 1.412 |
 | Dhrystone | 1.21 and 1.23 DMIPS/MHz |
 | Timing changes | 22.28 to 17.70 ns in the 17 ns set, 19.23 to 15.94 in the 16 ns set (medians of five layouts), at the same number of cycles. After the multiplier alone it was 18.40 and 16.45 |
-| TINY | 25 MHz with 22.9 ns of slack at the slowest corner, 1,546 flops, 60 % of twelve tiles |
+| TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
 | Lockstep with Spike | 33 million instructions, no difference left |
 | riscv-formal | 191 bounded checks, all pass |
-| Seeded faults | 59 for the proofs, all found; 19 of them for each other layer on its own, none missed by all |
+| Seeded faults | 61 for the proofs, all found; 19 of them for each other layer on its own, none missed by all |
 
 The benchmark figures are from simulation with a one-cycle memory. They are not certified by EEMBC and not
 measured on silicon. CoreMark at a clock frequency is a simulated number times one from timing analysis, and
