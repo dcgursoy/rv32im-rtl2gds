@@ -51,7 +51,7 @@ TESTS=(
   "bridge_quad|bridge_tb||rvp_qspi_bridge.sv $BRIDGE"
   "bridge_late|bridge_tb|LATE=1 DELAY_NS=22|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_single|bridge_tb|QUAD=0 REQUESTS=1500|rvp_qspi_bridge.sv $BRIDGE"
-  "bridge_found|bridge_tb|FLASH_START=3 RAM_START=2 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_found|bridge_tb|FLASH_START=3 FLASH_WRAP=1 RAM_START=2 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_wrap|bridge_tb|FLASH_WRAP=1|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_qpi|bridge_tb|FLASH_START=2 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_qpi_cont|bridge_tb|FLASH_START=4 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
