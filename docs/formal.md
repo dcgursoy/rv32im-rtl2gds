@@ -65,7 +65,7 @@ the FULL macro, the third for TINY.
 |---|---|
 | `timer` (k = 2) | `rvp_timer` equals a model of spec 5.13 for every sequence of requests: read data, error responses, both interrupt outputs |
 | `top` (k = 3) | The wrapper logic of `rvp_full_top`, with the core replaced by any core that keeps the interface rules. The reset is released at the second clock edge, also when the pad is pulled at arbitrary times. No request for the timer's region appears on the pins, every other one does, unchanged. To the core the timer and the pins together look like one slave that keeps P4 and P5, which is what the proofs about the core assume. The external interrupt arrives two cycles late |
-| `bridge` (k = 2) | `rvp_qspi_bridge` with free requests and free data lines. Both core interfaces keep the protocol, and each response comes one cycle after the transfer of its request. After start-up at most one memory is selected. Every frame has the number of clocks its command needs, the chip selects stay high between frames, and the RAM is selected for at most 57 cycles. A data request is transferred within 115 cycles, or 259 with single-bit flash reads, and an instruction request with at most two data requests ahead of it within 180, or 396. Assumed: rules P2 and P8. The start-up wait is two cycles in the proof instead of 150 us. Cover runs (`bcov`) reach a fetch, a RAM read and a RAM write |
+| `bridge` (k = 2) | `rvp_qspi_bridge` with free requests and free data lines. Both core interfaces keep the protocol, and each response comes one cycle after the transfer of its request. After start-up at most one memory is selected. Every frame has the number of clocks its command needs, the chip selects stay high between frames, and the RAM is selected for at most 57 cycles. A data request is transferred within 115 cycles, or 259 with single-bit flash reads, and an instruction request with at most two data requests ahead of it within 180, or 396. Assumed: rules P2 and P8. An open flash read is not continued past the end of the flash, and the start-up takes at most two waits and 203 cycles. Each start-up wait is two cycles in the proof instead of 150 us. The proof does not know the modes of the flash; the unit test does. Cover runs (`bcov`) reach a fetch, a RAM read and a RAM write |
 
 **What the proofs say together.** For any program, any timing and any errors of the two memories
 and any behaviour of the interrupt inputs: the instructions are executed in program order from the
@@ -195,7 +195,7 @@ architecture tests and the random programs against Spike.
   is an error. Interrupt faults and a hang show 16 or more cycles
   after reset; the search for them assumes memories without wait states, which makes it quick and
   cannot make a counterexample wrong.
-- Each of 5 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
+- Each of 7 faults put into a copy of `rvp_qspi_bridge` is found by group `bridge` and is in the
   same table.
 - Each of 5 faults put into a copy of `rvp_muldiv` is found by the equivalence check
   (`results/formal/muldiv.txt`, last rows).

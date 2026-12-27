@@ -137,8 +137,7 @@ for every parameter combination listed.
 | `timer` | `rvp_timer` | 330,000 checks against a model written on whole 64-bit numbers: random reads and writes with every strobe pattern, offsets with and without a register, the compare walked across the 32-bit boundary, both interrupt outputs in every cycle |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
 | `models` | the flash and RAM models of `tb/models` | every command and limit they model, from the data sheets; 109 deliberate violations (96 under Verilator, which has no unknown levels) are each reported with the right class |
-| `bridge_*` | `rvp_qspi_bridge` | random fetches and data accesses of every size against the flash and RAM models of `tb/models`, with resets at random points, on four boards (quad reads, late sampling with a 44 ns round trip, single-bit reads, memories found in another mode): every word read, one response in the cycle after each transfer, the longest wait of a data request, the RAM contents at the end, no violation of a data-sheet rule. After a reset inside a RAM write each byte of that word is old or new and no other word has changed |
-| `limit_wrap` | `rvp_qspi_bridge` | shows a limitation and has to fail: with a flash whose burst wrap was left on the bridge delivers wrong words (`docs/bridge.md`, section 8) |
+| `bridge_*` | `rvp_qspi_bridge` | random fetches and data accesses of every size against the flash and RAM models of `tb/models`, with resets at random points, on ten boards: quad reads, late sampling with a 44 ns round trip, single-bit reads, and seven on which the flash is in another mode before every start, as if another project had used it (continuous `EBh` in SPI and in QPI mode, continuous `BBh`, QPI mode, power-down, each also with burst wrap on): every word read, one response in the cycle after each transfer, the longest wait of a data request, the RAM contents at the end, no violation of a data-sheet rule, no line driven from two sides. After a reset inside a RAM write each byte of that word is old or new and no other word has changed |
 
 ## 5. Simulation of the macro and the core
 
@@ -304,9 +303,10 @@ drivers on one line are an error.
 | `late` | the read-sample option, 50 ns round trip |
 | `single` | a flash without its quad-enable bit |
 | `found` | flash left in continuous read, RAMs left in quad mode |
+| `qpi`, `qpicont`, `asleep`, `dual`, `wrap` | flash left in QPI mode, in continuous read in QPI mode, in power-down, in the continuous dual read, with burst wrap on |
 | `rerun` | a reset at some point of a first run, inside a frame |
 | `fastclk`, `slowclk` | 50 MHz, and 7.14 MHz, the slowest clock the RAM allows |
-| `powerup` | the 150 us start-up of the product, memories that refuse everything before that, the flash part whose quad-enable bit is fixed |
+| `powerup` | the start-up of the product with its two waits of 150 us, memories that refuse everything before that, the flash part whose quad-enable bit is fixed |
 
 The program is the firmware self-test `sw/tiny/selftest.S`; two compiled programs (`median`, `towers`)
 run on the first board. Three more runs have to fail, each with the right complaint: a spoilt byte in the

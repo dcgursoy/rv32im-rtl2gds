@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1.16 (1.0 approved; section 16 lists what changed since) |
+| Revision | 1.17 (1.0 approved; section 16 lists what changed since) |
 | Date | 2026-12-26 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
@@ -1779,7 +1779,7 @@ testbench memory models, the timer and the TINY bridge drive them from registers
   a pass. If something cannot be fixed it is reported to the owner with the evidence. "Not
   applicable" (section 8.2) is a statement about the specification made in advance, not a
   way around this rule.
-- After M1, M2 and M3, and after the RTL changes of M6, the RTL is reviewed by independent
+- After M1, M2 and M3, after the RTL changes of M6, and after M7 (the bridge), the RTL is reviewed by independent
   reviewers who are given this document and the RTL, not the testbench or the author's
   reasoning. Their findings are triaged; confirmed ones are fixed and logged.
 
@@ -2106,7 +2106,7 @@ its serial-memory bridge is described state by state in `docs/bridge.md`.
 - One serial port is shared between fetch and data. The bridge accepts a request on either
   core interface, runs the transaction, and returns the response. Data requests have
   priority. A transaction that has started runs to its end. Sequential reads of the flash continue
-  the open read instead of sending a new address. The address decode is outside the bridge, in
+  the open read instead of sending a new address, except past the end of the flash. The address decode is outside the bridge, in
   `rvp_tiny_sys`: it never routes an instruction request to a device with read side effects and
   answers unmapped addresses with an error, without touching the serial port.
 - GPIO: eight outputs, eight inputs, memory mapped. A UART can be bit-banged on them in
@@ -2130,12 +2130,12 @@ and bits 25:24 select the region. `RESET_PC` is the start of the flash.
   continuous-read mode it could leave behind. All eight pins are released while `rst_n` is low.
 - After reset it waits 150 us (3,750 cycles at 25 MHz), then sends the reset sequence (`66h`, `99h`)
   to both RAMs at once, first in quad framing and then in SPI framing, so that a RAM left in quad mode
-  by another project is reset as well. One more frame ends the continuous mode of a quad read in the
-  flash. A flash left in QPI mode, in the continuous mode of the dual read, in power-down or with burst wrap
-  switched on is not recovered: it needs a power cycle of the board first.
+  by another project is reset as well. Then it ends every mode another project can have left on in the flash: the
+  continuous modes of the quad and the dual read, QPI mode, power-down and burst wrap. The 150 us are waited a second time
+  behind the wake-up. A flash that is asleep in QPI mode or busy with an erase is not recovered: that needs a power cycle.
 - Flash reads use four data lines if the flash's quad-enable bit, read at start-up, is set, and one
   if it is clear. The bridge never writes the flash.
-- SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the 150 us, selects whether a
+- SCK is the clock divided by two. `ui_in[7]`, sampled once at the end of the first 150 us, selects whether a
   read bit is taken one or two clock periods after the SCK edge that launches it, because the pad
   round-trip delay of the shuttle is not published: together the two settings cover a round trip of up
   to two periods, 80 ns at 25 MHz.
@@ -2384,6 +2384,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.14 | 2026-12-26 | During M6. No change to the design. Section 9.1: a third set of clusters at 16 ns with the settings of the reported layout, how a change is reported whose gain does not hold at every clock, and the real number of layout runs. |
 | 1.15 | 2026-12-26 | During M6. No change to the design. Sections 6 and 9.1: the gate-level comparison is made with defined and with unknown values in the environment. The first gate-level run of the final netlist failed the old criterion in 24 programs, because three outputs without a meaning are unknown there while the RTL shows 0; section 6 has the analysis. The comparison with defined values has no exception. |
 | 1.16 | 2026-12-26 | During M7, after an independent review of the bridge (`docs/review/rtl-m7-findings.tsv`). No change to the design. Section 10.2 names two more states of the flash that the start-up does not end: power-down, which `docs/bridge.md` already listed, and burst wrap, which was missing in both (finding B-1, not fixed, `docs/bugs.md` entry 12). |
+| 1.17 | 2026-12-26 | After the review of the bridge, a change of `rvp_qspi_bridge` (`docs/bugs.md`, entry 12). Section 10.2: the start-up ends every mode of the flash named there, instead of asking for a power cycle; an open read is not continued past the end of the flash. FULL and the core are not affected. |
 
 ## 17. References
 

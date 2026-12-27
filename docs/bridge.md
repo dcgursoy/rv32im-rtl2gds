@@ -73,10 +73,10 @@ Address decode in the wrapper (the map of section 10.2):
   as soon as `rst_n` goes low, without a clock, and stay released while it is low. The chip
   selects are then held high by the Pmod's pull-ups (section 12). In the first cycle after
   reset nothing is driven; from the second cycle on CS0, CS1, CS2 (high) and SCK (low) are
-  driven for good.
+  driven for good, and from the third cycle on the data lines.
 - RAM B is never used after start-up. CS2 is driven high.
 - The data lines are driven by the bridge whenever no memory drives them and no turnaround is
-  in progress: high while idle, low during the start-up wait. They float only in the turnaround
+  in progress: high while idle, low during the start-up waits. They float only in the turnaround
   cycles named in section 4.
 
 ## 3. Bridge interface
@@ -187,7 +187,7 @@ Flops of the bridge:
 | Register | Bits | Meaning |
 |---|---|---|
 | `st_q` | 4 | state, below |
-| `op_q` | 3 | what the running transaction is: start-up frame 0 to 5, 6 instruction read, 7 data access |
+| `op_q` | 4 | what the running transaction is: start-up frame 0 to 9, 10 instruction read, 11 data access |
 | `cnt_q` | 5 | slot within the segment |
 | `strm_q` | 22 | start-up: wait counter. In a transaction: its word address. With a flash read open: word address of the next word of that read |
 | `sh_q` | 32 | read shift register and response data |
@@ -196,20 +196,18 @@ Flops of the bridge:
 | pads | 12 | SCK, SD0..3, CS0..2, four output enables |
 | `i_rsp_valid_q`, `d_rsp_valid_q` | 2 | |
 
-82 flops as written, whatever the start-up wait (up to 4,000,000 cycles). Generic Yosys
-synthesis (`synth.txt`) gives 81 with the state register kept as written (`synth -nofsm`; one
-flop is merged away) and 88 with Yosys' default state-machine recoding, which makes the 4-bit
-state one flop per state. The physical flow should be told not to recode it.
+83 flops as written, whatever the start-up wait (up to 4,000,000 cycles). Yosys' default state-machine recoding
+would make the 4-bit state one flop per state.
 `rvp_tiny_sys` adds 12 flops of its own (8 GPIO outputs, 3 for the local data answers, 1 for
 the instruction error), 16 in the eight input synchronisers and 2 in the reset synchroniser.
-Bridge, GPIO and decode together: 82 + 12 + 16 = 110.
+Bridge, GPIO and decode together: 83 + 12 + 16 = 111.
 
 | State | Pins | Leaves when |
 |---|---|---|
-| `S_WAIT` | all CS high, SCK low, data lines driven low | the wait is over |
+| `S_WAIT` | all CS high, SCK low, data lines driven low (released in the cycle in which the chip selects are first driven) | the wait is over |
 | `S_IDLE` | all CS high, data lines driven high | a start-up frame is due, or a request is present (data first) |
 | `S_PAUSE` | CS0 low, SCK low, flash read open, the flash drives the last bit read | a request is present (data first): continue, or close (to `S_GAP`) |
-| `S_CMD` | command slots | 8 slots (2 for a quad-framed start-up frame) |
+| `S_CMD` | command slots | 8 slots (2 or 16 in some start-up frames) |
 | `S_ADDR` | address slots | 6 or 24 slots |
 | `S_DUMMY` | 6 slots, the first two driven for the flash | 6 slots |
 | `S_RDATA` | read slots | the last bit is on the lines |
@@ -218,7 +216,7 @@ Bridge, GPIO and decode together: 82 + 12 + 16 = 110.
 | `S_CLOSE` | RAM read: SCK low, CS1 still low | 1 cycle, to `S_GAP` |
 | `S_WDATA` | write slots | 2, 4 or 8 slots |
 | `S_END` | SCK low, CS still low (after a write or a command-only frame, and after the status read) | 1 cycle |
-| `S_GAP` | all CS high, the lines a memory drove released | 1 cycle, to `S_IDLE` |
+| `S_GAP` | all CS high, the lines a memory drove released | 1 cycle, to `S_IDLE`; behind the wake-up frame of the start-up to `S_WAIT` |
 
 The pad flops are loaded from functions of the *next* state, so the pins show a state in the
 cycle the state register does.
@@ -240,7 +238,7 @@ the pad (there are no separate input flops):
 | 0 | E + 1 T (the edge at which SCK rises again) | 1 T minus set-up | none |
 | 1 | E + 2 T (the edge at which SCK falls again) | 2 T minus set-up; the bit is still valid because the same edge only then launches the next one, which arrives after the round-trip delay | 1 T per read transaction, not per bit |
 
-The option is `cfg_late_i`, taken once, in the last cycle of the start-up wait. In
+The option is `cfg_late_i`, taken once, in the last cycle of the first start-up wait. In
 `rvp_tiny_sys` it is the synchronised `ui_in[7]`: hold the pin at the wanted value for the
 first 150 us after reset. Afterwards the pin is an ordinary GPIO input. With an unknown
 round-trip delay D the two settings together cover 0 < D < 2 T; at 25 MHz that is 80 ns, at
@@ -268,47 +266,63 @@ decides:
 - Requests the bridge does not see (timer, GPIO, errors) leave the read open.
 - A reset closes it (the pins are released, the pull-up raises CS0).
 
-The flash data sheet sets no limit on how long CS0 may stay low. After the last word of the
-region `strm_q` is 0, so a read of address 0 that comes right after a read of `0x00FF_FFFC` continues
-past the end of the part. The data are then right only if the part goes on at address 0, which the
-data sheet does not say (an earlier version of this section said that this cannot happen; review
-finding B-2). A program that does not use the last word of the flash is not affected.
+The flash data sheet sets no limit on how long CS0 may stay low. It does not say what follows the last
+address either, so a read is never continued past the end of the part: behind `0x00FF_FFFC` `strm_q` is 0,
+and in `S_PAUSE` a value of 0 matches no request (assertion `a_end`).
 
 ## 8. Start-up
 
-After reset, before any request is served (requests presented earlier simply wait):
+The memories are on a board that other projects use too. A reset of this chip does not reset them, so they
+can be in any mode that the last user left on. The start-up brings them into one known state. Requests presented
+earlier simply wait.
 
-| Step | Pins | Purpose |
-|---|---|---|
-| 1 | all CS high, SCK low, data lines low, for `WAIT_CYCLES` clock cycles | the RAM's 150 us |
-| 2 | CS1 and CS2 low together: `66h` in quad framing (2 slots, all four lines) | reset enable, for a RAM left in QPI mode |
-| 3 | CS1 and CS2 low together: `99h` in quad framing (2 slots) | reset: the RAM is in SPI mode again |
-| 4 | CS1 and CS2 low together: `66h` in SPI framing (8 slots on SD0) | reset enable, for a RAM that was in SPI mode |
-| 5 | CS1 and CS2 low together: `99h` in SPI framing | reset |
-| 6 | CS0 low: 8 slots with all four data lines high | `FFh` in SPI framing; ends the continuous mode of the quad read |
-| 7 | CS0 low: `35h` (8 slots), then 8 slots reading SD1 | status register 2; bit 1 is the quad-enable bit, kept in `quad_q` |
+| Step | `op_q` | Pins | Purpose |
+|---|---|---|---|
+| 1 | | all CS high, SCK low, data lines low, for `WAIT_CYCLES` clock cycles | the RAM's 150 us after power-up |
+| 2 | 0 | CS1 and CS2 low together: `66h` in quad framing (2 slots, all four lines) | reset enable, for a RAM left in QPI mode |
+| 3 | 1 | CS1 and CS2 low together: `99h` in quad framing (2 slots) | reset: the RAM is in SPI mode again |
+| 4 | 2 | CS1 and CS2 low together: `66h` in SPI framing (8 slots on SD0) | reset enable, for a RAM that was in SPI mode |
+| 5 | 3 | CS1 and CS2 low together: `99h` in SPI framing | reset |
+| 6 | 4 | CS0 low: 8 slots with all four data lines high | ends the continuous mode of the quad read (`EBh`), in SPI and in QPI mode |
+| 7 | 5 | CS0 low: 16 slots with all four data lines high | ends the continuous mode of the dual read (`BBh`) |
+| 8 | 6 | CS0 low: 2 slots with all four data lines high | `FFh` in quad framing; ends QPI mode |
+| 9 | 7 | CS0 low: `ABh` (8 slots), then the wait of step 1 again | ends power-down; the flash needs 3 us after it |
+| 10 | 8 | CS0 low: `35h` (8 slots), then 8 slots reading SD1 | status register 2; bit 1 is the quad-enable bit, kept in `quad_q` |
+| 11 | 9 | only with quad enable; CS0 low: `77h` (8 slots), then 8 slots with all four data lines high | ends burst wrap (W4 = 1) |
 
+What the frames 6 to 9 are to a flash in another mode:
+
+| Flash found in | step 6, 8 clocks of ones | step 7, 16 clocks | step 8, 2 clocks | step 9, `ABh` |
+|---|---|---|---|---|
+| SPI mode | command `FFh`, which does not exist | the same | an incomplete command | nothing to end |
+| continuous `EBh`, SPI mode | address and mode byte `FFh`: **ended** | as in SPI mode | | |
+| continuous `EBh`, QPI mode | the same: **ended**, still in QPI mode; the flash sends data at once | `FFh` and more clocks | `FFh`: **QPI mode ended** | |
+| QPI mode | `FFh` and more clocks | the same | `FFh`: **ended** | |
+| continuous `BBh` | two thirds of an address | address and mode bits: **ended**; the flash sends data at once | incomplete command | |
+| power-down | not heard | not heard | not heard | **ended** |
+
+- **Two drivers.** In two places the flash starts to send with the falling SCK edge that ends the ones: behind step 6 on
+  all four lines, behind step 7 on SD0 and SD1. There the bridge releases these lines with the same edge.
+- Burst wrap can be on in each of these modes. It acts on quad reads only, so it is ended last, when the flash understands `77h`.
+  A flash without quad enable refuses `77h`, and the bridge reads it with `03h`, which does not wrap.
+- None of the frames is a write, an erase or a reset of the flash in any mode. A reset (`66h`, `99h`) would end some of the modes too, but
+  its data sheet warns of lost data if an erase or a program is under way.
 - `WAIT_CYCLES` = `STARTUP_CYCLES` if that is not 0, else 150 us at `CLK_HZ`, rounded up:
   3750 at the default 25 MHz. `CLK_HZ` must be the highest frequency the clock will have; a
-  slower clock only lengthens the wait. Elaboration fails outside 2 to 4,000,000 cycles.
+  slower clock only lengthens the wait. Elaboration fails outside 2 to 4,000,000 cycles. The second wait is as long only because the
+  counter is there; it needs 3 us, so `STARTUP_CYCLES` must not be shorter than that on a real board.
 - Between frames every chip select is high for 2 T, which also covers the 50 ns the RAM needs
   after its reset.
 - Both RAMs are reset in the same frames. During a reset frame the RAMs only listen, so two
   selected devices cannot collide.
-- Steps 2 and 3 are two-clock frames. A RAM in SPI mode sees an incomplete command.
-- **Not covered:** a flash left in QPI mode (`38h`, only the IM and JM variants have it), in the
-  continuous mode of the dual read (`BBh`), in power-down (`B9h`) or with burst wrap switched on (`77h` with W4 = 0).
-  Step 6 ends none of them. The bridge never uses them; if another project on the chip does, the flash needs a power
-  cycle before this one starts, or the demo board has to bring it back itself: `ABh` out of power-down, then the reset `66h`, `99h`, in
-  quad framing if it was in QPI mode.
-- Burst wrap is the least visible of the four: with it a quad read goes back to the start of its 8, 16, 32 or 64 bytes while the
-  bridge counts on, so the core gets wrong instructions and no error. It was found by the review of the bridge and is not fixed
-  (`docs/bugs.md`, entry 12). The unit test `limit_wrap` shows it. The single-bit read `03h` is not affected.
+- Steps 2, 3 and 8 are two-clock frames. A memory in SPI mode sees an incomplete command.
+- **Not covered:** a flash that is in power-down and in QPI mode at the same time (it would need `ABh` in quad framing), and one that is busy
+  with an erase or a program when this chip starts. A power cycle ends both.
 - If `quad_q` is 0 every flash read uses `03h` (the fall-back). The bridge never writes the
   status register: setting the non-volatile quad-enable bit is left to whoever programs the
   flash. A flash that does not answer (SD1 floating high) reads as quad-enabled.
-- Steps 2 to 7 take 105 clock cycles (106 with late sampling). With the default wait the first
-  instruction read starts 3855 cycles after reset. The frames are proven to take at most 108.
+- With the default wait the first instruction read starts some 7,700 cycles after reset, 308 us at 25 MHz. The start-up is proven
+  to take at most two waits and 203 cycles.
 
 ## 9. Error responses
 
@@ -362,7 +376,7 @@ it is transferred within 180 (396). Both are proven for runs of any length
 | P9: responses from registers | by construction |
 | In order per interface | at most one response owed per side |
 | A fetch once started is finished | no transaction is interrupted |
-| No transaction depends on a mode left behind | start-up steps 2 to 6, **except for the four states of the flash named in section 8**; every flash read carries a command byte and the mode byte `FFh` |
+| No transaction depends on a mode left behind | start-up steps 2 to 11, with the two exceptions named in section 8; every flash read carries a command byte and the mode byte `FFh` |
 | Flash read closed before a RAM access | section 7; assertion "CS0 and CS1 never low together" |
 | RAM chip select low at most 57 T, whole commands only | fixed sequences; assertions |
 
@@ -437,14 +451,12 @@ I, August 23, 2021 (the data sheet of the IQ/IN/JQ and IM/JM ordering options).
   write (tSHSL2); clock low to output valid at most 7 ns; output hold at least 1.5 ns.
 - Section 6.4: software reset `66h`, `99h` takes about 30 us. The bridge does not reset the
   flash.
-- **Unconfirmed**: this revision does not describe a continuous-read mode at all (earlier
+- **Unconfirmed** for the IQ variant: this revision does not describe a continuous-read mode at all (earlier
   parts of the family leave the command byte out after a mode byte of the form `Ax`, and
   TinyQV relies on it). Step 6 of the start-up is written for that behaviour: eight clocks
   with IO0 high give M5-4 = 11 at the place of the mode bits and end the mode before any data
-  is driven. Its effect on this part, and on a part left in QPI mode (IM variant; described in
-  a separate "W25Q128JV-M DTR" data sheet that was not read), is unconfirmed. On a flash in
-  the normal state step 6 is the byte `FFh`, which the instruction tables of section 8.1.2 do
-  not list.
+  is driven. On a flash in the normal state step 6 is the byte `FFh`, which the instruction tables of
+  section 8.1.2 do not list. The second reading, below, covers the IM variant.
 
 **Settled by the second reading** (W25Q128JV revision M of December 24, 2024, W25Q128JV-DTR
 revision D of February 4, 2025, and the same RAM sheet):
@@ -454,10 +466,10 @@ revision D of February 4, 2025, and the same RAM sheet):
 - The small set-up and hold values of the RAM are as listed above.
 - Still open in every sheet: what an instruction frame of two clocks does to a part in SPI mode. An
   instruction has eight bits there, so it should do nothing, but that is an inference.
-- States the start-up does not end, now known from the sheets: a flash left in QPI mode (it wants
-  `FFh` or `66h`, `99h` in two clocks each), a flash left in continuous read after `BBh` (sixteen
-  clocks of ones), and a flash in power-down (only `ABh`). A power cycle of the board ends all three.
-  A fourth, burst wrap, was missing from this list until the review (section 8).
+- What ends the other modes, now known from the sheets: QPI mode wants `FFh` or `66h`, `99h` in two clocks each,
+  continuous read after `BBh` wants sixteen clocks of ones, power-down only `ABh`, and burst wrap `77h` with W4 = 1. The first
+  version of the start-up ended none of these four, and burst wrap was not even listed here until the review found it
+  (`docs/bugs.md`, entry 12).
 
 ## 13. What was run to check it
 
@@ -466,9 +478,9 @@ revision D of February 4, 2025, and the same RAM sheet):
 | Lint | the system with both fetch depths, with and without trace port and assertions; an illegal start-up wait stops elaboration | `scripts/lint.sh` |
 | Proof, any depth | with a free core side and free data lines: both core interfaces keep the protocol, each response belongs to its request and carries the word that was on the pins, at most one memory is selected after start-up, every frame has the number of clocks its command needs, the chip selects stay high between frames, CS1 is low for at most 57 cycles, and a request is transferred within the bounds of section 10 | `formal/bridge/bridge_props.sv`, `scripts/props.sh` group `bridge` |
 | Reachability | the start-up, an open read and a RAM access with each quad setting are reached, so the proof is not empty | group `bcov` |
-| Seeded faults | five changes to the bridge, each found by the proof: a RAM read that ends a clock early, a RAM left selected, instructions before data, no gap between frames, an answer nobody asked for | `scripts/props.sh --mutants` |
-| Review | a reader with the specification, this file and the RTL only, with memory models of their own: 58,000 random requests without a mismatch, and two findings about the flash | `docs/review/rtl-m7-findings.tsv` |
-| Unit test | random fetches and data accesses at the bridge's own interfaces, with resets at random points, on four boards; the unit test of the models themselves checks that each data-sheet rule they know is reported when it is broken | `tb/unit/bridge_tb.sv`, `tb/unit/models_tb.sv` |
+| Seeded faults | seven changes to the bridge, each found by the proof: a RAM read that ends a clock early, a RAM left selected, instructions before data, no gap between frames, an answer nobody asked for, a read continued past the end of the flash, data lines driven too early after reset | `scripts/props.sh --mutants` |
+| Review | a reader with the specification, this file and the RTL only, with memory models of their own: three findings about the flash, all fixed, and a second review of the fix | `docs/review/rtl-m7-findings.tsv` |
+| Unit test | random fetches and data accesses at the bridge's own interfaces, with resets at random points, on ten boards, seven of them with a flash left in another mode before every start; lines driven from two sides are a failure; the unit test of the models themselves checks that each data-sheet rule they know is reported when it is broken | `tb/unit/bridge_tb.sv`, `tb/unit/models_tb.sv` |
 | Simulation with memory models | firmware, compiled programs and random programs in lockstep with Spike, on boards with short and long round trip, without quad enable, with memories another project left in a different mode, after a reset inside a frame, at both ends of the clock range, and with the real power-up times | `docs/verification.md` section 5.6 |
 | Netlist | the same firmware on the netlist of the final layout | `docs/tiny.md` |
 

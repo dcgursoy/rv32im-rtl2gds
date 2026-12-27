@@ -21,8 +21,9 @@ exception. `ui_in[6]` is also the external interrupt, level sensitive. `ui_in[7]
 start-up: high selects a read sample point one clock period later, for boards with a long round
 trip.
 
-After reset the chip waits 150 us, resets both RAMs, reads the flash's quad-enable bit and uses
-quad reads if it is set, single-bit reads if not. An instruction then costs about 17 clock cycles in
+After reset the chip waits 150 us, resets both RAMs, brings the flash back from any read mode, QPI mode or
+power-down that another project left on, waits once more, reads the flash's quad-enable bit and uses
+quad reads if it is set, single-bit reads if not. The first instruction is read about 310 us after reset. An instruction then costs about 17 clock cycles in
 straight-line code and about 58 after a jump; a load or store about 100 to 120.
 
 The clock must be between 7.2 MHz (the RAM's limit on its chip-select time) and the frequency
@@ -31,11 +32,7 @@ in the project information.
 ## How to test
 
 Put the QSPI Pmod on the bidirectional pins and program the flash while the chip is in reset: all
-eight pins are released then. The chip does not reset the flash. If another project may have left it in QPI mode,
-in continuous dual read, in power-down or with burst wrap on (`77h`), cycle the power of the
-board before the chip leaves reset. Otherwise the core can execute wrong words.
-
-The self-test firmware (`test/selftest.hex`, source in the core's
+eight pins are released then. The self-test firmware (`test/selftest.hex`, source in the core's
 repository) checks memory accesses of every kind, the error responses, both interrupts, calls
 with a stack in the RAM and a sort. It shows on `uo_out`:
 
