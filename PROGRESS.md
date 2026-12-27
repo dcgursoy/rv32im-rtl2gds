@@ -12,11 +12,15 @@ reading the conversation that produced the work so far.
 | M1 Base ISA | **Done.** Every exit criterion of spec section 12 is met; the independent RTL review found no blocker (19 findings, all closed). | `docs/verification.md`, `docs/formal.md`, `docs/tiny.md`, `docs/review/`, `results/` |
 | M2 M extension | **Done.** Lint, unit, directed, `rv32um`, ACT4 `M` and `Zmmul`, 200 random programs, properties, the 8-bit equivalence proof and all 176 riscv-formal checks pass on the same RTL; the independent review found no blocker (3 minor findings). | the same |
 | M3 Traps | **Done.** CSRs, traps, interrupts, timer and `rvp_full_top`. Every exit criterion is met; three independent reviewers found no fault in the RTL (5 minor findings, all in the text of the specification, all closed). | the same |
-| M4 Formal | **Done.** On the final RTL all 191 riscv-formal checks pass at depths calibrated by cover runs; the project's properties are proven by induction in all three configurations, among them riscv-formal's instruction models on every record and a bound on the cycles without a commit; all 59 faults seeded for them (54 in the core and its macro, 5 in the bridge) are found. `docs/formal.md` says for every statement whether it is proven or bounded. | `docs/formal.md`, `results/formal/` |
+| M4 Formal | **Done.** On the final RTL all 191 riscv-formal checks pass at depths calibrated by cover runs; the project's properties are proven by induction in all three configurations, among them riscv-formal's instruction models on every record and a bound on the cycles without a commit; all 61 faults seeded for them (54 in the core and its macro, 7 in the bridge) are found. `docs/formal.md` says for every statement whether it is proven or bounded. | `docs/formal.md`, `results/formal/` |
 | M5 Coverage | **Done.** On the final RTL: 200 random seeds pass, coverage has no unexplained hole, CoreMark (2.37 per MHz with `-O2`) and Dhrystone are valid, and each of the 19 seeded faults is found by the directed tests, by the random programs and by the project's properties; riscv-formal finds 11 of them, and `docs/verification.md` says why not the others. | `docs/coverage.md`, `docs/verification.md`, `results/coverage/`, `results/faults.txt` |
 | M6 FULL GDS | **Done.** The reported layout is on the final RTL, asked for 16 ns, and clean at nine corners: no DRC, LVS, antenna, setup, hold, slew or capacitance violation. The slowest path needs 15.82 ns; five equivalent layouts need 15.81 to 16.28 ns, so there is no margin. The netlist is proven equivalent to the RTL and simulated, CoreMark included. Seven timing changes are judged with clusters at three clocks; three steps count at 17 ns, the clock that decides, and one of them at every clock. | `docs/physical.md`, `results/full/` |
-| M7 TINY GDS | **Layout done, a change of the bridge follows.** With the RTL on this branch and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge then found a mode of the flash that the start-up does not end (`docs/bugs.md`, entry 12). The branch `flash-startup` has the fix, tested, proven and reviewed; every result is recorded again on it before it is merged. Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
-| M8 Write-up | **in progress.** README and the documents under `docs/` are written, with their numbers from the result files. They are updated once more with the merge of `flash-startup`. | `README.md`, `docs/interview.md` |
+| M7 TINY GDS | **Done.** With the final RTL and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge found one major gap; it is fixed (`docs/bugs.md`, entry 12), and the results are recorded again on the new RTL (the comparison layouts of FULL, which does not contain the bridge, keep the older id). Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
+| M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
+
+**The project is finished (2026-12-27): every milestone of spec section 12 is done.** What is left waits for the owner: a
+submission of TINY to the shuttle, which costs money and needs an account. The README lists under "Limitations" what the
+project does not claim.
 
 ## Decisions taken by the owner (2026-12-25)
 
@@ -55,7 +59,13 @@ reading the conversation that produced the work so far.
 | 2026-12-26 | The gate-level comparison is made twice: with numbers everywhere in the environment, where every pin has to agree in every cycle, and with unknown values, where three data-port outputs may be unknown in the netlist while there is no request | The first run on the final netlist failed the one comparison there was in 24 programs. The cause is how a four-state simulator treats an unknown word in RTL and in gates, not the netlist, which is also proven equivalent (spec section 6) |
 | 2026-12-26 | Versions of the RTL are compared at 17 ns, without setup buffering and with five layouts each, and again at 16 ns with the settings of the reported layout | At 20 ns the flow stops as soon as the clock is met, so later changes cannot be told apart, and buffer chains that the repair puts into a hopeless path make the baseline look worse than it is |
 | 2026-12-26 | The reported layout uses two timing steps of LibreLane that are off by default (`flow/full/timing.json`) | One layout each at 18 ns: repair after global routing brought 1.7 ns, with timing-driven placement 1.9 ns; the slew violations that came with it are gone with a second slew repair behind it |
-| 2026-12-26 | The last of seven timing changes is kept although its gain is not separated from the scatter | It meets 16 ns in three of five layouts where the version before met it in one, with less area; `results/full/improvements.md` reports the comparison as not shown |
+| 2026-12-26 | The bridge is changed after the final layout: its start-up ends five modes of the flash instead of one (`docs/bugs.md`, entry 12) | The gap was first documented as a limitation, because a change makes every recorded result belong to an older RTL. But specification section 8.6 says that confirmed findings are fixed, and wrong words executed without an error are the worst kind. Everything was recorded again |
+| 2026-12-26 | The recorded TINY layout was built on a hosted runner, by the project's script and with the tools it pins, and not by the shuttle's action | The same script ran here for the earlier layouts; this machine was busy, and the runner has the same versions |
+| 2026-12-26 | The run of the TINY netlist with delays counts only if every delay in the file finds its place, and TINY's signoff also judges recovery, removal, fanout, constraints and parasitics | The first version left out the delays of the wires without failing (`docs/bugs.md`, entry 11), and specification section 9.2 asks for the same conditions as for FULL |
+| 2026-12-26 | Place and route of TINY aims at seven loads on a net, while the signoff keeps the limit of eight | The antenna step adds a diode after the last repair, and two nets of one layout ended with nine loads; changing the limit of the check instead would have been a waiver |
+| 2026-12-27 | TINY's flow repairs with more margin for hold and slew than the template (`flow/tiny/src/config.json`) | Two layouts missed hold and slew by little (`docs/tiny.md`, section 4). Candidates with different margins were built side by side to save time; which one is taken was fixed before they had finished: the first clean one in the order of the smallest margin |
+| 2026-12-26 | The GDS of the reported FULL layout is in the repository, compressed, with its checksum | 7 MB, and the result of the project |
+| 2026-12-26 | The last of seven timing changes is kept although its gain is not separated from the scatter | At 16 ns three of its five layouts are free of any violation, one of the version before, and it has less area; `results/full/improvements.md` reports the comparison as not shown |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 
@@ -154,9 +164,11 @@ random programs through the models without finding an architectural error. What 
 
 1. Read `docs/spec.md` (the contract) and this file.
 2. `make env` inside WSL to confirm the tools are still there.
-3. Continue with the first milestone that is not done (spec section 12 has scope and exit
-   criteria).
-4. Results in `results/` are made from a clean clone, so that no uncommitted file can be in them:
+3. Every milestone is done. Ideas for more are in `docs/interview.md`, questions 19 and 20, and in `results/full/improvements.md`
+   ("Changes that were not made"). A change to `rtl/` makes every result file that names the old tree id out of date.
+4. `make test` takes a few hours. `make reproduce` also builds every comparison layout and takes days on one machine;
+   the workflow `batch.yml` spreads the layouts over hosted runners.
+5. Results in `results/` are made from a clean clone, so that no uncommitted file can be in them:
    `git clone . ~/work/rv32im-rtl2gds/clean`, then the scripts with `--save` and
    `RVP_WORK=~/work/rv32im-rtl2gds/cleanwork`, then the files are copied back.
 
@@ -201,3 +213,8 @@ random programs through the models without finding an architectural error. What 
 - 2026-12-26: M4 finished. The instruction models of riscv-formal and the progress bound are proven
   without a depth limit; what stays bounded is listed in `docs/formal.md`. No bug in the RTL was
   found by it. M5, M6 and M7 go on side by side.
+- 2026-12-26: M5 finished on the final RTL. M6: a baseline, seven timing changes with five layouts of each version at 17 and at 16 ns,
+  sweeps of clock, utilisation and flow settings, and the reported layout with equivalence proof, gate-level runs and power. The
+  gate-level comparison of the first run failed for a reason that is not in the design; the choice table and spec section 6 say what was
+  changed in it. M7: the bridge, a first layout that failed the stricter signoff, the fitted wire capacitance, a clean one, the review of the bridge, its longer
+  start-up, and the final layout. M8.
