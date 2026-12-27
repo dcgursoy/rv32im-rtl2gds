@@ -1,5 +1,5 @@
 # Written by scripts/gls.py: Icarus Verilog, functional sky130_fd_sc_hd models, no timing checks.
-# git tree of rtl/: 08a9396ef701; the netlist file has the sha256 83dc1b81460b
+# git tree of rtl/: daa8cb2881b1; the netlist file has the sha256 83dc1b81460b
 # and is netlist c143cdd5884f of the layout f_p16
 directed: 48 runs, 0 failed, 145151 cycles with the pins of the RTL
 midreset: 15 runs, 0 failed, 153318 cycles with the pins of the RTL

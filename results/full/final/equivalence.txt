@@ -1,5 +1,5 @@
 # Written by scripts/equiv.py: the routed netlist against the RTL, cut at the registers, by ABC.
-# Induction with k = 1, no assumption on the environment. git tree of rtl/: 08a9396ef701, netlist c143cdd5884f
+# Induction with k = 1, no assumption on the environment. git tree of rtl/: daa8cb2881b1, netlist c143cdd5884f
 2090 registers in the RTL, 2088 flops in the netlist: 3 constant, 1 duplicate, 2 more for the state of the multiply/divide unit
 reset values: the same (992 flops without a reset on both sides)
 2159 inputs and register bits, 5375 outputs, next values, clocks and resets compared: equivalent
