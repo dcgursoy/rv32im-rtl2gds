@@ -1,47 +1,119 @@
 # rv32im-rtl2gds
 
-A five-stage RV32IM RISC-V core written from scratch in SystemVerilog, verified with simulation,
-lockstep comparison against a reference model and formal checks, and to be taken through an
-open-source RTL-to-GDS flow in two configurations built from one codebase.
+A five-stage RV32IM RISC-V core written from scratch in SystemVerilog, verified in lockstep against
+Spike and with formal proofs, and taken from RTL to GDS with open-source tools. One code base gives two
+layouts: **FULL**, an RV32IM macro on sky130, and **TINY**, an RV32E system with a serial-memory bridge
+that fits a Tiny Tapeout block on IHP's 130 nm process.
 
-**Status: work in progress.** The core is written and verified: RV32IM or RV32E with machine-mode
-CSRs, traps and interrupts. Both configurations have been through place and route, and neither layout
-is signed off yet. [PROGRESS.md](PROGRESS.md) says which milestone is done and where its evidence is.
-
-| | |
-|---|---|
-| [docs/spec.md](docs/spec.md) | The specification the RTL is written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans. |
-| [rtl/](rtl) | The core, the timer block, the FULL macro, and the TINY system with its serial-memory bridge. |
-| [docs/verification.md](docs/verification.md) | Which tests run, what applies to this core and the results. |
-| [docs/formal.md](docs/formal.md) | What is proven, what is checked to a bounded depth only, and under which assumptions. |
-| [docs/coverage.md](docs/coverage.md) | What the tests reach, and every point they do not, with the reason. |
-| [docs/bridge.md](docs/bridge.md) | The bridge from the core's two memory interfaces to one serial flash and two serial RAMs. |
-| [docs/tiny.md](docs/tiny.md) | How a Tiny Tapeout project is built and checked here. Nothing is submitted. |
-| [docs/bugs.md](docs/bugs.md) | The bug log: symptom, root cause, fix, and the test that catches it. |
-| [docs/review/](docs/review) | Findings of the independent reviews of the specification and of the RTL, with verdicts. |
-| [results/](results) | The recorded runs. Each file names the RTL it belongs to. |
-
-This README is replaced at the end of the project by the real one: block diagram, layout
-image, results table and limitations. Until then it makes no claims about the design.
-
-## Planned configurations
+![Block diagram of the pipeline](docs/img/pipeline.svg)
 
 | | FULL | TINY |
 |---|---|---|
 | ISA | RV32IM, Zicsr, Zifencei, machine mode | RV32E, Zicsr, Zifencei, machine mode |
-| Target | standalone hard macro, sky130 | a Tiny Tapeout block with external serial memory |
+| Memory | two valid/ready ports, response after one cycle or more | serial flash and a serial RAM behind a bridge |
+| Technology | SkyWater 130 nm, `sky130_fd_sc_hd` | IHP `sg13cmos5l`, 6x2 Tiny Tapeout tiles |
+| Size | die 551 x 562 µm, 19,371 cells on 0.170 mm² | 1289 x 314 µm, 1,546 flops, 60 % of the area used |
+| Clock at the slowest corner | 62.5 MHz | 25 MHz, with 23 of the 40 ns to spare |
+| Signoff | clean: DRC, LVS, antenna, setup, hold, slew, capacitance | the same, and all build steps of the shuttle |
 
-## Tools
+![The reported layout, every cell coloured by the block it belongs to](docs/img/layout.png)
 
-Verilator 5.054, Icarus Verilog 13.0, SBY with Yosys and SMT solvers (OSS CAD Suite),
-riscv-formal, Spike, Sail, the RISC-V architecture tests (ACT4), xPack RISC-V GCC 15.2,
-LibreLane 3.1.1 with OpenROAD, Magic, Netgen and KLayout, the sky130 and IHP open PDKs.
-Exact versions and commits are in [scripts/versions.env](scripts/versions.env).
+Blue: register file. Red: multiplier and divider. Green: CSRs. Brown: timer. Orange: fetch unit. Teal: pipeline
+registers, ALU and control. Purple: clock tree and reset. White: fill and tap cells.
+
+## Results
+
+Every number comes from a file in [results/](results). Scripts write these files, except for the account of the timing changes.
+A file names the RTL it belongs to, or a file next to it does.
+
+| | | Where |
+|---|---|---|
+| CoreMark | 2.37 per MHz at `-O2`, 2.51 with tuned options | [`bench/scores.txt`](results/bench/scores.txt) |
+| Dhrystone | 1.21 and 1.23 DMIPS/MHz | the same |
+| Cycles per instruction, CoreMark `-O2` | 1.458, every gap explained by the cost table | [`bench/cpi.txt`](results/bench/cpi.txt) |
+| FULL, clock | signed off at 16 ns, 62.5 MHz | [`full/final/`](results/full/final) |
+| FULL, power | 14.9 mW on CoreMark at 16 ns, 1.80 V, 25 °C | [`full/final/power.txt`](results/full/final/power.txt) |
+| Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
+| TINY, clock and power | 25 MHz; 4.5 mW, estimated without activity | [`tiny/`](results/tiny) |
+
+The benchmarks are simulated with a memory that answers in one cycle.
+
+**The clock.** The frequency of FULL is post-route, at the slowest of nine corners (slow transistors, 1.60 V,
+100 °C, largest wire capacitance), with 0.25 ns of clock uncertainty and 5 % derating.
+The slowest path between registers needs 15.82 ns, the slowest one with a pin 14.83 ns, with 20 % of the period left to
+the outside. Five equivalent layouts of the same RTL, this one included, needed 15.81 to 16.28 ns, and two of them miss 16 ns, so there is no margin
+in this number.
+
+**What the layout reports changed.** Seven changes to the RTL, in six steps, came out of the slowest paths. Each step was judged on
+five layouts before and five after. Together they brought the period from 22.28 to 17.70 ns (medians of the layouts asked for 17 ns). The first one, carry-save adders in the multiplier, made most of that
+and is the only one whose gain shows at all three clocks that were tried. The other six moved the limit from one path to the next, one of
+them was a loss, and their net effect is inside the scatter. [`improvements.md`](results/full/improvements.md) has every step with its numbers.
+
+## What was checked, and what was not
+
+- **Lockstep.** The retired instructions are compared with Spike one by one: directed tests for each row of the hazard table, random programs with
+  several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 33 million instructions, no difference left.
+  Nine tests of CSRs in which the specification differs from Spike by design run without it and check themselves.
+- **Proven, without a bound.** Forwarding, holds, flushes, traps, the CSRs, the bus protocol, the interrupt latency and that the core never
+  stops, by induction, partly under stated assumptions on the memories. So is each instruction against riscv-formal's model, except the
+  32-bit multiply and divide.
+- **Bounded.** 191 riscv-formal checks, each with its depth.
+- **The checks themselves.** 59 faults put into the RTL are all found by the property group meant for them. 19 of them were also given to
+  each other layer on its own: the directed tests and the random programs find all 19, riscv-formal 11.
+- **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
+  in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
+- **The netlist** of FULL is proven equivalent to the RTL and simulated, that of TINY simulated, both with the pins of the RTL in every cycle when
+  every input is defined. With unknown values in the memory three outputs of FULL may be unknown while there is no request
+  ([docs/physical.md](docs/physical.md), section 6).
+- **Reviews.** Readers with the specification and the RTL only, for each step of the core and for the timing changes. They found no
+  blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a state of the flash that
+  its start-up does not end (see the limitations).
+- **Bugs.** [docs/bugs.md](docs/bugs.md) lists thirteen: four in the RTL (trace port, parameter checks, two in the serial-memory
+  bridge, of which one is not fixed), four in the verification itself, five in scripts and the layout flow.
+
+**Limitations.**
+
+- Nothing has been manufactured, and nothing was submitted to a shuttle. All speeds are from timing analysis,
+  all benchmark scores from simulation. The CoreMark scores are not certified by EEMBC.
+- TINY starts correctly only if the serial flash is not in one of four modes that another project on the same board could have left on. The
+  board then needs a power cycle first ([docs/bugs.md](docs/bugs.md), entry 12, not fixed).
+- The 32-bit multiplier and divider are tested, not proven; the same RTL is proven at 8 bits.
+- The riscv-formal checks are bounded. [docs/formal.md](docs/formal.md) gives the depth of each and says which
+  statements are proven without a bound, and under which assumptions on the memories.
+- The flow does not check metal density or maximum wire length of a macro. IR drop is estimated without
+  activity. There is no noise analysis and no scan chain. The netlist of TINY is simulated, not proven, against its RTL.
+- No caches, no branch prediction, no compressed instructions, no user mode, no debug module.
+
+## Where to look
+
+| | |
+|---|---|
+| [docs/spec.md](docs/spec.md) | The specification the RTL is written against: architecture, interfaces, pipeline, hazard table, verification and physical-design plans, and a changelog |
+| [rtl/](rtl) | The core, the timer, the FULL macro, the TINY system and its bridge |
+| [docs/verification.md](docs/verification.md), [docs/coverage.md](docs/coverage.md) | Which tests run, what they compare with, what they reach and what they do not |
+| [docs/formal.md](docs/formal.md) | What is proven, what is checked to a bounded depth, and the assumptions |
+| [docs/physical.md](docs/physical.md), [results/full/improvements.md](results/full/improvements.md) | The FULL layout: constraints, results, sweeps, and the timing changes with before and after |
+| [results/full/final/](results/full/final) | The reports of the final layout, and its GDS |
+| [docs/tiny.md](docs/tiny.md), [docs/bridge.md](docs/bridge.md) | The TINY layout and its serial-memory bridge |
+| [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
+| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty questions with answers |
+| [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |
+
+## Running it
+
+Everything runs on Ubuntu 24.04 (also under WSL2) with the versions pinned in
+[scripts/versions.env](scripts/versions.env): Verilator, Icarus Verilog, SBY with Yosys, riscv-formal,
+Spike, Sail, the RISC-V architecture tests, GCC 15.2, LibreLane with OpenROAD, Magic, Netgen and KLayout.
 
 ```sh
-bash scripts/setup.sh      # Ubuntu 24.04, about an hour, about 12 GB
-make env                   # print what is installed and compare with the pins
+bash scripts/setup.sh      # the tools, about an hour and 12 GB
+make quick                 # lint, unit, directed and random tests, properties
+make test                  # every test of the RTL, coverage, formal and a synthesis run; a few hours
+make reproduce             # every number under results/; takes days on one machine because of the layouts
 ```
+
+Long runs that are independent of each other can also go to hosted runners, one each:
+[.github/workflows/batch.yml](.github/workflows/batch.yml).
 
 ## Licence
 
