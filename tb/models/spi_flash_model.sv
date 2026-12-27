@@ -1059,7 +1059,7 @@ module spi_flash_model #(
     if ($value$plusargs("flash_start=%d", start)) $display("%m: start state %0d from +flash_start", start);
     if ((BYTES & (BYTES - 1)) != 0 || BYTES > 16 * 1024 * 1024 || BYTES < 4096)
       err(E_CONFIG, "BYTES must be a power of two from 4 KiB to 16 MiB");
-    set_state(start, START_WRAP);
+    set_state(start, START_WRAP || ($test$plusargs("flash_wrap") != 0));
   end
 endmodule
 

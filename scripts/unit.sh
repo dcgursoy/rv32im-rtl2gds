@@ -7,9 +7,6 @@
 # A test passes when its log has a "UNIT PASS" line and no failed assertion (Icarus prints a
 # failed assertion and still exits with status 0). Lines "MODEL ERROR" of the memory models are
 # judged by the testbench. Exit status is non-zero if any test fails.
-#
-# A test whose name starts with "limit_" shows a documented limitation of the design. It has to end
-# with "UNIT FAIL" and the given complaint; if it does not, the document is wrong and the script fails.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/env.sh"
@@ -23,7 +20,7 @@ JOBS="${JOBS:-4}"
 # The bridge's test needs the pin rules and the two memory models.
 BRIDGE="../tb/bridge_pin_props.sv ../tb/models/spi_flash_model.sv ../tb/models/spi_psram_model.sv"
 
-# name | top module | parameter settings | sources besides the package and the testbench | complaint of a limit_ test
+# name | top module | parameter settings | sources besides the package and the testbench
 TESTS=(
   "alu|alu_tb||rvp_alu.sv"
   "decode_full|decode_tb|RV32E=0 EXT_M=1|rvp_decode.sv"
@@ -55,12 +52,17 @@ TESTS=(
   "bridge_late|bridge_tb|LATE=1 DELAY_NS=22|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_single|bridge_tb|QUAD=0 REQUESTS=1500|rvp_qspi_bridge.sv $BRIDGE"
   "bridge_found|bridge_tb|FLASH_START=3 RAM_START=2 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
-  "limit_wrap|bridge_tb|FLASH_WRAP=1|rvp_qspi_bridge.sv $BRIDGE|: instruction [0-9a-f]*, expected "    # docs/bridge.md section 8
+  "bridge_wrap|bridge_tb|FLASH_WRAP=1|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_qpi|bridge_tb|FLASH_START=2 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_qpi_cont|bridge_tb|FLASH_START=4 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_asleep|bridge_tb|FLASH_START=5 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_dual|bridge_tb|FLASH_START=6 FLASH_WRAP=1 RESETS=25|rvp_qspi_bridge.sv $BRIDGE"
+  "bridge_dual_1|bridge_tb|FLASH_START=6 FLASH_WRAP=1 QUAD=0 REQUESTS=1500|rvp_qspi_bridge.sv $BRIDGE"
 )
 
 run_one() {  # run_one SIM SPEC
-  local sim="$1" name top params srcs want dir files=() args=() p s
-  IFS='|' read -r name top params srcs want <<<"$2"
+  local sim="$1" name top params srcs dir files=() args=() p s
+  IFS='|' read -r name top params srcs <<<"$2"
   dir="$OUT/$sim/$name"
   rm -rf "$dir" && mkdir -p "$dir"
   files=("$RTL/rvp_pkg.sv")
@@ -77,13 +79,7 @@ run_one() {  # run_one SIM SPEC
     iverilog -g2012 -DRVP_ASSERT -s "$top" "${args[@]}" -o "$dir/sim.vvp" "${files[@]}" \
       > "$dir/build.log" 2>&1 && cd "$dir" && vvp sim.vvp > "$dir/run.log" 2>&1
   fi
-  if [[ $name == limit_* ]]; then
-    if grep -q "^UNIT FAIL.*$want" "$dir/run.log" 2>/dev/null; then
-      printf '%-10s %-18s LIMITATION SHOWN: %s\n' "$sim" "$name" "$(grep -m1 "^UNIT FAIL.*$want" "$dir/run.log" | cut -d' ' -f3-)"
-    else
-      printf '%-10s %-18s UNIT FAIL (see %s)\n' "$sim" "$name" "$dir"
-    fi
-  elif grep -q '^UNIT PASS' "$dir/run.log" 2>/dev/null &&
+  if grep -q '^UNIT PASS' "$dir/run.log" 2>/dev/null &&
      ! grep -qE 'UNIT FAIL|^ERROR|%Error|Assertion failed' "$dir/run.log"; then
     printf '%-10s %-18s %s\n' "$sim" "$name" "$(grep -m1 '^UNIT PASS' "$dir/run.log")"
   else
@@ -111,7 +107,6 @@ main() {
     done
     echo "unit: FAILED" >&2; return 1
   fi
-  echo "documented limitations shown: $(grep -c 'LIMITATION SHOWN' "$res") runs"
-  echo "unit: $(grep -vc 'LIMITATION SHOWN' "$res") runs, all pass"
+  echo "unit: $(wc -l < "$res") runs, all pass"
 }
 main "$@"; exit $?

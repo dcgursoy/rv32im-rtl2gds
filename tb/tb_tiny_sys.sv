@@ -34,7 +34,7 @@ module tb_tiny_sys;
 
   parameter int unsigned FETCH_DEPTH    = 1;
   parameter bit          RF_RESET       = 1'b1;
-  parameter int unsigned STARTUP_CYCLES = 60;         // 0: the 150 us of the product
+  parameter int unsigned STARTUP_CYCLES = 80;         // 0: the 150 us of the product
   parameter bit          FLASH_IQ       = 1'b0;       // the part with a fixed quad-enable bit
 
   localparam logic [7:0] FLASH_TOP = 8'h00;
@@ -151,16 +151,16 @@ module tb_tiny_sys;
 
   // The first frames after reset are sent without knowing in which mode the memories are. The
   // chip select of a frame rises some time after the bridge has counted it.
-  logic [2:0] op_1 = 3'd0, op_2 = 3'd0, op_3 = 3'd0;
+  logic [3:0] op_1 = 4'd0, op_2 = 4'd0, op_3 = 4'd0;
   always @(posedge clk or negedge rst_pad_n) begin
-    op_1 <= (rst_pad_n && rst_n) ? dut.u_bridge.op_q : 3'd0;
-    op_2 <= rst_pad_n ? op_1 : 3'd0;
-    op_3 <= rst_pad_n ? op_2 : 3'd0;
+    op_1 <= (rst_pad_n && rst_n) ? dut.u_bridge.op_q : 4'd0;
+    op_2 <= rst_pad_n ? op_1 : 4'd0;
+    op_3 <= rst_pad_n ? op_2 : 4'd0;
   end
   always_comb begin
-    u_flash.recovery = !rst_pad_n || (op_3 <= 3'd4);
-    u_ram_a.recovery = !rst_pad_n || (op_3 <= 3'd1);
-    u_ram_b.recovery = !rst_pad_n || (op_3 <= 3'd1);
+    u_flash.recovery = !rst_pad_n || (op_3 <= 4'd7);
+    u_ram_a.recovery = !rst_pad_n || (op_3 <= 4'd1);
+    u_ram_b.recovery = !rst_pad_n || (op_3 <= 4'd1);
   end
 
   // A reset cuts a frame at any time, also right behind a clock edge. What the models report while the
@@ -220,7 +220,7 @@ module tb_tiny_sys;
   logic [31:0] rnd;
   int          irq_wait;
   logic        started;
-  assign started = (dut.u_bridge.op_q != 3'd0);
+  assign started = (dut.u_bridge.op_q != 4'd0);
 
   initial begin
     ui_in = {($test$plusargs("late") != 0), 7'd0};

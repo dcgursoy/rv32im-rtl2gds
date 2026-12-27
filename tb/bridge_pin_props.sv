@@ -13,6 +13,7 @@
 //                 8 + 6 + 2, 4 or 8 for a write of 1, 2 or 4 bytes, 2 or 8 for a reset command
 //   a_sd23_oe     SD2 and SD3 share an output enable
 //   a_oe_rst      nothing is driven in the first cycle after reset (the enables reset to 0)
+//   a_oe_sd       the data lines are not driven before the chip selects have been high for a cycle
 
 module bridge_pin_props #(
   parameter int unsigned RAM_LOW_MAX = 57
@@ -28,7 +29,7 @@ module bridge_pin_props #(
   assign cs2n = uio_out_i[7];
   assign sck  = uio_out_i[3];
 
-  logic       first_q;                 // first cycle after reset
+  logic       first_q, second_q;       // first and second cycle after reset
   logic       p_cs0n, p_cs1n, p_cs2n, p_sck;
   logic [1:0] hi0_q, hi1_q, hi2_q;     // cycles high so far, saturating at 3
   logic [7:0] low1_q;                  // cycles RAM A's select has been low before this one
@@ -36,7 +37,8 @@ module bridge_pin_props #(
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      first_q <= 1'b1;
+      first_q  <= 1'b1;
+      second_q <= 1'b0;
       p_cs0n  <= 1'b1;
       p_cs1n  <= 1'b1;
       p_cs2n  <= 1'b1;
@@ -47,7 +49,8 @@ module bridge_pin_props #(
       low1_q  <= '0;
       ck1_q   <= '0;
     end else begin
-      first_q <= 1'b0;
+      first_q  <= 1'b0;
+      second_q <= first_q;
       p_cs0n  <= cs0n;
       p_cs1n  <= cs1n;
       p_cs2n  <= cs2n;
@@ -67,6 +70,7 @@ module bridge_pin_props #(
     if (rst_ni) begin
       a_oe_ctl:   assert (first_q || (uio_oe_i[0] && uio_oe_i[3] && uio_oe_i[6] && uio_oe_i[7]));
       a_oe_rst:   assert (!first_q || (uio_oe_i == 8'h00));
+      a_oe_sd:    assert (!second_q || ({uio_oe_i[5:4], uio_oe_i[2:1]} == 4'h0));
       a_cs_excl:  assert (cs0n || cs1n);
       a_cs2:      assert (cs2n || !cs1n);
       a_sck_idle: assert (!(cs0n && cs1n && cs2n) || !sck);

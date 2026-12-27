@@ -4,7 +4,7 @@
 // a flash with or without its quad-enable bit. It is held to rule P2 (a presented request stays,
 // unchanged, until transferred) and P8 (no request in reset), which the bridge relies on, and for
 // the instruction side's bound to FV_ND: at most that many data requests are transferred while one
-// instruction request waits. The start-up wait is two cycles instead of 150 us.
+// instruction request waits. Each start-up wait is two cycles instead of 150 us.
 //
 // Asserted:
 //   - bus_checker on both sides: a response only for a transferred request that has not been
@@ -12,7 +12,8 @@
 //   - a response exactly one cycle after the transfer, on each side, and never on both sides at once
 //     (they share the data register);
 //   - bridge_pin_props on the pad flops;
-//   - a_boot: the start-up frames take at most BOOT_MAX cycles after the start-up wait;
+//   - a_boot: the start-up takes at most BOOT_MAX cycles, both waits included;
+//   - a_end: an open flash read does not go on past the end of the flash;
 //   - a_d_bound, a_i_bound: from then on a presented data request is transferred within D_MAX
 //     cycles and an instruction request within I_MAX.
 // The statements i_* say where in a frame the bridge is. They follow from the design and make the
@@ -57,8 +58,8 @@ module bridge_props (
   // hierconn, which "flatten" connects (as in formal/props/core_props.sv).
   (* hierconn *) wire [3:0] \dut.st_q ;
   wire [3:0] b_st_q = \dut.st_q ;
-  (* hierconn *) wire [2:0] \dut.op_q ;
-  wire [2:0] b_op_q = \dut.op_q ;
+  (* hierconn *) wire [3:0] \dut.op_q ;
+  wire [3:0] b_op_q = \dut.op_q ;
   (* hierconn *) wire [4:0] \dut.cnt_q ;
   wire [4:0] b_cnt_q = \dut.cnt_q ;
   (* hierconn *) wire \dut.sck_q ;
@@ -85,6 +86,8 @@ module bridge_props (
   wire [4:0] b_rd_last = \dut.rd_last ;
   (* hierconn *) wire [4:0] \dut.wd_last ;
   wire [4:0] b_wd_last = \dut.wd_last ;
+  (* hierconn *) wire \u_pins.first_q ;
+  wire p_first_q = \u_pins.first_q ;
   (* hierconn *) wire [7:0] \u_pins.low1_q ;
   wire [7:0] p_low1_q = \u_pins.low1_q ;
   (* hierconn *) wire [5:0] \u_pins.ck1_q ;
@@ -177,10 +180,10 @@ module bridge_props (
   // difference would make the statements below fail.
   localparam logic [3:0] S_WAIT = 0, S_IDLE = 1, S_PAUSE = 2, S_CMD = 3, S_ADDR = 4, S_DUMMY = 5, S_RDATA = 6,
                          S_TAIL = 7, S_WDATA = 8, S_END = 9, S_GAP = 10, S_LAST = 11, S_CLOSE = 12;
-  localparam logic [2:0] OP_RQ66 = 0, OP_RQ99 = 1, OP_RS66 = 2, OP_RS99 = 3, OP_FFF = 4, OP_SR2 = 5,
-                         OP_FETCH = 6, OP_DATA = 7;
+  localparam logic [3:0] OP_RQ66 = 0, OP_RQ99 = 1, OP_RS66 = 2, OP_RS99 = 3, OP_F8 = 4, OP_F16 = 5, OP_F2 = 6,
+                         OP_WAKE = 7, OP_SR2 = 8, OP_WRAP = 9, OP_FETCH = 10, OP_DATA = 11;
   logic [3:0]  st;
-  logic [2:0]  op;
+  logic [3:0]  op;
   logic [10:0] cnt, sck, last;
   logic        init, in_frame, ram_frame, quad, late, seg_ok;
   assign st    = b_st_q;
@@ -222,7 +225,7 @@ module bridge_props (
         last   = 11'd31;
         seg_ok = init || (b_op_wr && (cnt == 11'(b_wd_last) + 11'd1));
       end
-      S_WAIT:  seg_ok = (op == OP_RQ66) && (32'(b_strm_q) < STARTUP);
+      S_WAIT:  seg_ok = ((op == OP_RQ66) || ((op == OP_SR2) && (b_strm_q != 0))) && (32'(b_strm_q) < STARTUP);
       S_PAUSE: seg_ok = !init;
       S_LAST, S_CLOSE: seg_ok = (op == OP_DATA);
       default: ;
@@ -282,29 +285,40 @@ module bridge_props (
   assign own = quad ? 11'd57 : 11'd129;
 
   // Cycles until the bridge can take the next request, from the start-up on: idle, or paused.
+  // Length of a start-up frame, the idle cycle in front of it and the gap behind it included, and of
+  // everything that follows it. The second wait comes behind OP_WAKE and starts at a count of one.
+  function automatic logic [10:0] frame(input logic [3:0] o);
+    case (o)
+      OP_RQ66, OP_RQ99, OP_F2: frame = 11'd7;
+      OP_F16, OP_WRAP:         frame = 11'd35;
+      OP_SR2:                  frame = 11'd36;
+      default:                 frame = 11'd19;
+    endcase
+  endfunction
+  localparam logic [10:0] WAIT2 = 11'(STARTUP) - 11'd1;
   logic [10:0] boot, idle_in;
   always_comb begin
-    case (op)                                   // start-up frames after the running one
-      OP_RQ66: boot = 11'd7 + 11'd19 + 11'd19 + 11'd19 + 11'd36;
-      OP_RQ99: boot = 11'd19 + 11'd19 + 11'd19 + 11'd36;
-      OP_RS66: boot = 11'd19 + 11'd19 + 11'd36;
-      OP_RS99: boot = 11'd19 + 11'd36;
-      OP_FFF:  boot = 11'd36;
-      default:     boot = 11'd0;
+    case (op)
+      OP_RQ66: boot = 11'd7 + 2 * 11'd19 + 11'd19 + 11'd35 + 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_RQ99: boot = 2 * 11'd19 + 11'd19 + 11'd35 + 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_RS66: boot = 11'd19 + 11'd19 + 11'd35 + 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_RS99: boot = 11'd19 + 11'd35 + 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_F8:   boot = 11'd35 + 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_F16:  boot = 11'd7 + 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_F2:   boot = 11'd19 + WAIT2 + 11'd36 + 11'd35;
+      OP_WAKE: boot = WAIT2 + 11'd36 + 11'd35;
+      OP_SR2:  boot = 11'd35;
+      default: boot = 11'd0;
     endcase
     case (st)
-      S_WAIT:  idle_in = 11'(STARTUP) - 11'(b_strm_q) + 11'd7 + boot;
-      S_IDLE:  idle_in = !init ? 11'd0 :
-                             (((op == OP_RQ66) || (op == OP_RQ99)) ? 11'd7 :
-                              (op == OP_SR2) ? 11'd36 : 11'd19) + boot;
+      S_WAIT:  idle_in = 11'(STARTUP) - 11'(b_strm_q) + frame(op) + boot;
+      S_IDLE:  idle_in = !init ? 11'd0 : frame(op) + boot;
       S_PAUSE: idle_in = 11'd2;               // if the request does not go on with the read
       S_LAST:  idle_in = 11'd3;
       S_CLOSE: idle_in = 11'd2;
       // After the frame of a start-up step the operation already names the next step.
-      S_GAP:   idle_in = 11'd1 + (!init ? 11'd0 :
-                             (((op == OP_RQ66) || (op == OP_RQ99)) ? 11'd7 :
-                              (op == OP_SR2) ? 11'd36 : 11'd19) + boot);
-      default:     idle_in = need + (init ? 11'd1 + boot : b_op_ram_rd ? 11'd3 : b_op_wr ? 11'd1 : 11'd2);
+      S_GAP:   idle_in = 11'd1 + (!init ? 11'd0 : ((op == OP_SR2) ? WAIT2 : 11'd0) + frame(op) + boot);
+      default: idle_in = need + (init ? 11'd1 + boot : b_op_ram_rd ? 11'd3 : b_op_wr ? 11'd1 : 11'd2);
     endcase
   end
 
@@ -318,7 +332,14 @@ module bridge_props (
                   idle_in + own + (ND - 11'(d_since_q) - 11'(in_frame && (op == OP_DATA))) * (own + 11'd3);
   assign d_max  = (quad ? 11'd115 : 11'd259) - 11'(`FV_TIGHT);
   assign i_max  = (11'd1 + ND) * (quad ? 11'd60 : 11'd132) - 11'(`FV_TIGHT);
-  localparam logic [10:0] BOOT_MAX = 11'(STARTUP) + 11'd108 - 11'(`FV_TIGHT);
+  localparam logic [10:0] BOOT_MAX = 11'(2 * STARTUP) + 11'd203 - 11'(`FV_TIGHT);
+
+  // The last cycle was a pause at the end of the flash.
+  logic end_q;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) end_q <= 1'b0;
+    else         end_q <= (st == S_PAUSE) && (b_strm_q == 0);
+  end
 
   always @(posedge clk_i) begin
     if (rst_ni) begin
@@ -329,11 +350,14 @@ module bridge_props (
                          (st == S_CMD) || (st == S_ADDR) || (st == S_DUMMY) || (st == S_WDATA) ||
                          (st == S_LAST) || ((st == S_TAIL) && b_op_ram_rd));
       i_sck_ram: assert (!((st == S_LAST) || ((st == S_TAIL) && b_op_ram_rd)) || (sck != 0));
-      i_quad:    assert (!init || !quad);
+      i_quad:    assert (!init || (quad == (op == OP_WRAP)));
+      i_op:      assert (op <= OP_DATA);
+      i_first:   assert (!p_first_q || ((st == S_WAIT) && (op == OP_RQ66) && (b_strm_q == 0)));
+      a_end:     assert (!(end_q && (st == S_RDATA)));
       i_owner_d: assert (!(in_frame && (op == OP_DATA)) || d_held_q);
       i_owner_i: assert (!(in_frame && (op == OP_FETCH)) || i_held_q);
       i_cs0:     assert (uio_out[0] == !((st == S_PAUSE) ||
-                         (in_frame && ((op == OP_FFF) || (op == OP_SR2) || b_op_flash_rd))));
+                         (in_frame && (((op >= OP_F8) && (op <= OP_WRAP)) || b_op_flash_rd))));
       i_cs1:     assert (uio_out[6] == !(ram_frame || (in_frame && (op <= OP_RS99)) ||
                                          (st == S_LAST) || (st == S_CLOSE)));
       i_cs2:     assert (uio_out[7] == !(in_frame && (op <= OP_RS99)));

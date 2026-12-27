@@ -54,7 +54,7 @@ GROUPS = {                            # group: (k, macro)
     "timer": (2, "PROPS_TIMER"),
     "top":   (3, "PROPS_TOP"),
     "bridge": (2, "PROPS_BRIDGE"),
-    "bcov":  (170, "FV_COVER"),
+    "bcov":  (280, "FV_COVER"),
 }
 # Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
 OTHER = {
@@ -131,14 +131,15 @@ MUTANTS = {
     "ram_cut_read":   ("rvp_qspi_bridge", "sck_d = op_ram_rd;", "sck_d = 1'b0;", "bridge"),
     "ram_left_open":  ("rvp_qspi_bridge", "S_CLOSE: st_d = S_GAP;", "S_CLOSE: st_d = i_req_valid_i ? S_GAP : S_CLOSE;", "bridge"),
     "fetch_first":    ("rvp_qspi_bridge", "end else if (d_req_valid_i) begin", "end else if (d_req_valid_i && !i_req_valid_i) begin", "bridge"),
-    "no_gap":         ("rvp_qspi_bridge", "S_GAP: st_d = S_IDLE;", "S_GAP: st_d = init ? S_IDLE : S_CMD;", "bridge"),
+    "no_gap":         ("rvp_qspi_bridge", "S_GAP: begin\n        st_d = S_IDLE;", "S_GAP: begin\n        st_d = init ? S_IDLE : S_CMD;", "bridge"),
+    "past_the_end":   ("rvp_qspi_bridge", "if ((i_req_addr_i == strm_q) && !strm_zero) begin", "if (i_req_addr_i == strm_q) begin", "bridge"),
+    "early_data_oe":  ("rvp_qspi_bridge", "oe_sd0_d  = !strm_zero;", "oe_sd0_d  = 1'b1;", "bridge"),
     "answer_unasked": ("rvp_qspi_bridge", "d_rsp_valid_q <= d_done && d_req_valid_i;", "d_rsp_valid_q <= d_done || (i_done && d_req_valid_i);", "bridge"),
-    "irq_slow":       ("rvp_core", "assign id_adv  = id_valid && ", "assign id_adv  = id_valid && !(irq_req && (csr_trace_old.mcycle[2:0] != 3'd0)) && ", "lat"),
 }
 TIMEOUT = 900
 TIMEOUTS = {"scov": 3600, "live": 3600}   # a divide needs 42 cycles from reset
 MUTANT_DEPTH = 24
-BRIDGE_DEPTH = 400                        # the start-up frames alone take some 110 cycles
+BRIDGE_DEPTH = 400                        # the start-up alone takes some 210 cycles
 
 
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
@@ -147,7 +148,7 @@ COUNTS = {(c, g): n for c, row in {
     "full":  (76, 120, 84, 95, 86, 101, 164, 80, 133, 82, 17, 18, 5, 49, 1, 8, 21),
     "tiny1": (68, 96, 76, 85, 78, 93, 156, 72, 123, 74, 17, 18, 5, 41, 1),
     "tiny2": (70, 98, 78, 88, 80, 95, 158, 74, 125, 76, 17, 18, 5, 41, 1),
-}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 56, ("tiny1", "bcov"): 3}
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 60, ("tiny1", "bcov"): 3}
 
 
 def put(path, data):

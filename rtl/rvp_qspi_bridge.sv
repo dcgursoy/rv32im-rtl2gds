@@ -14,7 +14,7 @@
 //     stored here, and at most one response per interface is ever owed.
 //   - One 32-bit shift register receives every read and is the response data of both sides.
 //   - One 22-bit register is the word address of the transaction, then the address of the next
-//     word of the open flash read, and before that the counter of the start-up wait.
+//     word of the open flash read, and before that the counter of the start-up waits.
 //
 // SCK is clk_i divided by two. Every pad output and output enable is a flop.
 
@@ -25,7 +25,7 @@ module rvp_qspi_bridge #(
   input  logic        clk_i,
   input  logic        rst_ni,
 
-  // Read-sample option, taken at the end of the start-up wait: 0 samples a read bit one clock
+  // Read-sample option, taken at the end of the first start-up wait: 0 samples a read bit one clock
   // period after the SCK edge that launches it, 1 samples two periods after it.
   input  logic        cfg_late_i,
 
@@ -64,7 +64,7 @@ module rvp_qspi_bridge #(
   localparam logic [21:0] WAIT_LAST = 22'(WAIT_CYCLES - 1);
 
   // --- State ------------------------------------------------------------------------------------
-  localparam logic [3:0] S_WAIT  = 4'd0;   // start-up wait, all chip selects high
+  localparam logic [3:0] S_WAIT  = 4'd0;   // start-up waits, all chip selects high
   localparam logic [3:0] S_IDLE  = 4'd1;   // all chip selects high, lines driven high
   localparam logic [3:0] S_PAUSE = 4'd2;   // flash read open, SCK low, flash drives the last bit
   localparam logic [3:0] S_CMD   = 4'd3;   // command byte
@@ -78,18 +78,25 @@ module rvp_qspi_bridge #(
   localparam logic [3:0] S_LAST  = 4'd11;  // RAM read: the SCK pulse that completes the last byte
   localparam logic [3:0] S_CLOSE = 4'd12;  // RAM read: SCK low, chip select still low
 
-  // What the running transaction is. 0 to 5 are the start-up frames in their order.
-  localparam logic [2:0] OP_RQ66  = 3'd0;   // both RAMs, quad framing, reset enable
-  localparam logic [2:0] OP_RQ99  = 3'd1;   // both RAMs, quad framing, reset
-  localparam logic [2:0] OP_RS66  = 3'd2;   // both RAMs, SPI framing, reset enable
-  localparam logic [2:0] OP_RS99  = 3'd3;   // both RAMs, SPI framing, reset
-  localparam logic [2:0] OP_FFF   = 3'd4;   // flash, FFh with all four lines high
-  localparam logic [2:0] OP_SR2   = 3'd5;   // flash, read status register 2
-  localparam logic [2:0] OP_FETCH = 3'd6;   // instruction read
-  localparam logic [2:0] OP_DATA  = 3'd7;   // data read or write
+  // What the running transaction is. 0 to 9 are the start-up frames in their order. Another project
+  // on the board may have left the memories in any of their modes, and a reset of this chip does not
+  // reset them. The frames 4 to 7 end every mode of the flash in which it would not understand the
+  // frame after them; docs/bridge.md section 8 says what each of them does in the other modes.
+  localparam logic [3:0] OP_RQ66  = 4'd0;   // both RAMs, quad framing, reset enable
+  localparam logic [3:0] OP_RQ99  = 4'd1;   // both RAMs, quad framing, reset
+  localparam logic [3:0] OP_RS66  = 4'd2;   // both RAMs, SPI framing, reset enable
+  localparam logic [3:0] OP_RS99  = 4'd3;   // both RAMs, SPI framing, reset
+  localparam logic [3:0] OP_F8    = 4'd4;   // flash, 8 clocks with all lines high: ends continuous EBh
+  localparam logic [3:0] OP_F16   = 4'd5;   // flash, 16 clocks: ends continuous BBh
+  localparam logic [3:0] OP_F2    = 4'd6;   // flash, 2 clocks, FFh in quad framing: ends QPI mode
+  localparam logic [3:0] OP_WAKE  = 4'd7;   // flash, ABh: ends power-down; the second wait follows
+  localparam logic [3:0] OP_SR2   = 4'd8;   // flash, read status register 2
+  localparam logic [3:0] OP_WRAP  = 4'd9;   // flash with quad enable, 77h and ones: ends burst wrap
+  localparam logic [3:0] OP_FETCH = 4'd10;  // instruction read
+  localparam logic [3:0] OP_DATA  = 4'd11;  // data read or write
 
   logic [3:0]  st_q, st_d;
-  logic [2:0]  op_q, op_d;
+  logic [3:0]  op_q, op_d;
   logic [4:0]  cnt_q, cnt_d;          // SCK cycle within the segment
   logic [21:0] strm_q, strm_d;        // word address (see the header)
   logic [31:0] sh_q;
@@ -102,11 +109,13 @@ module rvp_qspi_bridge #(
   logic        i_rsp_valid_q, d_rsp_valid_q;
 
   // --- Next state --------------------------------------------------------------------------------
-  logic       init, op_flash_rd, op_ram_rd, op_wr, rd_single;
+  logic       init, op_flash_rd, op_ram_rd, op_wr, rd_single, strm_zero;
   logic       i_done, d_done;
   logic [4:0] cmd_last, rd_last, wd_last;
 
   assign init        = (op_q != OP_FETCH) && (op_q != OP_DATA);
+  // Start-up: the first cycle after reset. Afterwards: the open read stands at the end of the flash.
+  assign strm_zero   = (strm_q == '0);
   // a read of the flash on behalf of the core
   assign op_flash_rd = (op_q == OP_FETCH) || ((op_q == OP_DATA) && !d_req_ram_i);
   assign op_ram_rd   = (op_q == OP_DATA) && d_req_ram_i && !d_req_we_i;
@@ -114,7 +123,9 @@ module rvp_qspi_bridge #(
   // read data arrives one bit per SCK cycle on SD1
   assign rd_single   = (op_q == OP_SR2) || (op_flash_rd && !quad_q);
 
-  assign cmd_last = ((op_q == OP_RQ66) || (op_q == OP_RQ99)) ? 5'd1 : 5'd7;
+  // The wrap command has its 24 dummy bits and 8 wrap bits on four lines: 8 more clocks, all ones.
+  assign cmd_last = ((op_q == OP_RQ66) || (op_q == OP_RQ99) || (op_q == OP_F2)) ? 5'd1 :
+                    ((op_q == OP_F16) || (op_q == OP_WRAP)) ? 5'd15 : 5'd7;
   assign rd_last  = (rd_single && (op_q != OP_SR2)) ? 5'd31 : 5'd7;
   assign wd_last  = (d_req_strb_i == 4'b1111) ? 5'd7 :
                     (((d_req_strb_i[1:0] == 2'b11) || (d_req_strb_i[3:2] == 2'b11)) ? 5'd3 : 5'd1);
@@ -134,8 +145,8 @@ module rvp_qspi_bridge #(
       S_WAIT: begin
         strm_d = strm_q + 22'd1;
         if (strm_q == WAIT_LAST) begin
-          st_d   = S_IDLE;
-          late_d = cfg_late_i;
+          st_d = S_IDLE;
+          if (op_q == OP_RQ66) late_d = cfg_late_i;
         end
       end
 
@@ -157,7 +168,7 @@ module rvp_qspi_bridge #(
       S_PAUSE: begin
         cnt_d = 5'd0;
         if (d_req_valid_i) begin
-          if (!d_req_ram_i && (d_req_addr_i[23:2] == strm_q)) begin
+          if (!d_req_ram_i && (d_req_addr_i[23:2] == strm_q) && !strm_zero) begin
             op_d  = OP_DATA;
             st_d  = S_RDATA;
             sck_d = 1'b1;
@@ -165,7 +176,7 @@ module rvp_qspi_bridge #(
             st_d = S_GAP;
           end
         end else if (i_req_valid_i) begin
-          if (i_req_addr_i == strm_q) begin
+          if ((i_req_addr_i == strm_q) && !strm_zero) begin
             op_d  = OP_FETCH;
             st_d  = S_RDATA;
             sck_d = 1'b1;
@@ -254,8 +265,11 @@ module rvp_qspi_bridge #(
 
       S_END: begin
         st_d = S_GAP;
-        if (init)            op_d   = op_q + 3'd1;
-        if (op_q == OP_SR2)  quad_d = sh_q[25];      // bit 1 of status register 2
+        if (init) op_d = op_q + 4'd1;
+        if (op_q == OP_SR2) begin
+          quad_d = sh_q[25];                         // bit 1 of status register 2
+          if (!sh_q[25]) op_d = OP_FETCH;            // 77h needs quad enable, and 03h does not wrap
+        end
         d_done = (op_q == OP_DATA);                  // a write ends here
       end
 
@@ -263,7 +277,14 @@ module rvp_qspi_bridge #(
       S_LAST:  st_d = S_CLOSE;
       S_CLOSE: st_d = S_GAP;
 
-      S_GAP: st_d = S_IDLE;
+      S_GAP: begin
+        st_d = S_IDLE;
+        // Behind the wake-up frame: 3 us until the flash listens, for which the long wait is taken again.
+        if (op_q == OP_SR2) begin
+          st_d   = S_WAIT;
+          strm_d = 22'd1;
+        end
+      end
 
       default: st_d = S_IDLE;
     endcase
@@ -299,9 +320,9 @@ module rvp_qspi_bridge #(
   logic [1:0]  wr_lane;
   logic [7:0]  wr_byte;
 
-  assign ramrst_d  = (op_d == OP_RQ66) || (op_d == OP_RQ99) || (op_d == OP_RS66) || (op_d == OP_RS99);
+  assign ramrst_d  = (op_d <= OP_RS99);
   assign flashrd_d = (op_d == OP_FETCH) || ((op_d == OP_DATA) && !d_req_ram_i);
-  assign flash_d   = (op_d == OP_FFF) || (op_d == OP_SR2) || flashrd_d;
+  assign flash_d   = ((op_d >= OP_F8) && (op_d <= OP_WRAP)) || flashrd_d;
   assign single_d  = (op_d == OP_SR2) || (flashrd_d && !quad_q);
   assign wr_d      = (op_d == OP_DATA) && d_req_ram_i && d_req_we_i;
   assign act_d     = (st_d == S_CMD) || (st_d == S_ADDR) || (st_d == S_DUMMY) || (st_d == S_RDATA) ||
@@ -311,8 +332,10 @@ module rvp_qspi_bridge #(
     case (op_d)
       OP_RQ66, OP_RS66: cmd_d = 8'h66;
       OP_RQ99, OP_RS99: cmd_d = 8'h99;
-      OP_FFF:           cmd_d = 8'hFF;
+      OP_F8, OP_F16, OP_F2: cmd_d = 8'hFF;
+      OP_WAKE:          cmd_d = 8'hAB;
       OP_SR2:           cmd_d = 8'h35;
+      OP_WRAP:          cmd_d = 8'h77;
       default: begin    // OP_FETCH, OP_DATA
         if (wr_d)                         cmd_d = 8'h38;
         else if (flashrd_d && !quad_q)    cmd_d = 8'h03;
@@ -335,7 +358,7 @@ module rvp_qspi_bridge #(
       S_WAIT:  sd_d = 4'h0;
       S_CMD: begin
         if ((op_d == OP_RQ66) || (op_d == OP_RQ99)) sd_d = cnt_d[0] ? cmd_d[3:0] : cmd_d[7:4];
-        else                                        sd_d = {3'b111, cmd_d[3'd7 - cnt_d[2:0]]};
+        else                                        sd_d = {3'b111, cnt_d[3] || cmd_d[3'd7 - cnt_d[2:0]]};
       end
       S_ADDR:  sd_d = single_d ? {3'b111, a_bit} : a_nib;
       S_WDATA: sd_d = wr_nib;
@@ -345,12 +368,23 @@ module rvp_qspi_bridge #(
 
   // Output enables of the data lines. In a single-bit read SD0, SD2 and SD3 stay driven high
   // (SD2 and SD3 are /WP and /HOLD of a flash without the quad-enable bit); SD1 is the input.
+  // A flash that the start-up finds in a continuous read may take the ones as the end of an address and
+  // send data right behind them: after 8 clocks on all lines (EBh in QPI mode), after 16 on SD0 and SD1 (BBh).
+  logic quiet0, quiet23;
+  assign quiet0  = (op_q == OP_F8) || (op_q == OP_F16);
+  assign quiet23 = (op_q == OP_F8);
+
   always_comb begin
     oe_sd0_d  = 1'b0;
     oe_sd1_d  = 1'b0;
     oe_sd23_d = 1'b0;
     case (st_d)
-      S_WAIT, S_IDLE, S_CMD, S_ADDR, S_WDATA: begin
+      S_WAIT: begin                        // not in the cycle in which the chip selects go high
+        oe_sd0_d  = !strm_zero;
+        oe_sd1_d  = !strm_zero;
+        oe_sd23_d = !strm_zero;
+      end
+      S_IDLE, S_CMD, S_ADDR, S_WDATA: begin
         oe_sd0_d  = 1'b1;
         oe_sd1_d  = 1'b1;
         oe_sd23_d = 1'b1;
@@ -369,14 +403,14 @@ module rvp_qspi_bridge #(
         oe_sd23_d = !quad_q;
       end
       S_END: begin
-        oe_sd0_d  = 1'b1;
-        oe_sd23_d = 1'b1;
+        oe_sd0_d  = !quiet0;
+        oe_sd23_d = !quiet23;
       end
       S_GAP: begin
         // The lines are released for one cycle of turnaround, except the ones that no memory has
         // driven: they stay high while the chip select rises (SD3 is /HOLD in a single-bit read).
-        oe_sd0_d  = (st_q == S_END) || ((st_q == S_PAUSE) && !quad_q);
-        oe_sd23_d = (st_q == S_END) || ((st_q == S_PAUSE) && !quad_q);
+        oe_sd0_d  = ((st_q == S_END) && !quiet0) || ((st_q == S_PAUSE) && !quad_q);
+        oe_sd23_d = ((st_q == S_END) && !quiet23) || ((st_q == S_PAUSE) && !quad_q);
       end
       default: begin                       // S_LAST, S_CLOSE: the RAM drives
         oe_sd0_d  = 1'b0;

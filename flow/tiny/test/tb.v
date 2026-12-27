@@ -70,7 +70,7 @@ module tb ();
 
   // The chip starts without knowing the state of the memories, and a reset may cut any frame. The
   // models count what they ignore then, and report every other violation of the data sheets: from
-  // the third frame of the RAMs and the second frame of the flash after a reset.
+  // the third frame of the RAMs and the fifth frame of the flash after a reset.
   integer ram_frames = 0, flash_frames = 0;
   always @(posedge cs1_n) if (rst_n) ram_frames = ram_frames + 1;
   always @(posedge cs0_n) if (rst_n) flash_frames = flash_frames + 1;
@@ -80,7 +80,7 @@ module tb ();
   end
   always @(ram_frames or flash_frames or rst_n) begin
     #1;
-    flash.recovery = !rst_n || (flash_frames < 1);
+    flash.recovery = !rst_n || (flash_frames < 4);
     ram_a.recovery = !rst_n || (ram_frames < 2);
     ram_b.recovery = !rst_n || (ram_frames < 2);
   end

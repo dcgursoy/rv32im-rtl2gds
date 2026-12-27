@@ -8,9 +8,9 @@
 module bridge_tb #(
   parameter bit          LATE        = 1'b0,
   parameter bit          QUAD        = 1'b1,
-  parameter int          FLASH_START = 1,     // states of the models at the first start
-  parameter bit          FLASH_WRAP  = 1'b0,  // 1: burst wrap (77h) left on in the flash; the bridge does not end it
-  parameter int          RAM_START   = 1,
+  parameter int          FLASH_START = 1,     // state of the flash at every start (START_STATE of the model)
+  parameter bit          FLASH_WRAP  = 1'b0,  // 1: burst wrap (77h) left on in the flash, 8 bytes
+  parameter int          RAM_START   = 1,     // state of the RAMs at the first start
   parameter int unsigned DELAY_NS    = 5,     // each way between a pad and a memory
   parameter int unsigned REQUESTS    = 3000,
   parameter int unsigned RESETS      = 12
@@ -30,7 +30,7 @@ module bridge_tb #(
   logic [31:0] d_wdata = '0, rdata;
   logic [7:0]  uio_in, uio_out, uio_oe;
 
-  rvp_qspi_bridge #(.STARTUP_CYCLES(40)) dut (
+  rvp_qspi_bridge #(.STARTUP_CYCLES(80)) dut (
     .clk_i(clk), .rst_ni(rst_n), .cfg_late_i(LATE),
     .i_req_valid_i(i_valid), .i_req_ready_o(i_ready), .i_req_addr_i(i_addr), .i_rsp_valid_o(i_rsp),
     .d_req_valid_i(d_valid), .d_req_ready_o(d_ready), .d_req_ram_i(d_ram), .d_req_addr_i(d_addr),
@@ -61,7 +61,12 @@ module bridge_tb #(
   always @(board) board_late <= #(DELAY_NS) board;
   assign uio_in = board_late;
 
-  // The frames in which the bridge does not know the state of the memories: two for the RAMs, one
+  // A line that the chip and a memory drive at the same time
+  int both = 0;
+  always @(posedge clk)
+    if (({pad_oe[5], pad_oe[4], pad_oe[2], pad_oe[1]} & (flash.o_en | ram_a.o_en | ram_b.o_en)) != 4'd0) both = both + 1;
+
+  // The frames in which the bridge does not know the state of the memories: two for the RAMs, four
   // for the flash after every reset, and whatever the reset cut.
   int ram_frames = 0, flash_frames = 0;
   always @(posedge cs1_n) if (rst_n) ram_frames = ram_frames + 1;
@@ -72,7 +77,7 @@ module bridge_tb #(
   end
   always @(ram_frames or flash_frames or rst_n) begin
     #1;
-    flash.recovery = !rst_n || (flash_frames < 1);
+    flash.recovery = !rst_n || (flash_frames < 4);
     ram_a.recovery = !rst_n || (ram_frames < 2);
     ram_b.recovery = !rst_n || (ram_frames < 2);
   end
@@ -215,6 +220,8 @@ module bridge_tb #(
       end
       copy[d_slot] = seen;
     end
+    // Between the two runs another project has used the flash.
+    flash.set_state(FLASH_START, FLASH_WRAP);
     i_valid = 1'b0;
     d_valid = 1'b0;
     i_due   = 1'b0;
@@ -263,6 +270,7 @@ module bridge_tb #(
     end
     if (longest > WAIT_MAX) fail($sformatf("a data request waited %0d cycles, more than %0d", longest, WAIT_MAX));
     if (reported != excused) fail("the memory models report violations");
+    if (both != 0) fail($sformatf("a data line was driven from two sides in %0d cycles", both));
     if ((i_seq < REQUESTS / 4) || (d_count < REQUESTS / 5)) fail("too little traffic of one kind");
     if (errors == 0)
       $display("UNIT PASS bridge: %0d fetches (%0d sequential), %0d data accesses, %0d resets, longest data wait %0d cycles",

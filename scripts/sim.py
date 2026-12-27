@@ -566,7 +566,10 @@ def system(args):
     sims = build_sims([("verilator", c) for c in configs])
     compiled = [] if args.firmware_only else ["median", "towers"]
     programs = {n: system_program(n, out) for n in ["selftest", *compiled]}
-    boards = {**BOARDS, "fastclk": ["+ns=200", "+pout=30", "+pin=30", "+irqrand"], "slowclk": ["+ns=1400", "+irqrand"]}
+    boards = {**BOARDS, "fastclk": ["+ns=200", "+pout=30", "+pin=30", "+irqrand"], "slowclk": ["+ns=1400", "+irqrand"],
+              # further modes of the flash that another project may have left behind
+              "qpi": ["+flash_start=2", "+flash_wrap"], "qpicont": ["+flash_start=4", "+flash_wrap"],
+              "asleep": ["+flash_start=5"], "dual": ["+flash_start=6"], "wrap": ["+flash_wrap"]}
     jobs = []
 
     def fails(exe, log, plus, pattern):
