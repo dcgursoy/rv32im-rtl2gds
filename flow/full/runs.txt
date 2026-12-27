@@ -2,7 +2,7 @@
 # One run per line: group, name, arguments of `scripts/harden.py run`. scripts/layouts.py runs them.
 # RTL versions: base = the tagged baseline, M F T = after the first, second and third timing change, R = after the next
 # two and their review, I and J = after the last two (results/full/improvements.md). The final RTL is J with one
-# comment changed.
+# comment changed and, outside this macro, another start-up of TINY's memory bridge.
 
 # Noise clusters at 20 ns, settings of flow/full/config.json
 clusters20 c1_base --rtl baseline-full --period 20 --util 45 --variant 1 --timing-only

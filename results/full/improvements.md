@@ -28,7 +28,8 @@ loss, and the final version is not separated from the version after the first ch
 | I | `11d6616` | the adder of T takes its immediate from the instruction word, not from behind the check for illegal instructions | same |
 | J | `c38cf00` | the data fields of ID/EX and EX/MEM load whenever their stage can take something; only the valid bit waits for holds, redirect and flush | same |
 
-J is the final RTL, except for one comment that the review corrected (`7f12cd7`). The independent reviews proved the core before and
+J is the final RTL of the macro, except for one comment that the review corrected (`7f12cd7`). The serial-memory bridge, which only TINY contains,
+was changed once more after these runs, so the id of `rtl/` in `runs.tsv` is a newer one for the reported layout alone. The independent reviews proved the core before and
 after the changes equal, cycle by cycle ([docs/review](../../docs/review/README.md)), and the benchmarks give the same counts on R and on the
 final version. So CoreMark per second is proportional to the clock: 2.369 CoreMark/MHz at `-O2`.
 
