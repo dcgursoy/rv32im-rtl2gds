@@ -217,3 +217,16 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Caught by:** a final reading of the result files against the documents by somebody who had not written either.
 - **Why it escaped:** the file always named the failing statement, but nothing compared it with the group. The properties were right; the evidence
   that they can fail was weaker than the text said.
+
+## 17. The test of the memory ceiling expected more of the kernel than it promises (2026-12-27, after M8)
+
+- **Symptom:** `make limits` failed on a hosted runner. Two processes that are over the ceiling only together were both killed; the test expected that
+  one of them goes on.
+- **Root cause:** the test, and the comment in `scripts/limit.sh`, took the behaviour of one kernel for a rule. When the control group is full the kernel
+  kills the largest process. The other one keeps asking for memory, and if that of the first is not back yet, it is killed as well. On the development machine
+  (Linux 6.6) that never happened in 40 tries, on the runner in 28 of 40, and in 15 of 40 if one process already had its memory when the other started.
+- **Fix:** the comment says what is guaranteed, and the test checks that: two processes below the ceiling both run; of two above it at least one is killed and
+  nothing else happens; a small process beside a large one goes on (20 of 20 on the same runner). What the script does is unchanged, and the ceiling had held in every case.
+- **Caught by:** the first full test on a hosted runner after entry 15 was fixed.
+- **Why it escaped:** the test had run on one machine only.
+- **Recorded results:** not affected. A killed run counts as not run, whether it is one or two.

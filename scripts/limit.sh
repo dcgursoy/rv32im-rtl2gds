@@ -6,7 +6,8 @@
 # Without it a compiler or a few solvers side by side can use up the memory of a small virtual machine, and then the
 # kernel may end every session in it. The ceiling is a control group (cgroup v2, systemd user manager) that all jobs
 # share: RVP_MEM_TOTAL, a number of bytes or a size like 8G, default 60 % of the memory. RVP_MEM_TOTAL=off turns it off.
-# A process that goes over is killed alone (exit status 137). Such a run has not been done: it is neither
+# If the jobs together go over, the kernel kills the largest process (exit status 137), and with some kernels another large one before the
+# memory of the first is back; small ones go on. A killed run has not been done: it is neither
 # a pass nor a fail. Nothing happens in an interactive shell, on a hosted runner (CI is set; the machine is used once) and
 # where there is no user manager.
 _rvp_limit() {

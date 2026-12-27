@@ -235,3 +235,5 @@ random programs through the models without finding an architectural error. What 
   cache (bug 15), 12 seeded faults that were credited to the wrong properties (bug 16), a random run of the parameter sweep that had been planned and not
   run, claims about the bridge that no property made (now proven), the count of timing changes that meet the rule (two, not three), and the wording of some thirty
   statements. The RTL and the layouts are unchanged; the simulation and property results are recorded again.
+- 2026-12-27: the full `make test` on a hosted runner found two things in the scripts that this machine had not shown: bug 15, and bug 17 in the test of the memory
+  ceiling. The expectation of that test was corrected and not only relaxed: it had one check that the kernel does not promise, and has three now that it does.

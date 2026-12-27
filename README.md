@@ -70,8 +70,8 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 - **Reviews.** Readers with the specification and the RTL only, for each step of the core and for the timing changes. They found no
   blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a mode of the flash that
   its start-up did not end; the bridge was changed and reviewed again.
-- **Bugs.** [docs/bugs.md](docs/bugs.md) lists sixteen: four in the RTL (trace port, parameter checks, two in the serial-memory
-  bridge), six in the verification itself, six in scripts and the layout flow.
+- **Bugs.** [docs/bugs.md](docs/bugs.md) lists seventeen: four in the RTL (trace port, parameter checks, two in the serial-memory
+  bridge), six in the verification itself, seven in scripts and the layout flow.
 
 **Limitations.**
 
