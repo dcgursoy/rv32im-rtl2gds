@@ -194,3 +194,26 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Recorded results:** not affected. Each of the 38 hits in `results/faults.txt` names the checker that reported it. The layers that use proofs
   go by the marker files of the prover and were never open to this.
 - **Why it escaped:** the control run without a fault shows false alarms, but nothing was killed in it.
+
+## 15. `make test` failed on a machine whose Nix cache was empty (2026-12-27, after M8)
+
+- **Symptom:** the full test stopped in its first step on a hosted runner: `check_env.sh` reported LibreLane as not the pinned version. The same
+  commit passed everywhere else.
+- **Root cause:** the script took the first line of a tool's output as its version. On the first use Nix prints messages of its own while it fetches the
+  shell, and one of them came first.
+- **Fix:** each row of `scripts/check_env.sh` has a pattern for the line in which the tool prints its version, and only that line counts. The Nix shells are
+  entered once before the rows are run side by side. The script also checks its own patterns: one that matches an error message or a message of Nix is a failure.
+- **Caught by:** the full test on a hosted runner. An empty cache directory reproduces it on any machine.
+- **Why it escaped:** the shells were in the cache wherever the check had run before.
+
+## 16. Twelve seeded faults were credited to properties that had not found them (2026-12-27, after M8)
+
+- **Symptom:** `results/formal/props_mutants.txt` had each fault as found "by the property group it is meant for". In 12 of 54 rows for the core and the macro
+  the statement that failed was an assertion inside the RTL. No statement of the groups `insn` and `bus` had ever failed on a fault.
+- **Root cause:** `scripts/props.py` compiled the assertions of the RTL into every run and accepted any failing statement.
+- **Fix:** for a group of the core, the assertions in the RTL and the statements of other groups are removed from the runs with a fault. 11 of the 12 are then
+  found by a statement of their group. The twelfth, `e_csr_register`, is found by group `trap` and was listed under `csr` by mistake
+  (`docs/formal.md`, section 5).
+- **Caught by:** a final reading of the result files against the documents by somebody who had not written either.
+- **Why it escaped:** the file always named the failing statement, but nothing compared it with the group. The properties were right; the evidence
+  that they can fail was weaker than the text said.
