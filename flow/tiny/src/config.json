@@ -20,7 +20,9 @@
   "CLOCK_PERIOD": @PERIOD@,
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
-  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+  "//": "The template has 0.1. Routing and the slew repair after it took up to 0.13 ns of it, and one",
+  "//": "layout missed hold on one path by 0.03 ns at the fast corner.",
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.2,
   "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
 
   "//": "Added to the template: the capacitance of a micrometre of wire (pF) as scripts/wire_rc.py fits",
