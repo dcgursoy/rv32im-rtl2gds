@@ -1,44 +1,45 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
-# counterexample from reset within 24 cycles (400 for the bridge).
+# counterexample from reset within 24 cycles (400 for the bridge). In the groups of the core only
+# the statements of the group itself are checked, without the assertions in the RTL and in the protocol checker.
 # git tree of rtl/: daa8cb2881b1
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
-  no_load_use      reg    FAIL     a_no_load_fwd at step 7
+  no_load_use      reg    FAIL     p_ex_rs1 at step 8
   no_capture       reg    FAIL     p_ex_rs1 at step 8
   no_wb_bypass     reg    FAIL     p_id_wb2 at step 8
   redirect_twice   rtl    FAIL     a_redirect_once at step 8
   redirect_flag    rtl    FAIL     a_redirect_once at step 8
   x0_operand       sem    FAIL     insn_check.sv:164 at step 7
-  x0_forward       sem    FAIL     a_fwd1_mem at step 7
+  x0_forward       sem    FAIL     insn_check.sv:152 at step 8
   redirect_wrong   rtl    FAIL     a_redirect_not_flush at step 8
-  keep_discarded   insn   FAIL     a_push_addr at step 7
-  keep_stale       insn   FAIL     a_push_addr at step 7
-  wrong_head_pc    pc     FAIL     a_push_addr at step 7
-  s1_older_flush   bus    FAIL     a_s1_older_flush at step 7
-  s1_error         bus    FAIL     a_dreq_stable at step 8
+  keep_discarded   insn   FAIL     p_nferr at step 11
+  keep_stale       insn   FAIL     p_nferr at step 11
+  wrong_head_pc    pc     FAIL     p_pc at step 11
+  s1_older_flush   bus    FAIL     p_bus_rec at step 9
+  s1_error         bus    FAIL     p_bus_rec at step 9
   request_moves    rtl    FAIL     a_req_stable at step 7
   fence_i_plain    trap   FAIL     p_fencei at step 9
   flush_target     trap   FAIL     p_fence at step 8
   shift_funct7     trap   FAIL     p_complete at step 8
-  e_register       trap   FAIL     a_e_waddr at step 8
+  e_register       trap   FAIL     p_complete at step 8
   sra_fill         sem    FAIL     insn_check.sv:177 at step 7
   slt_overflow     sem    FAIL     insn_check.sv:177 at step 7
-  bgeu_signed      sem    FAIL     insn_check.sv:198 at step 7
+  bgeu_signed      sem    FAIL     insn_check.sv:178 at step 7
   lbu_signed       sem    FAIL     insn_check.sv:177 at step 7
   lh_half          sem    FAIL     insn_check.sv:177 at step 7
   sb_lane          sem    FAIL     insn_check.sv:186 at step 7
   wait_forgotten   rtl    FAIL     a_dreq_stable at step 7
   bubble_valid     rtl    FAIL     a_csr_ex_bubble at step 7
-  jal_offset       sem    FAIL     a_id_offset at step 5
+  jal_offset       sem    FAIL     insn_check.sv:178 at step 7
   jalr_misalign    sem    FAIL     insn_check.sv:198 at step 7
   md_operand       sem    FAIL     insn_check.sv:177 at step 12
   jalr_bit0        csr    FAIL     p_n_mtval at step 8
-  e_csr_register   csr    FAIL     a_e_waddr at step 8
+  e_csr_register   trap   FAIL     p_complete at step 8
   csr_ro_write     trap   FAIL     p_complete at step 8
-  csr_no_hold      csr    FAIL     a_csr_ex_bubble at step 7
-  csr_hold_short   csr    FAIL     a_csr_id_hold at step 8
+  csr_no_hold      csr    FAIL     p_irq_next at step 10
+  csr_hold_short   csr    FAIL     p_irq_next at step 14
   csr_new_value    csr    FAIL     p_rd at step 8
-  csr_clear        csr    FAIL     p_n_mtvec at step 8
+  csr_clear        csr    FAIL     p_n_mstatus at step 8
   trap_mpie        csr    FAIL     p_n_mstatus at step 8
   trap_mtval       csr    FAIL     p_n_mtval at step 8
   mret_mie         csr    FAIL     p_n_mstatus at step 8
@@ -54,6 +55,7 @@
   region_size      top    FAIL     p_t_pins at step 4
   timer_ready      top    FAIL     p_t_timer at step 5
   merge_source     top    FAIL     p_t_noreg at step 5
+  soft_lost        top    FAIL     p_t_soft at step 5
   error_hangs      live   FAIL     p_progress at step 20
   irq_slow         lat    FAIL     p_latency at step 20
   ram_cut_read     bridge FAIL     a_ram_clocks at step 229
@@ -62,5 +64,8 @@
   no_gap           bridge FAIL     a_cs0_high at step 171
   past_the_end     bridge FAIL     a_end at step 263
   early_data_oe    bridge FAIL     a_oe_sd at step 3
+  wrap_short       bridge FAIL     a_fl_frame at step 189
+  write_length     bridge FAIL     a_ram_frame at step 209
+  read_lane        bridge FAIL     a_rdata_d at step 227
   answer_unasked   bridge FAIL     a_d_rsp at step 262
-# 61 runs, 61 as required
+# 65 runs, 65 as required

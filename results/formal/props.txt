@@ -1,69 +1,70 @@
-# Project-owned properties (formal/props, formal/bridge). PASS in a group other than cover means proven
-# by k-induction (SBY prove mode, smtbmc boolector) for the stated k, without a depth limit.
+# Project-owned properties (formal/props, formal/bridge). PASS means proven by k-induction (SBY prove mode,
+# smtbmc boolector) for the stated k, without a depth limit; in the cover groups (cover, ccov, lcov, scov, vcov, bcov)
+# it means that every cover statement is reached within k cycles.
 # git tree of rtl/: daa8cb2881b1
 # config group    k statements result   seconds
-  full   rtl      3         76 PASS           4
+  full   rtl      3         76 PASS           3
   full   reg      3        120 PASS           6
-  full   pc       3         84 PASS           4
-  full   insn     3         95 PASS           5
-  full   bus      3         86 PASS           4
+  full   pc       3         84 PASS           3
+  full   insn     3         95 PASS           4
+  full   bus      3         86 PASS           3
   full   trap     3        101 PASS           4
-  full   csr      3        164 PASS          26
-  full   lat      9         80 PASS          27
-  full   sem      3        133 PASS          35
-  full   live    19         82 PASS         539
-  full   cover   26         17 PASS          15
+  full   csr      3        164 PASS          21
+  full   lat      9         80 PASS          21
+  full   sem      3        133 PASS          33
+  full   live    19         82 PASS         456
+  full   cover   26         17 PASS          13
 #   first step: c_stale 7, c_overlap 7, c_commit 8, c_rec1 8, c_load 8, c_store 8, c_load_fault 8, c_full_pipe 8, c_fetch_fault 8, c_ex_stall 8, c_rec2 9, c_discard 9, c_rec3 10, c_rec4 11, c_rec5 12, c_rec6 13, c_after_trap 13
-  full   ccov    26         18 PASS          40
+  full   ccov    26         18 PASS          37
 #   first step: c_wfi 8, c_exc_7 8, c_exc_6 8, c_exc_4 8, c_exc_3 8, c_exc_11 8, c_exc_0 8, c_csr_ro 8, c_csr_absent 8, c_mret_mie 12, c_csr_back 12, c_req_gone 14, c_irq_gone 16, c_irq_ext 16, c_irq_timer 16, c_irq_soft 16, c_irq_after 16, c_irq_mret 21
-  full   lcov    26          5 PASS          13
+  full   lcov    26          5 PASS          12
 #   first step: g_lat[3].c_lat 16, g_lat[4].c_lat 18, g_lat[5].c_lat 19, g_lat[6].c_lat 20, g_lat[7].c_lat 21
-  full   scov    46         49 PASS         328
+  full   scov    46         49 PASS         299
 #   first step: c_x_xori 8, c_x_blt 8, c_x_xor 8, c_x_sw 8, c_x_sub 8, c_x_srli 8, c_x_srl 8, c_x_srai 8, c_x_sra 8, c_x_sltu 8, c_x_sltiu 8, c_x_slti 8, c_x_slt 8, c_x_slli 8, c_x_sll 8, c_x_sh 8, c_x_sb 8, c_x_ori 8, c_x_or 8, c_x_lw 8, c_x_lui 8, c_x_lhu 8, c_x_lh 8, c_x_lbu 8, c_x_lb 8, c_x_jalr 8, c_x_jal 8, c_x_bne 8, c_x_bltu 8, c_x_bgeu 8, c_x_bge 8, c_x_beq 8, c_x_auipc 8, c_x_andi 8, c_x_and 8, c_x_add 8, c_x_addi 8, c_x_mul 12, c_x_mulh 12, c_x_mulhu 12, c_x_mulhsu 12, c_x_remu 42, c_x_rem 42, c_x_div 42, c_x_divu 42
-  full   vcov    32          1 PASS          23
+  full   vcov    32          1 PASS          16
 #   first step: c_progress 27
   full   timer    2          8 PASS           1
-  full   top      3         21 PASS           1
-  tiny1  rtl      3         68 PASS           4
+  full   top      3         24 PASS           1
+  tiny1  rtl      3         68 PASS           3
   tiny1  reg      3         96 PASS           4
-  tiny1  pc       3         76 PASS           4
-  tiny1  insn     3         85 PASS           4
-  tiny1  bus      3         78 PASS           4
+  tiny1  pc       3         76 PASS           3
+  tiny1  insn     3         85 PASS           3
+  tiny1  bus      3         78 PASS           3
   tiny1  trap     3         93 PASS           4
-  tiny1  csr      3        156 PASS          22
-  tiny1  lat      9         72 PASS          16
-  tiny1  sem      3        123 PASS          26
-  tiny1  live    19         74 PASS         176
+  tiny1  csr      3        156 PASS          17
+  tiny1  lat      9         72 PASS          14
+  tiny1  sem      3        123 PASS          23
+  tiny1  live    19         74 PASS         145
   tiny1  cover   26         17 PASS          26
 #   first step: c_commit 8, c_load 8, c_rec1 8, c_store 8, c_fetch_fault 8, c_load_fault 8, c_stale 9, c_discard 9, c_overlap 9, c_ex_stall 9, c_rec2 11, c_full_pipe 12, c_after_trap 13, c_rec3 14, c_rec4 17, c_rec5 20, c_rec6 23
-  tiny1  ccov    26         18 PASS          37
+  tiny1  ccov    26         18 PASS          29
 #   first step: c_wfi 8, c_exc_7 8, c_exc_6 8, c_exc_4 8, c_exc_3 8, c_exc_11 8, c_csr_absent 8, c_exc_0 8, c_csr_ro 8, c_mret_mie 13, c_req_gone 14, c_csr_back 15, c_irq_gone 16, c_irq_after 16, c_irq_timer 19, c_irq_soft 19, c_irq_ext 19, c_irq_mret 22
-  tiny1  lcov    26          5 PASS           9
+  tiny1  lcov    26          5 PASS           8
 #   first step: g_lat[3].c_lat 16, g_lat[4].c_lat 19, g_lat[5].c_lat 19, g_lat[6].c_lat 20, g_lat[7].c_lat 21
-  tiny1  scov    46         41 PASS          94
+  tiny1  scov    46         41 PASS          87
 #   first step: c_x_xori 8, c_x_xor 8, c_x_sw 8, c_x_sub 8, c_x_srli 8, c_x_srl 8, c_x_srai 8, c_x_sra 8, c_x_sltu 8, c_x_sltiu 8, c_x_slti 8, c_x_slt 8, c_x_slli 8, c_x_sll 8, c_x_sh 8, c_x_sb 8, c_x_ori 8, c_x_or 8, c_x_lw 8, c_x_lui 8, c_x_lhu 8, c_x_lh 8, c_x_lbu 8, c_x_lb 8, c_x_jalr 8, c_x_jal 8, c_x_bne 8, c_x_bltu 8, c_x_blt 8, c_x_bgeu 8, c_x_bge 8, c_x_beq 8, c_x_auipc 8, c_x_andi 8, c_x_and 8, c_x_add 8, c_x_addi 8
-  tiny1  vcov    32          1 PASS          15
+  tiny1  vcov    32          1 PASS          13
 #   first step: c_progress 28
-  tiny1  bridge   2         60 PASS           2
-  tiny1  bcov   280          3 PASS          27
-#   first step: c_d_wr 205, c_d_rd 227, c_i_rsp 262
-  tiny2  rtl      3         70 PASS           3
+  tiny1  bridge   2         85 PASS           2
+  tiny1  bcov   330          7 PASS          56
+#   first step: c_wr_bit 205, c_rd_bit 227, c_wr_quad 240, c_i_quad 262, c_rd_quad 262, c_open 279, c_i_bit 299
+  tiny2  rtl      3         70 PASS           2
   tiny2  reg      3         98 PASS           3
   tiny2  pc       3         78 PASS           3
   tiny2  insn     3         88 PASS           3
   tiny2  bus      3         80 PASS           3
   tiny2  trap     3         95 PASS           3
-  tiny2  csr      3        158 PASS          17
-  tiny2  lat      9         74 PASS          14
-  tiny2  sem      3        125 PASS          21
-  tiny2  live    16         76 PASS         171
-  tiny2  cover   26         17 PASS          14
+  tiny2  csr      3        158 PASS          15
+  tiny2  lat      9         74 PASS          13
+  tiny2  sem      3        125 PASS          20
+  tiny2  live    16         76 PASS         142
+  tiny2  cover   26         17 PASS          12
 #   first step: c_stale 7, c_overlap 7, c_commit 8, c_rec1 8, c_store 8, c_load_fault 8, c_load 8, c_fetch_fault 8, c_ex_stall 8, c_rec2 9, c_full_pipe 9, c_discard 9, c_rec3 11, c_rec4 12, c_after_trap 13, c_rec5 14, c_rec6 15
-  tiny2  ccov    26         18 PASS          33
+  tiny2  ccov    26         18 PASS          30
 #   first step: c_wfi 8, c_exc_7 8, c_exc_6 8, c_exc_4 8, c_exc_3 8, c_exc_11 8, c_exc_0 8, c_csr_ro 8, c_csr_absent 8, c_mret_mie 13, c_req_gone 14, c_csr_back 14, c_irq_gone 16, c_irq_after 16, c_irq_soft 17, c_irq_timer 17, c_irq_ext 17, c_irq_mret 22
-  tiny2  lcov    26          5 PASS          13
+  tiny2  lcov    26          5 PASS          11
 #   first step: g_lat[3].c_lat 16, g_lat[4].c_lat 18, g_lat[5].c_lat 19, g_lat[6].c_lat 20, g_lat[7].c_lat 21
-  tiny2  scov    46         41 PASS          84
+  tiny2  scov    46         41 PASS          69
 #   first step: c_x_xori 8, c_x_xor 8, c_x_sw 8, c_x_sub 8, c_x_srli 8, c_x_srl 8, c_x_srai 8, c_x_sra 8, c_x_sltu 8, c_x_sltiu 8, c_x_slti 8, c_x_slt 8, c_x_slli 8, c_x_sll 8, c_x_sh 8, c_x_sb 8, c_x_ori 8, c_x_or 8, c_x_lw 8, c_x_lui 8, c_x_lhu 8, c_x_lh 8, c_x_lbu 8, c_x_lb 8, c_x_jalr 8, c_x_jal 8, c_x_bne 8, c_x_bltu 8, c_x_blt 8, c_x_bgeu 8, c_x_bge 8, c_x_beq 8, c_x_auipc 8, c_x_andi 8, c_x_and 8, c_x_add 8, c_x_addi 8
   tiny2  vcov    32          1 PASS           3
 #   first step: c_progress 16
