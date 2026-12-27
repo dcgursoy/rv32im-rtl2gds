@@ -203,7 +203,7 @@ another parameter, covered by corner values, random operands and Spike.
 
 Bugs were put in on purpose. 65 faults, one at a time, in copies of the RTL: forwarding priority
 swapped, the load-use hold removed, a flush condition that misses a case. Each is found by the property group
-it is meant for, by a statement of that group and with the assertions inside the RTL switched off
+it is meant for, by a statement of that group. The assertions inside the RTL are a group of their own and are switched off for the others
 (`results/formal/props_mutants.txt`). That was not so at first: for 12 faults it was an assertion in the RTL that had fired,
 which says nothing about the group's own properties. Run again without the assertions, 11 were found by their group; the twelfth
 belongs to another group, which finds it, and was moved there (bug log, entry 16). The properties are proven by induction on the
