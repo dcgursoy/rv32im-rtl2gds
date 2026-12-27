@@ -3,12 +3,17 @@
    template in the benchmark's directory "simple".
 
    Time is mcycle, declared as 1,000,000 ticks per second, a nominal 1 MHz clock. The program's
-   "iterations per second" is therefore CoreMark/MHz. */
+   "iterations per second" is therefore CoreMark/MHz. The FPGA build has TICKS_PER_SECOND from the
+   hardware (fpga/sw/board.h), and there the seconds are real ones. */
 #ifndef CORE_PORTME_H
 #define CORE_PORTME_H
 
 #include <stddef.h>
 #include <stdint.h>
+
+#ifndef TICKS_PER_SECOND
+#define TICKS_PER_SECOND 1000000
+#endif
 
 #define HAS_FLOAT 1
 #define HAS_TIME_H 0

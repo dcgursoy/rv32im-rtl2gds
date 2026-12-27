@@ -3,7 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define CONSOLE (*(volatile uint8_t *)0x10000000)
+/* The FPGA build (fpga/sw/board.h) brings its own versions of these two. */
+#ifndef CONSOLE_PUT
+#define CONSOLE_PUT(c) (*(volatile uint8_t *)0x10000000 = (uint8_t)(c))
+#endif
+#ifndef STACK_RESERVE
+#define STACK_RESERVE 0x10000
+#endif
 #ifndef STDIN_TEXT
 #define STDIN_TEXT ""
 #endif
@@ -22,7 +28,7 @@ uint32_t cycles(void)
 int _write(int fd, const char *buf, int len)
 {
   (void)fd;
-  for (int i = 0; i < len; i++) CONSOLE = (uint8_t)buf[i];
+  for (int i = 0; i < len; i++) CONSOLE_PUT(buf[i]);
   return len;
 }
 
@@ -40,7 +46,7 @@ void *_sbrk(ptrdiff_t add)
 {
   static char *brk = _end;
   char *old = brk;
-  if (brk + add > __stack_top - 0x10000) return (void *)-1;
+  if (brk + add > __stack_top - STACK_RESERVE) return (void *)-1;
   brk += add;
   return old;
 }
