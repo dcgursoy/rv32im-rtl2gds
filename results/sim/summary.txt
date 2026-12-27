@@ -10,6 +10,9 @@ directed: sim.sh directed
 random: sim.sh random --seeds 1:201
   random: seeds 1 to 200, every memory timing, on full, full@core, tiny1, tiny1@core, tiny2, tiny2@core
   random: 1200 runs, 0 failed, 13328880 instructions compared with Spike, 58995 exceptions, 106798 interrupts
+sweep-random: sim.sh random --configs full_i full_d1 full_d2 full_rst tiny1_nrst tiny2_m --seeds 1:21
+  random: seeds 1 to 20, every memory timing, on full_i, full_d1, full_d2, full_rst, tiny1_nrst, tiny2_m
+  random: 120 runs, 0 failed, 1332470 instructions compared with Spike, 4540 exceptions, 7728 interrupts
 rvtests: sim.sh rvtests
   rvtests: 126 runs, 0 failed, 39612 instructions compared with Spike, 658 exceptions
 act4-full: act4.sh full
@@ -31,4 +34,4 @@ system: sim.sh system
 system-random: sim.sh random --configs sys1 sys2 --seeds 1:31
   random: seeds 1 to 30, every memory timing, on sys1, sys2
   random: 60 runs, 0 failed, 636882 instructions compared with Spike, 4500 exceptions, 5589 interrupts
-14 suites, 0 failed
+15 suites, 0 failed
