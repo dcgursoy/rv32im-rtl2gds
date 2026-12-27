@@ -3,9 +3,10 @@
 How a Tiny Tapeout project is built and checked on this machine. The target, the shuttle facts
 and the system are in section 10 of [spec.md](spec.md). Nothing described here submits anything.
 
-State: milestone M7, in progress. The unmodified project template goes through every step
-([`../results/tiny/template.txt`](../results/tiny/template.txt)). TINY has a first layout that is
-not clean yet (section 4); it has no result file, because it is not the one that will be reported.
+State: milestone M7 is done. The unmodified project template goes through every step
+([`../results/tiny/template.txt`](../results/tiny/template.txt)), and so does TINY
+([`rv32e.txt`](../results/tiny/rv32e.txt)). Its layout also passes the stricter checks of section 4
+([`rv32e_signoff.txt`](../results/tiny/rv32e_signoff.txt), [`rv32e_gates.txt`](../results/tiny/rv32e_gates.txt)).
 
 ## 1. The question
 
@@ -71,18 +72,32 @@ export set the tile count, the fetch depth, the clock and the placement density.
 The configuration is the template's, with the clock at 25 MHz (40 ns) and the density at 60 %. What
 was changed in it, and why, is written next to each entry in `flow/tiny/src/config.json`.
 
-**First layout** (6x2 tiles, `FETCH_DEPTH` 1, with the template's repair margins): 17,493 cells on
-238,958 um2, 60.8 % of the core area. Routing ended without DRC violations and without antenna
-violations. Setup and hold are met at the three corners of the PDK, with at least 19.7 ns of setup
-slack in 40 ns and 0.09 ns of hold slack. It went through every step of the shuttle's build, the
-gate-level test and the precheck included. It is not accepted here, for one reason: 15 pins exceed the
-slew limit at the slow corner, the worst by 32 %. The limit stays as it is.
+**Result** (6x2 tiles, `FETCH_DEPTH` 2, 25 MHz):
 
-**Why the repair did not see them.** Until the wires are routed, the flow estimates their capacitance
-from the technology LEF, which knows nothing about neighbouring wires. `scripts/wire_rc.py` compares
-with the extraction of the finished layout: 0.16 to 0.20 fF per micrometre on Metal2 to Metal4 where the
-LEF gives 0.09 to 0.10. More margin alone did not help (a second layout, `FETCH_DEPTH` 2 and a margin of
-40 %, had 13 violations). The configuration now carries the fitted values.
+| | |
+|---|---|
+| Steps of the shuttle's build | all pass, the gate-level test and the precheck included |
+| Die, core | 1289 x 314 µm, 392,988 µm² |
+| Cells | 234,694 µm², 59.7 % of the core; 1,546 flops |
+| Setup | 22.9 ns of 40 left at the slow corner, 1.08 V and 125 °C |
+| Hold | met at the three corners, 0.037 ns at the least |
+| DRC (routing, Magic, KLayout), LVS, antenna, difference between the two GDS writers | 0 |
+| Slew and capacitance violations at any corner | 0 |
+| Netlist, and netlist with the delays of the layout | the outputs of the RTL in all 214,695 cycles of the firmware test |
+| Power | 4.5 mW at the typical corner, estimated without activity |
+
+The build ran on a hosted runner, with the script of section 2 and not with the shuttle's action. The delays of the layout are those of the
+typical corner, of wires and cells; the simulator makes no setup and hold checks, which are left to the timing analysis.
+
+The second fetch entry fits, so the product has it: with quad reads, straight-line code takes 17 cycles per instruction instead of 19
+([bridge.md](bridge.md)).
+
+**The first layout was not accepted**, although it went through every step of the shuttle's build: 15 pins exceeded the slew
+limit at the slow corner, the worst by 32 %. The limit stayed as it was. The repair had not seen them, because until the wires are
+routed the flow estimates their capacitance from the technology LEF, which knows nothing about neighbouring wires.
+`scripts/wire_rc.py` compares with the extraction of the finished layout: 0.15 to 0.20 fF per micrometre on Metal2 to Metal4 where the
+LEF gives 0.09 to 0.10. More margin alone did not help (a second layout, with a margin of 40 %, had 13 violations). The
+configuration now carries the fitted values.
 
 **Checks that the shuttle does not make.** `scripts/tt_rv32e.sh` runs the whole of it: export, the
 shuttle's steps, and then two scripts of this project.
