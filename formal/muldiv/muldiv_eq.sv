@@ -2,8 +2,9 @@
 // (docs/spec.md section 8.4, limit 1; docs/formal.md).
 //
 // The operation, the operands, the cycle in which the finished instruction leaves EX, and
-// commit flushes are free. The properties are proven by induction with k = MD_WIDTH + 4,
-// which is longer than any operation, so the proof is not bounded: every completed operation
+// commit flushes are free. The properties are proven by induction with a k above the length of the
+// operation, or by property-directed reachability where induction takes too long (steps() and
+// engine in scripts/muldiv_eq.py), so the proof is not bounded: every completed operation
 // in any sequence, with aborts in any cycle, has the right result after the right number of
 // cycles.
 module muldiv_eq #(
