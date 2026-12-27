@@ -1,12 +1,12 @@
 # Written by scripts/tt.sh. Tiny Tapeout build steps for project 'rv32e', run on a hosted runner, by this script and not by the shuttle's action.
 # LibreLane 3.1.0 (Nix), ihp-sg13cmos5l at e73adb404573, tt-support-tools 18d837117bb8
-config       ok       12 s
-rtl-test     ok       18 s
-harden       ok     4619 s
-warnings     ok        4 s
+config       ok       11 s
+rtl-test     ok       17 s
+harden       ok     4048 s
+warnings     ok        2 s
 stats        ok        2 s
 package      ok        2 s
-gl-test      ok       81 s
-precheck     ok      943 s
-# TESTS=3 PASS=3 FAIL=0 SKIP=0            8587800.00          16.80     511193.73
-# TESTS=3 PASS=3 FAIL=0 SKIP=0            8587800.00          77.80     110388.83
+gl-test      ok       78 s
+precheck     ok      838 s
+# TESTS=3 PASS=3 FAIL=0 SKIP=0            9047800.00          15.73     575124.38
+# TESTS=3 PASS=3 FAIL=0 SKIP=0            9047800.00          75.68     119559.55

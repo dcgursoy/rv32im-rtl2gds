@@ -1,7 +1,7 @@
 # Written by scripts/tt_signoff.py: checks of the layout of 'rv32e' beyond the shuttle's build (docs/spec.md section 9.2).
-# git tree of rtl/: 08a9396ef701
-die 0.0 0.0 1289.28 313.74 um, core area 392988 um^2, utilisation 0.597205
-clock period 40.0 ns, 1546 sequential cells, cell area 234694 um^2, power at the typical corner 0.004453032743185759 W (vectorless)
+# git tree of rtl/: daa8cb2881b1
+die 0.0 0.0 1289.28 313.74 um, core area 392988 um^2, utilisation 0.660605
+clock period 40.0 ns, 1548 sequential cells, cell area 259610 um^2, power at the typical corner 0.0034432001411914825 W (vectorless)
   routing DRC errors                         0
   Magic DRC errors                           0
   KLayout DRC errors                         0
@@ -15,11 +15,11 @@ clock period 40.0 ns, 1546 sequential cells, cell area 234694 um^2, power at the
   lint errors                                0
   lint warnings                              0
   inferred latches                           0
-  nom_fast_1p32V_m40C    setup 30.851855277095577 ns, hold 0.03743494509225343 ns, slew 0, capacitance 0, fanout 0
-                         recovery 32.099 ns, removal 0.309 ns, 0 lines of warnings from check_setup, 12 drivers without parasitics, 0 of them with a load
-  nom_typ_1p20V_25C      setup 29.080854103478785 ns, hold 0.2220089730447834 ns, slew 0, capacitance 0, fanout 0
-                         recovery 32.187 ns, removal 0.642 ns, 0 lines of warnings from check_setup, 12 drivers without parasitics, 0 of them with a load
-  nom_slow_1p08V_125C    setup 22.924523372915377 ns, hold 0.5495948296468192 ns, slew 0, capacitance 0, fanout 0
-                         recovery 32.322 ns, removal 1.206 ns, 0 lines of warnings from check_setup, 12 drivers without parasitics, 0 of them with a load
-  sequential cells: 1546 sg13cmos5l_dfrbpq_1
+  nom_fast_1p32V_m40C    setup 30.739294646426707 ns, hold 0.11087148180027998 ns, slew 0, capacitance 0, fanout 0
+                         recovery 32.128 ns, removal 0.488 ns, 0 lines of warnings from check_setup, 41 drivers without parasitics, 0 of them with a load
+  nom_typ_1p20V_25C      setup 28.133574488584077 ns, hold 0.2916768020779823 ns, slew 0, capacitance 0, fanout 0
+                         recovery 32.224 ns, removal 0.957 ns, 0 lines of warnings from check_setup, 41 drivers without parasitics, 0 of them with a load
+  nom_slow_1p08V_125C    setup 21.29782988029908 ns, hold 0.6215719226365488 ns, slew 0, capacitance 0, fanout 0
+                         recovery 32.378 ns, removal 1.742 ns, 0 lines of warnings from check_setup, 41 drivers without parasitics, 0 of them with a load
+  sequential cells: 1548 sg13cmos5l_dfrbpq_1
 CLEAN

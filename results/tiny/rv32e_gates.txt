@@ -1,8 +1,8 @@
 # Written by scripts/tt_gates.sh: the firmware test on the RTL, on the netlist of the layout of 'rv32e',
 # and on that netlist with the delays of the layout (typical corner). Outputs sampled at the falling clock edge.
-delays: 37656 of wires and 53555 of cells in the file, 0 error messages from reading it
-rtl: TESTS=3 PASS=3 FAIL=0 SKIP=0, 214695 cycles, 0 with an undefined output
-gates: TESTS=3 PASS=3 FAIL=0 SKIP=0, 214695 cycles, 0 with an undefined output
+delays: 38478 of wires and 54061 of cells in the file, 0 error messages from reading it
+rtl: TESTS=3 PASS=3 FAIL=0 SKIP=0, 226195 cycles, 0 with an undefined output
+gates: TESTS=3 PASS=3 FAIL=0 SKIP=0, 226195 cycles, 0 with an undefined output
 gates: the same outputs as the RTL in every cycle
-sdf: TESTS=3 PASS=3 FAIL=0 SKIP=0, 214695 cycles, 0 with an undefined output
+sdf: TESTS=3 PASS=3 FAIL=0 SKIP=0, 226195 cycles, 0 with an undefined output
 sdf: the same outputs as the RTL in every cycle
