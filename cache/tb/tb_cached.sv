@@ -390,10 +390,11 @@ module tb_cached;
   end
 
   // --- What the caches did ----------------------------------------------------------------------------
-  // The program can bracket the part it wants counted with the timed-section markers of tb/tb_top.sv
-  // (lui x0, 0x1.... and lui x0, 0x2....); without them the whole run counts.
+  // The timed section of a benchmark lies between its first two reads of mcycle, and only that counts. For a program
+  // that does not read it the whole run counts.
   longint n_cyc, n_ins, i_req, i_miss, i_unc, i_clean, i_wait, d_load, d_store, d_lmiss, d_smiss, d_unc, d_wb, d_cln, d_first, d_wait, d_rest, d_busy;
   bit     counting = 1'b1;
+  int     n_reads = 0;
   task automatic clear_stats();
     n_cyc = 0; n_ins = 0; i_req = 0; i_miss = 0; i_unc = 0; i_clean = 0; i_wait = 0; d_load = 0; d_store = 0; d_lmiss = 0; d_smiss = 0;
     d_unc = 0; d_wb = 0; d_cln = 0; d_first = 0; d_wait = 0; d_rest = 0; d_busy = 0;
@@ -402,9 +403,10 @@ module tb_cached;
 `define IC dut.u_cache.u_icache
 `define DC dut.u_cache.u_dcache
   always @(posedge clk) if (rst_n) begin
-    if (rvfi_valid && !rvfi_trap && (rvfi_insn[11:0] == 12'h037)) begin
-      if (rvfi_insn[31:28] == 4'h1) begin clear_stats(); counting = 1'b1; end
-      if (rvfi_insn[31:28] == 4'h2) counting = 1'b0;
+    if (rvfi_valid && !rvfi_trap && (rvfi_insn[31:20] == 12'hB00) && (rvfi_insn[6:0] == 7'h73)) begin
+      if (n_reads == 0) clear_stats();
+      if (n_reads == 1) counting = 1'b0;
+      n_reads++;
     end
     if (counting) begin
       n_cyc++;

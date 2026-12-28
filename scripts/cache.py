@@ -3,10 +3,16 @@
 
   cache.py lint                 every shape without a warning, and the parameter checks
   cache.py unit [--seeds A:B]   random traffic on the caches alone, in several shapes and bus timings
-  cache.py programs             riscv-tests, the directed tests and compiled programs on rvp_cached_top,
-                                in lockstep with Spike
+  cache.py programs             riscv-tests, the directed tests, compiled programs and FreeRTOS on
+                                rvp_cached_top, in lockstep with Spike
   cache.py random [--seeds A:B] constrained-random programs in lockstep, every shape and bus timing
   cache.py quick                a short form of all of them; part of CI
+  cache.py speed [--save]       benchmarks against slow memory, with and without the caches, and where the
+                                cycles go; writes results/cache/speed.txt
+  cache.py fpga --mhz F...      place and route with Vivado at these clocks, out of context; writes
+                                results/cache/fpga.txt with --save
+  cache.py sweep [--save]       the same programs with other sizes, ways and line lengths; writes
+                                results/cache/shapes.txt
 
 Run through scripts/cache.sh. Everything is written below $RVP_WORK/cache.
 """
@@ -153,15 +159,25 @@ def programs(args, only=None):
         check = {"coremark": bench.coremark_ok, "dhrystone": lambda t: bench.dhrystone_ok(t, 200)}.get(name)
         return f"compiled/{name}", bench.compile_program(name, "full", "-O2", n), ["+zeroram", "+timeout=200000000"], check
 
+    def kernel_test():
+        import freertos
+        said = freertos.PROGRAMS["kernel_test"]
+        return "freertos/kernel_test", freertos.program("kernel_test", freertos.QUICK_HZ), ["+timeout=400000000"], lambda t: said in freertos.without_checker(t)
+
     todo = [(rvtest, (suite, src)) for suite, src in sim.rvtests_sources() if wanted(f"{suite}/{src.stem}")]
     todo += [(directed, (src,)) for src in sorted((REPO / "sw/directed").glob("*.S"))
              if wanted(f"directed/{src.stem}") and sim.applies(src, "full") and sim.device_for(src, "full") == "full"]
     todo += [(compiled, (name,)) for name in ["coremark", "dhrystone"] + bench.SMALL if wanted(f"compiled/{name}")]
+    if wanted("freertos/kernel_test"):
+        todo.append((kernel_test, ()))
     with cf.ThreadPoolExecutor(JOBS) as pool:
         tests = list(pool.map(lambda t: t[0](*t[1]), todo))
     print(f"programs: {len(tests)} built", flush=True)
     for shape_name in names:
         for name, hexfile, extra, check in tests:
+            # With caches of a few words a task switch takes up to 2,400 cycles, half a tick, and the program refuses to run.
+            if name.startswith("freertos/") and shape_name != "default":
+                continue
             for timing, plus, seed in timings:
                 def one(exe=exes[shape_name], h=hexfile, plus=plus + extra, seed=seed, check=check, name=name,
                         log=out / shape_name / f"{name.replace('/', '-')}.{timing}.log"):
@@ -234,6 +250,158 @@ def lint(args):
     return 1 if bad else 0
 
 
+# --- What the caches cost and bring -----------------------------------------------------------------
+LATENCIES = [1, 5, 10, 20, 50, 100]
+SPEED = {"coremark": 3, "dhrystone": 500, "qsort": 0, "rsort": 0, "memcpy": 0}      # iterations of the two benchmarks
+FIXED = 20                      # the latency of the detailed account and of the sweep
+LIMIT = ["+zeroram", "+nolockstep", "+timeout=400000000"]
+
+
+def speed_programs():
+    return {n: bench.compile_program(n, "full", bench.TUNED, k) for n, k in SPEED.items()}
+
+
+def measure(exe, name, hexfile, log, plus):
+    """One run; .cycles are those of the timed section, of the whole program if it has none."""
+    r = run(exe, hexfile, log, plus + LIMIT, 1, bench.SHORT if name == "coremark" else None)
+    n = SPEED[name]
+    ticks = {"coremark": r"Total ticks\s*: (\d+)", "dhrystone": r"Microseconds for one run through Dhrystone:\s*([\d.]+)"}.get(name)
+    m = re.search(ticks, r.text) if ticks else None
+    if r.ok and ((ticks and not m) or not {"coremark": bench.coremark_ok, "dhrystone": lambda t: bench.dhrystone_ok(t, n)}.get(name, lambda t: True)(r.text)):
+        r.ok, r.note = False, "wrong result"
+    r.cycles = r.number("cycles") if not m else float(m.group(1)) * (n if name == "dhrystone" else 1)
+    r.stats = {k: int(v) for line in re.findall(r"^STATS (.*)", r.text, re.M) for k, v in re.findall(r"(\w+)=(\d+)", line)}
+    return r
+
+
+def score_of(name, cycles):
+    n = SPEED[name]
+    return {"coremark": f"{1e6 * n / cycles:.3f} CoreMark/MHz", "dhrystone": f"{1e6 * n / (1757 * cycles):.3f} DMIPS/MHz"}.get(name, "") if n else ""
+
+
+def header(what):
+    """Written into every result file; to be called before the sources are read."""
+    gcc = subprocess.run([sim.PREFIX + "gcc", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
+    return ["# Written by scripts/cache.py. " + what, "# Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.",
+            f"# Compiler: {gcc}, {bench.TUNED}", "# git trees: " + ", ".join(f"{p}/ {provenance.tree(p)}" for p in ("rtl", "cache/rtl", "cache/tb"))]
+
+
+def save(args, name, head, lines, bad):
+    print("\n".join(lines))
+    if bad:
+        print(f"{bad} runs failed, nothing saved")
+    elif args.save and header("")[-1] != head[-1]:
+        print("a source changed during the runs, nothing saved")
+        return 1
+    elif args.save:
+        RESULTS.mkdir(parents=True, exist_ok=True)
+        (RESULTS / name).write_text("\n".join(head + lines) + "\n")
+    return int(bad > 0)
+
+
+def account(name, r):
+    """Where the cycles of a run went, from the counters of tb_cached.sv."""
+    s = r.stats
+    per = lambda n: 1000 * n / s["instructions"]
+    share = lambda n: f"{100 * n / s['cycles']:.1f} %"
+    lines = [f"  {name}: {s['cycles']} cycles, {s['instructions']} instructions, CPI {s['cycles'] / s['instructions']:.3f}",
+             f"    instruction misses {s['imiss']} ({per(s['imiss']):.2f} per 1000 instructions); a fetch waits in {share(s['iwait'])} of the cycles, "
+             f"{share(s['iclean'])} for the answer to clean",
+             f"    load misses {s['lmiss']} ({per(s['lmiss']):.2f}), store misses {s['smiss']} ({per(s['smiss']):.2f}), write-backs {s['wb']}, "
+             f"first stores to a clean line {s['first']}, uncached {s['dunc']}",
+             f"    the core waits for data in {share(s['dwait'])} of the cycles; a request waits for the rest of a line in {share(s['drest'])}, a miss for "
+             f"the write unit in {share(s['dbusy'])}"]
+    return lines
+
+
+def speed(args):
+    head = header("CoreMark, Dhrystone and small programs on FULL against slow memory, with and without the caches.")
+    exe, base = build_system("default"), sim.build_sim("verilator", "full")
+    images, out, jobs = speed_programs(), WORK / "speed", []
+    for n, h in images.items():
+        jobs.append((f"{n}/ideal", lambda n=n, h=h: measure(base, n, h, out / f"{n}.ideal.log", ["+mode=0"])))
+        for lat in LATENCIES:
+            jobs.append((f"{n}/none/{lat}", lambda n=n, h=h, lat=lat: measure(base, n, h, out / f"{n}.none.{lat}.log", ["+mode=3", "+rdy=0", f"+rsp={lat}"])))
+            jobs.append((f"{n}/caches/{lat}", lambda n=n, h=h, lat=lat: measure(exe, n, h, out / f"{n}.caches.{lat}.log",
+                                                                              ["+mode=0", f"+lat={lat}", "+stats", "+mon=1000000"])))
+    jobs.sort(key=lambda j: -int(j[0].split("/")[-1]) if j[0][-1].isdigit() else 0)       # the long ones first
+    res = {r.name: r for r in sim.run_all(jobs)}
+    s = SHAPES["default"]
+    lines = ["Two caches of " + f"{s['I_SETS'] * s['I_WAYS'] * s['LINE_WORDS'] * 4 // 1024} KiB, {s['I_WAYS']} ways, lines of {s['LINE_WORDS'] * 4} bytes, one 32-bit AXI4 port.",
+             "Latency: cycles from the address on the bus to the first beat; then one beat per cycle. Without caches each port of the",
+             "core has a memory of its own with that latency, which takes a new request in every cycle and has no bus in front of it.",
+             "The caches start empty. Cycles of the timed section; of the whole program for the last three.", ""]
+    for n in images:
+        ideal = res[f"{n}/ideal"]
+        lines += [f"{n}{f', {SPEED[n]} iterations' if SPEED[n] else ''}: {ideal.cycles:.0f} cycles with one-cycle memories {score_of(n, ideal.cycles)}".rstrip(),
+                  "  latency   without caches     with caches   faster by   slowdown to one-cycle memories"]
+        for lat in LATENCIES:
+            a, b = res[f"{n}/none/{lat}"], res[f"{n}/caches/{lat}"]
+            lines.append(f"  {lat:7d}   {a.cycles:14.0f}  {b.cycles:14.0f}   {a.cycles / b.cycles:8.2f}x   {b.cycles / ideal.cycles:8.3f}x   {score_of(n, b.cycles)}".rstrip())
+    lines += ["", f"Where the cycles go at a latency of {FIXED}:"]
+    for n in images:
+        lines += account(n, res[f"{n}/caches/{FIXED}"])
+    return save(args, "speed.txt", head, lines, sum(not r.ok for r in res.values()))
+
+
+def sweep(args):
+    head = header(f"The programs of speed.txt with other shapes of the caches, at a latency of {FIXED}.")
+    shapes = {f"{k} KiB, {w} way{'s' if w > 1 else ''}, {4 * line} bytes": shape(*[k * 1024 // (4 * line * w), w] * 2, line)
+              for k, w, line in [(1, 2, 8), (2, 2, 8), (4, 1, 8), (4, 2, 4), (4, 2, 8), (4, 2, 16), (8, 2, 8)]}
+    keys = {n: "sweep_" + re.sub(r"\W+", "", n) for n in shapes}
+    exes = build_all(lambda n: build_system(keys[n], shapes[n]), list(shapes))
+    images = speed_programs()
+    jobs = [(f"{n}/{p}", lambda n=n, p=p: measure(exes[n], p, images[p], WORK / "sweep" / f"{keys[n]}.{p}.log",
+                                                 ["+mode=0", f"+lat={FIXED}", "+stats", "+mon=1000000"])) for n in shapes for p in images]
+    res = {r.name: r for r in sim.run_all(jobs)}
+    lines = ["Each cache has the size given. Cycles, and misses per 1000 instructions of the instruction and of the data cache.", "",
+             f"{'':24}" + "".join(f"{p:>26}" for p in images)]
+    for n in shapes:
+        cells = []
+        for p in images:
+            r = res[f"{n}/{p}"]
+            k = r.stats["instructions"] / 1000
+            cells.append(f"{r.cycles:.0f} {r.stats['imiss'] / k:6.2f} {(r.stats['lmiss'] + r.stats['smiss']) / k:6.2f}")
+        lines.append(f"{n:24}" + "".join(f"{c:>26}" for c in cells))
+    return save(args, "shapes.txt", head, lines, sum(not r.ok for r in res.values()))
+
+
+def fpga_builds(args):
+    """rvp_cached_top on the part of the FPGA system (fpga/README.md), without pins and board."""
+    import fpga
+    head = header("rvp_cached_top placed and routed by Vivado, out of context, once at each clock.")
+
+    def one(mhz):
+        out = fpga.vivado_work().parent / "rvp-cache" / f"{mhz:g}"
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        ok = sim.sh(fpga.vivado("vivado", "-mode", "batch", "-nojournal", "-log", "vivado.log", "-source", fpga.place(REPO / "cache/fpga.tcl"),
+                                "-tclargs", "period", f"{1000 / mhz:.3f}", "out", fpga.place(out)), out / "console.log", timeout=7200, cwd=out)
+        if not ok or "BUILD DONE" not in (out / "console.log").read_text(errors="replace"):
+            raise SystemExit(f"cache.py: the build at {mhz:g} MHz failed, see {out}/console.log")
+        s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
+        s["mhz"], s["table"] = mhz, (out / "utilization_hier.rpt").read_text()
+        print(f"{mhz:g} MHz: setup {s['setup_slack_ns']} ns, hold {s['hold_slack_ns']} ns", flush=True)
+        return s
+    with cf.ThreadPoolExecutor(fpga.VIVADO_JOBS) as pool:
+        runs = list(pool.map(one, args.mhz))
+    lines = [f"{runs[0]['part']}, Vivado {runs[0]['vivado']}. Timing analysis, not a measurement on a board; paths to and from the pins are not timed.", "",
+             "   MHz timing    setup    hold    path   logic levels  slowest path (setup, hold, path and its logic part in ns)"]
+    for s in runs:
+        met = float(s["setup_slack_ns"]) >= 0 and float(s["hold_slack_ns"]) >= 0
+        lines.append(f"{s['mhz']:6g} {'met' if met else 'MISSED':7} {s['setup_slack_ns']:>7} {s['hold_slack_ns']:>7} {s['path_ns']:>7} {s['logic_ns']:>7} "
+                     f"{s['levels']:>6}  {s['from']} to {s['to']}")
+        s["met"] = met
+    best = [s for s in runs if s["met"]]
+    if best:
+        lines += ["", f"Size at {best[-1]['mhz']:g} MHz (LUTs, of them as memory, flops, 36 Kbit and 18 Kbit block RAMs):"]
+        for row in best[-1]["table"].splitlines():
+            c = [x.strip() for x in row.split("|")]
+            if len(c) > 9 and c[3].isdigit() and row.startswith("| ") and len(row) - len(row[1:].lstrip()) <= 7:
+                lines.append(f"  {row[2:].split('|')[0].rstrip():32} {c[3]:>6} {c[5]:>6} {c[7]:>6} {c[8]:>4} {c[9]:>4}")
+    return save(args, "fpga.txt", head, lines, 0)
+
+
 def quick(args):
     args.shapes, args.seeds = ["small", "default"], "1:5"
     status = lint(args) | unit(args, 8000)
@@ -248,12 +416,14 @@ def quick(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "quick"])
+    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "quick", "speed", "sweep", "fpga"])
     ap.add_argument("--seeds", help="A:B, up to but not including B")
     ap.add_argument("--shapes", nargs="+", choices=list(SHAPES))
     ap.add_argument("--save", action="store_true")
+    ap.add_argument("--mhz", nargs="+", type=float, default=[80, 85, 90, 95, 100])
     args = ap.parse_args()
-    return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "quick": quick}[args.what](args)
+    return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "quick": quick,
+            "speed": speed, "sweep": sweep, "fpga": fpga_builds}[args.what](args)
 
 
 if __name__ == "__main__":
