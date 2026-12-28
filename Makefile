@@ -129,7 +129,8 @@ fpga-sim:
 	bash scripts/fpga.sh selftest
 
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
-# routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about two hours.
+# routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
+# them for that simulation.
 fpga:
 	bash scripts/fpga.sh all --save
 
@@ -172,4 +173,4 @@ quick: env selftest ci paths rvtests props
 test: env selftest limits formal-smoke paths regression fpga-sim coverage formal synth
 
 reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e gds layouts
-	@echo "reproduce: every file under results/ regenerated"
+	@echo "reproduce: every file under results/ regenerated, except results/fpga/ (make fpga)"
