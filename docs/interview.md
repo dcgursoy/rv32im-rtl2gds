@@ -1,6 +1,6 @@
 # Interview notes
 
-The main design tradeoffs, then twenty questions a reviewer is likely to ask, with short answers and
+The main design tradeoffs, then twenty-one questions a reviewer is likely to ask, with short answers and
 the place where the detail or the evidence is. Section numbers without a file name are those of
 [spec.md](spec.md). Every number comes from `results/` or from the document named next to it.
 
@@ -314,6 +314,25 @@ alignment rules and the set of formal models.
 To fit, it gave up sixteen registers, the multiplier, the divider and one FIFO entry. The 64-bit counters and the timer
 stayed, because the privileged specification requires them.
 
+### 21. You say "implemented for Artix-7". Has it run on a board?
+
+No. The macro is placed and routed with block RAM and a serial port for the Arty A7-35T, Vivado's timing analysis passes, and there is a
+bitstream. What has run is a simulation of the RTL with the same memory image, CoreMark over the serial line included, and the short self-test on the routed
+netlist with its delays. [fpga/README.md](../fpga/README.md) says what to do with a board.
+
+Three things in it are worth telling:
+
+- **The RTL is the one of the chip.** The FPGA part is a system around `rvp_full_top`: memory, serial port, start-up. The core's own verification
+  stays valid, and the cycles per CoreMark iteration agree with those of the bare core within 0.01 %.
+- **An asynchronous reset can destroy the program.** When it is asserted, the address at the block RAM changes in the middle of a cycle. A 7-series
+  block RAM that is enabled at that moment can lose its contents, although nobody writes. So the bus stops first and the reset comes seven
+  cycles later. No simulation of the RTL shows this; it is in the timing rules of the block RAM, and Vivado warns about it.
+- **Why the clock is not higher.** In all ten layouts of the clock sweep the slowest path starts at a forwarding select or a forwarded
+  result and goes through the operand multiplexer. In seven of them it goes on through the comparison of a branch to the fetch address or the
+  fetch unit, in two, one of them the 107.5 MHz layout, through the shifter to the result register, and in one through the address adder to a write enable of the
+  RAM. 60 to 84 % of the delay is wires. At 107.5 MHz the shifter, the multiplier and the branch are within 0.03 ns of each other, so one more
+  register in one of them would not raise the clock much.
+
 ## Numbers to know
 
 | | |
@@ -324,6 +343,7 @@ stayed, because the privileged specification requires them.
 | CoreMark | 2.37 per MHz at `-O2`, 2.51 with tuned options; CPI 1.458 and 1.412 |
 | Dhrystone | 1.21 and 1.23 DMIPS/MHz |
 | Timing changes | 22.28 to 17.70 ns in the 17 ns set, 19.23 to 15.94 in the 16 ns set (medians of five layouts), at the same number of cycles. After the multiplier alone it was 18.40 and 16.45 |
+| FPGA (Arty A7-35T), not run on a board | 107.5 MHz after place and route in Vivado, 110 MHz misses by 0.006 ns; 3,497 LUTs, 2,182 flops, 32 block RAMs with memory and serial port; CoreMark 254.7 iterations per second, simulated |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
 | Lockstep with Spike | 34 million instructions over all configurations, no difference left |
 | riscv-formal | 191 bounded checks over three configurations, 69 of them on RV32IM, all pass |

@@ -35,6 +35,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | FULL, power | 14.9 mW on CoreMark at 16 ns, 1.80 V, 25 °C | [`full/final/power.txt`](results/full/final/power.txt) |
 | Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
+| FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
 The benchmarks are simulated with a memory that answers in one cycle.
 
@@ -75,7 +76,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 
 **Limitations.**
 
-- Nothing has been manufactured, and nothing was submitted to a shuttle. All speeds are from timing analysis,
+- Nothing has been manufactured, nothing was submitted to a shuttle, and the FPGA version has not run on a board. All speeds are from timing analysis,
   all benchmark scores from simulation. The CoreMark scores are not certified by EEMBC.
 - TINY shares its board with other projects. Its start-up ends every mode that they can have left on in the serial flash, with these exceptions: a flash
   asleep in QPI mode and one busy with an erase or a program, or suspended in one, need a power cycle; a flash with quad enable off and its `HOLD/RST` bit
@@ -98,21 +99,24 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 | [docs/physical.md](docs/physical.md), [results/full/improvements.md](results/full/improvements.md) | The FULL layout: constraints, results, sweeps, and the timing changes with before and after |
 | [results/full/final/](results/full/final) | The reports of the final layout, and its GDS |
 | [docs/tiny.md](docs/tiny.md), [docs/bridge.md](docs/bridge.md) | The TINY layout and its serial-memory bridge |
+| [fpga/](fpga) | The FULL macro on an Artix-7 board: system, self-test, builds, and what to do with a board |
 | [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
-| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty questions with answers |
+| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-one questions with answers |
 | [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |
 
 ## Running it
 
-Everything runs on Ubuntu 24.04 (also under WSL2) with the versions pinned in
+Everything except `make fpga` runs on Ubuntu 24.04 (also under WSL2) with the versions pinned in
 [scripts/versions.env](scripts/versions.env): Verilator, Icarus Verilog, SBY with Yosys, riscv-formal,
 Spike, Sail, the RISC-V architecture tests, GCC 15.2, LibreLane with OpenROAD, Magic, Netgen and KLayout.
+`make fpga` also needs Vivado 2025.2.1, which `setup.sh` does not install; it runs on Windows here.
 
 ```sh
 bash scripts/setup.sh      # the tools, about an hour and 12 GB
 make quick                 # lint, unit, directed and random tests, properties
 make test                  # every test of the RTL, coverage, formal and a synthesis run; a few hours
-make reproduce             # every number under results/; takes days on one machine because of the layouts
+make reproduce             # every number under results/ but results/fpga/; takes days on one machine because of the layouts
+make fpga                  # results/fpga/; needs Vivado (fpga/README.md) and takes about ten hours
 ```
 
 Long runs that are independent of each other can also go to hosted runners, one each:

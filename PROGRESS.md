@@ -16,11 +16,12 @@ reading the conversation that produced the work so far.
 | M5 Coverage | **Done.** On the final RTL: 200 random seeds pass, coverage has no unexplained hole, CoreMark (2.37 per MHz with `-O2`) and Dhrystone are valid, and each of the 19 seeded faults is found by the directed tests, by the random programs and by the project's properties; riscv-formal finds 11 of them, and `docs/verification.md` says why not the others. | `docs/coverage.md`, `docs/verification.md`, `results/coverage/`, `results/faults.txt` |
 | M6 FULL GDS | **Done, except for one exit criterion.** Spec section 12 asks for at least three counted timing changes; two meet the rule of section 9.1. The reported layout is on the final RTL, asked for 16 ns, and clean at nine corners: no DRC, LVS, antenna, setup, hold, slew or capacitance violation. The slowest path needs 15.82 ns; five equivalent layouts need 15.81 to 16.28 ns, so there is no margin. The netlist is proven equivalent to the RTL and simulated, CoreMark included. Seven timing changes were made and measured with clusters at three clocks. Two meet the rule in full (M and I: separate ranges at 17 ns and a slowest path with fewer cells). F has separate ranges at 17 ns but no shorter path after routing, so it does not count. | `docs/physical.md`, `results/full/` |
 | M7 TINY GDS | **Done.** With the final RTL and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge found one major gap; it is fixed (`docs/bugs.md`, entry 12), and the results are recorded again on the new RTL (the comparison layouts of FULL, which does not contain the bridge, keep the older id). Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
+| After the end: the FPGA system | **Built and simulated, not run on a board** (there is none yet). 107.5 MHz on the Arty A7-35T; self-test, 13 seeded faults, CoreMark over the serial line, and the routed netlist with its delays. Next with a board: "On a board" in `fpga/README.md`. | `fpga/README.md`, `results/fpga/` |
 | M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
 
 **The project is finished (2026-12-27): every milestone of spec section 12 is done, with one exit criterion of M6 not met as it is worded** (two
 counted timing changes instead of three). The rule was not relaxed for it. What is left waits for the owner: a
-submission of TINY to the shuttle, which costs money and needs an account. The README lists under "Limitations" what the
+submission of TINY to the shuttle, which costs money and needs an account, and a board on which the FPGA system can run. The README lists under "Limitations" what the
 project does not claim.
 
 ## Decisions taken by the owner (2026-12-25)
@@ -72,6 +73,10 @@ project does not claim.
 | 2026-12-27 | The clocks of every serial frame and the word of each read answer are proven for the bridge, instead of taking the claim out of the documents | The documents had said it without a property behind it. The proof takes seconds, and three new seeded faults show that it can fail |
 | 2026-12-27 | The random part of the parameter sweep is 20 seeds on each of the six configurations | The specification asks for a short run and gives no number; the main configurations have 200 |
 | 2026-12-26 | The last of seven timing changes is kept although its gain is not separated from the scatter | At 16 ns three of its five layouts are free of any violation, one of the version before, and it has less area; `results/full/improvements.md` reports the comparison as not shown |
+| 2026-12-27 | FPGA: the macro of the chip as it is, in a system of block RAM, serial transmitter and LEDs, for the Arty A7-35T first | There is no board yet. The Arty is the smaller of the two usual ones, and what fits there also fits the Nexys A7-100T; both are built |
+| 2026-12-27 | Vivado is called from the script and is not part of `scripts/setup.sh` or of CI | It is not open source, takes tens of gigabytes, and was already installed here; the self-test in simulation needs only the open tools and runs in CI |
+| 2026-12-27 | The clock sweep has one layout for each clock | Vivado gives the same layout for the same input, so there is no scatter to measure without changing something; the table shows ten clocks side by side instead |
+| 2026-12-28 | The routed netlist is simulated with explicit elements for wires into bus pins and for carry chains | Vivado's simulator reads these delays and uses others or none, and it checks one bit of a bus only (`docs/bugs.md`, entry 19). Leaving out its messages would have been a waiver |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 
@@ -140,6 +145,10 @@ random programs through the models without finding an architectural error. What 
   per process is not enough when several solvers run side by side. `scripts/env.sh` puts all jobs of the project under one ceiling
   (`scripts/limit.sh`); put `. scripts/limit.sh` in front of a command that is typed by hand, too. A killed run has exit status 137 or 143 and
   counts as not run, never as a pass, a fail, or a fault that was found.
+- A Windows `.bat` file takes `=`, `,` and `;` on its command line for spaces. Options of Vivado's tools that contain one go into a file (`-f`, `-file`).
+- "SDF backannotation was successful" of Vivado's simulator means that the file was read, not that a delay is used. `docs/bugs.md`, entry 19, says what is missing.
+- With `-debug typical` a snapshot of that simulator can be probed from Tcl; cells marked `celldefine` stay hidden, unless the vendor's model is compiled into a library that is searched first.
+- A laptop that sleeps keeps the jobs but not the time. Long runs need the charger and the lid open.
 - Bash reads a script while running it. `scripts/setup.sh` is wrapped in `main` so that
   editing it during a long stage is harmless; do the same for any long-running script.
 - LibreLane's Nix checkout must be a full git clone (a shallow clone fails with "revCount is
@@ -160,7 +169,7 @@ random programs through the models without finding an architectural error. What 
 - The repository is on the Windows side. Tools, third-party sources and all build output are
   on the Linux file system: `~/tools/rvp`, `~/tools/rvp/src`, `~/work/rv32im-rtl2gds`
   (`scripts/paths.sh`).
-- Every version is pinned in `scripts/versions.env`. `scripts/setup.sh` installs everything;
+- Every version except that of Vivado (2025.2.1, `fpga/README.md`) is pinned in `scripts/versions.env`. `scripts/setup.sh` installs everything else;
   `scripts/check_env.sh` prints what is installed and compares it with the pins.
 - Three tool sets are kept apart on purpose (`scripts/env.sh` explains why):
   simulation and software on the normal PATH; formal through `scripts/with-formal.sh`;
@@ -178,16 +187,19 @@ random programs through the models without finding an architectural error. What 
 3. Every milestone is done, except for the criterion of M6 named above. Ideas for more are in `docs/interview.md`, questions 19 and 20, and in `results/full/improvements.md`
    ("Changes that were not made"). A change to `rtl/` makes every result file that names the old tree id out of date.
 4. `make test` takes a few hours. `make reproduce` also builds every comparison layout and takes days on one machine;
-   the workflow `batch.yml` spreads the layouts over hosted runners.
-5. Results in `results/` are made from a clean clone, so that no uncommitted file can be in them:
+   the workflow `batch.yml` spreads the layouts over hosted runners. `make fpga` makes `results/fpga/` again; it is not part of `make reproduce`, needs Vivado and
+   takes about ten hours.
+5. Results in `results/`, except `results/fpga/`, are made from a clean clone, so that no uncommitted file can be in them:
    `git clone . ~/work/rv32im-rtl2gds/clean`, then the scripts with `--save` and
    `RVP_WORK=~/work/rv32im-rtl2gds/cleanwork`, then the files are copied back.
+   The FPGA results are made in the working tree. Each file names the git ids of the design, test bench and program sources that it was built from, and these have to be those
+   of the commit (`git rev-parse --short=12 COMMIT:fpga/rtl` and so on).
 
 ## Working rules (from the project brief)
 
 - Commit after each passing step. Keep this file current.
 - One command runs all tests (`make test`), one reproduces every reported number
-  (`make reproduce`).
+  (`make reproduce`), except those of the FPGA system, which need Vivado (`make fpga`).
 - Never weaken, skip or delete a failing test, and never waive a violation, to get a pass.
   Report it instead.
 - Every real bug goes into `docs/bugs.md` with symptom, root cause, fix and the test that
@@ -199,7 +211,7 @@ random programs through the models without finding an architectural error. What 
 
 ## Log
 
-- 2026-12-25: Checked the machine (no EDA tools present). Researched current tool versions,
+- 2026-12-25: Checked the machine (no EDA tools in the Linux environment; Vivado was installed on the Windows side). Researched current tool versions,
   install methods, the Tiny Tapeout shuttle and verification and physical-design methods from
   primary sources, each report re-checked by a second pass. Wrote and ran `scripts/setup.sh`
   with pinned versions; wrote the tool self-test and the formal tool check. Wrote
@@ -237,3 +249,5 @@ random programs through the models without finding an architectural error. What 
   statements. The RTL and the layouts are unchanged; the simulation and property results are recorded again.
 - 2026-12-27: the full `make test` on a hosted runner found two things in the scripts that this machine had not shown: bug 15, and bug 17 in the test of the memory
   ceiling. The expectation of that test was corrected and not only relaxed: it had one check that the kernel does not promise, and has three now that it does.
+- 2026-12-27 and 28: the FPGA system. Block RAM, serial transmitter, start-up and self-test around the unchanged macro; clock sweeps in Vivado (place, route and timing analysis) for the parts of two boards, nothing run on a board; review of the system (its
+  findings were fixed before the first recorded run; bug 18). The simulation of the routed netlist took the longest: the simulator used wrong delays without a word (bug 19).
