@@ -1,0 +1,37 @@
+# Written by scripts/freertos.py. The kernel test with one fault at a time, first on its own, then with the lockstep checker, the assertions and the test bench's check of the interrupt latency.
+# FreeRTOS V11.3.3, commit 89592801dd8b, test tasks of the distribution, commit 152cf36d6775; GCC flags -O2. Simulated, not measured on a board.
+# git ids of the sources: rtl daa8cb2881b1, tb 5ca0628d549d, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9, scripts/props.py b984a94c5437, results/formal/props_mutants.txt 6842d61b2b59
+  software  register_not_saved       noticed by the program: check 3 FAILED
+  software  register_not_restored    noticed by the program: check 3 FAILED
+  software  nesting_not_restored     noticed by the program: check 13 FAILED
+  software  mstatus_not_restored     noticed by the program: check 12 FAILED
+  software  ecall_returns_to_itself  noticed by the program: never ends
+  software  interrupt_skips_one      noticed by the program: unexpected exception 4, FAILED
+  software  tick_not_moved_on        noticed by the program: never ends
+  software  compare_high_word        noticed by the program: never ends
+  software  deadline_carry           noticed by the program: never ends
+  software  no_interrupt_stack       noticed by the program: check 20 FAILED
+  software  critical_section_open    noticed by the program: check 1 FAILED
+  software  tick_lost                noticed by the program: never ends
+  hardware  csr_no_hold              noticed by the program: unexpected exception 2147483655, FAILED
+  hardware  csr_hold_short           noticed by the program: never ends
+  hardware  csr_new_value            noticed by the program: unexpected exception 0, FAILED
+  hardware  csr_clear                noticed by the checkers: LOCKSTEP MISMATCH at cycle 27992, record 18680, pc 80003b14, insn 30047073 csrci mstatus, 
+  hardware  trap_mpie                noticed by the program: check 12 FAILED
+  hardware  mret_mie                 noticed by the program: check 12 FAILED
+  hardware  irq_mepc                 noticed by the program: ends with the error code 0x707
+  hardware  irq_cause_late           noticed by the checkers: LOCKSTEP MISMATCH at cycle 3107420, interrupt, cause 7, mip 00000080
+  hardware  irq_executes             noticed by the checkers: irq_latency: no interrupt in cycle 122420, in which it was due
+  hardware  irq_no_flush             noticed by the program: never ends
+  hardware  irq_priority             noticed by the checkers: LOCKSTEP MISMATCH at cycle 3112422, interrupt, cause 7, mip 00000088
+  hardware  irq_slow                 noticed by the checkers: irq_latency: no interrupt in cycle 110129, in which it was due
+  hardware  soft_lost                noticed by the program: check 4 FAILED
+  hardware  trap_mtval               noticed by the checkers: LOCKSTEP MISMATCH at cycle 32865, record 22401, pc 800062ac, insn 00000073 ecall
+  hardware  timer_one_late           not noticed here, only by a formal property, p_t_irq
+  hardware  time_high_adds           not noticed here, only by a formal property, p_t_rdata
+  hardware  fence_i_plain            not noticed here, only by a formal property, p_fencei
+  hardware  flush_target             not noticed here, only by a formal property, p_fence
+  hardware  timer_equal_only         noticed by the program: never ends
+  hardware  timer_low_word_only      noticed by the program: check 13 FAILED
+  hardware  soft_never_cleared       noticed by the program: never ends
+33 faults: 23 noticed by the program alone, 6 only by the checkers around it, 4 not here but by the formal properties, 0 missed

@@ -1,0 +1,31 @@
+# Written by scripts/freertos.py. The kernel test and FreeRTOS's standard test tasks on rvp_full_top, every instruction compared with Spike.
+# FreeRTOS V11.3.3, commit 89592801dd8b, test tasks of the distribution, commit 152cf36d6775; GCC flags -O2. Simulated, not measured on a board.
+# git ids of the sources: rtl daa8cb2881b1, tb 5ca0628d549d, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9
+kernel_test:
+  zero                10000 cycles in a tick: passed, 19056510 cycles, 11509254 instructions, 2081 interrupts, 7944 exceptions
+  zero, short tick     2000 cycles in a tick: passed, 7478937 cycles, 5194593 instructions, 4063 interrupts, 8668 exceptions
+  random 1            10000 cycles in a tick: passed, 19900049 cycles, 7346253 instructions, 2163 interrupts, 6369 exceptions
+  random 2            10000 cycles in a tick: passed, 19900286 cycles, 7344569 instructions, 2163 interrupts, 6354 exceptions
+  random 3             7919 cycles in a tick: passed, 16494305 cycles, 6157091 instructions, 2264 interrupts, 6352 exceptions
+  fixed 1+2           10007 cycles in a tick: passed, 19997108 cycles, 6948875 instructions, 2171 interrupts, 6183 exceptions
+  slow data           20011 cycles in a tick: passed, 13407565 cycles, 4850771 instructions, 826 interrupts, 2854 exceptions
+  slow                50000 cycles in a tick: passed, 48476706 cycles, 2629603 instructions, 1158 interrupts, 2739 exceptions
+  what it printed in the first run:
+    FreeRTOS V11.3.3 on rvp, 10000000 Hz, 10000 cycles in a tick
+    switch by a task itself, to the next task: 231 to 231 cycles
+    semaphore, from the call to the task it wakes: 436 to 436 cycles
+    tick that wakes no task: 236 to 240 cycles
+    tick, from one task to the task it wakes: 415 to 423 cycles
+    software interrupt, from the store to the woken task: 389 to 629 cycles
+    1853 ticks, 179 software interrupts
+    kernel test passed
+standard_tasks:
+  zero                10000 cycles in a tick: passed, 90519797 cycles, 65666540 instructions, 9000 interrupts, 30694 exceptions
+  random 1            30011 cycles in a tick: passed, 271108098 cycles, 104238032 instructions, 9000 interrupts, 34126 exceptions
+  what it printed in the first run:
+    FreeRTOS V11.3.3 on rvp, 10000 cycles in a tick, the standard test tasks
+    after 3000 ticks, 77 tasks: 24 of 24 modules fine
+    after 6000 ticks, 77 tasks: 24 of 24 modules fine
+    after 9000 ticks, 77 tasks: 24 of 24 modules fine
+    standard tasks passed
+10 runs, 0 failed, 221885581 instructions compared with Spike, 34889 interrupts
