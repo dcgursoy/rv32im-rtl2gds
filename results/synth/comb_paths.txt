@@ -4,7 +4,7 @@
 macro full: as documented
   dmem_rsp_err_i -> dmem_req_valid_o
   dmem_rsp_valid_i -> dmem_req_valid_o
-  2088 flops, 992 of them without a reset, no latch
+  2088 flops, 992 of them without a reset, no latch; the reset pad goes to 2 of them
 core full: as documented
   dmem_rsp_err_i -> dmem_req_valid_o
   dmem_rsp_valid_i -> dmem_req_valid_o
@@ -20,5 +20,6 @@ core tiny2: as documented
 caches: as documented
   2072 flops, 1594 of them without a reset, no latch
 cached macro: as documented
-  4159 flops, 2586 of them without a reset, no latch
+  4159 flops, 2586 of them without a reset, no latch; the reset pad goes to 2 of them
 fault put in (request valid waits for ready): found
+fault put in (the caches use the reset pad): found

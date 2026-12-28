@@ -6,9 +6,10 @@
 
 Yosys synthesises each design to gates and flops. From every output the netlist is followed
 backwards to the inputs, stopping at flops; the asynchronous reset ends at a flop's reset pin and
-is therefore not among the paths. The list has to be exactly the documented one. A copy of the
-RTL with one forbidden path put in shows that the check can fail. The flop types come from the
-same netlist: a latch fails the check. Run it through scripts/comb_paths.sh.
+is therefore not among the paths. The list has to be exactly the documented one. The flop types come
+from the same netlist: a latch fails the check. In the two designs with a reset pad, that pad may
+reach only the two flops of the synchroniser. A copy of the RTL with one forbidden path put in, and
+one with the pad in the wrong place, show that the check can fail. Run it through scripts/comb_paths.sh.
 """
 import argparse
 import collections
@@ -38,12 +39,16 @@ DESIGNS = {                           # name: (top module, parameters)
     "cached macro": ("rvp_cached_top", SMALL),
 }
 NONE = ("caches", "cached macro")                         # these have no path at all
+PAD = ("macro full", "cached macro")                      # rst_ni is a pad: everything else uses the synchronised reset
 ALLOWED = {("dmem_rsp_valid_i", "dmem_req_valid_o"), ("dmem_rsp_err_i", "dmem_req_valid_o")}
-FAULT = ("rvp_fetch", "assign imem_req_valid_o = ", "assign imem_req_valid_o = imem_req_ready_i && ")
+FAULTS = {                            # what is put in: (design, module, old text, new text)
+    "request valid waits for ready": ("core tiny1", "rvp_fetch", "assign imem_req_valid_o = ", "assign imem_req_valid_o = imem_req_ready_i && "),
+    "the caches use the reset pad":  ("cached macro", "rvp_cached_top", ".rst_ni(rst_sync_no),", ".rst_ni(rst_ni),"),
+}
 
 
 def netlist(name, fault=None):
-    """The paths as {(input port, output port)} and the number of flops of each type."""
+    """The paths as {(input port, output port)}, the number of flops of each type, and how many cells rst_ni reaches."""
     top, params = DESIGNS[name]
     d = OUT / (name.replace(" ", "_") + ("_fault" if fault else ""))
     shutil.rmtree(d, ignore_errors=True)
@@ -51,9 +56,9 @@ def netlist(name, fault=None):
     modules = MODULES + (CACHES if name in NONE else [])
     for m in modules:
         text = (REPO / ("cache/rtl" if m in CACHES else "rtl") / f"{m}.sv").read_text()
-        if fault and m == fault[0]:
-            assert text.count(fault[1]) == 1
-            text = text.replace(fault[1], fault[2])
+        if fault and m == fault[1]:
+            assert text.count(fault[2]) == 1
+            text = text.replace(fault[2], fault[3])
         (d / f"{m}.sv").write_text(text)
     sets = "".join(f"chparam -set {k} {v} {top}; " for k, v in params.items())
     script = ("read_verilog -sv " + " ".join(f"{m}.sv" for m in modules) +
@@ -62,10 +67,11 @@ def netlist(name, fault=None):
         subprocess.run(["yosys", "-p", script], cwd=d, stdout=log, stderr=subprocess.STDOUT, check=True)
     mods = json.loads((d / "net.json").read_text())["modules"]
     mod = next(m for m in mods.values() if int(m["attributes"].get("top", "0"), 2))
-    driver, flops = {}, collections.Counter()
+    driver, flops, reset, on_reset = {}, collections.Counter(), mod["ports"]["rst_ni"]["bits"][0], 0
     for c in mod["cells"].values():
         kind = c["type"].strip("$_")
         inputs = [b for p, bits in c["connections"].items() if c["port_directions"][p] == "input" for b in bits]
+        on_reset += reset in inputs
         if "DFF" in kind or "LATCH" in kind:
             flops[kind] += 1
             inputs = []
@@ -90,7 +96,7 @@ def netlist(name, fault=None):
                 todo += driver[b]
             else:
                 raise SystemExit(f"comb_paths.py: {name}: a net without a driver reaches {out}")
-    return paths, flops
+    return paths, flops, on_reset
 
 
 def main():
@@ -101,22 +107,23 @@ def main():
     lines, bad = [], 0
     with cf.ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
         runs = {n: pool.submit(netlist, n) for n in DESIGNS}
-        faulty = pool.submit(netlist, "core tiny1", FAULT)
+        faulty = {n: pool.submit(netlist, f[0], f) for n, f in FAULTS.items()}
         for name, run in runs.items():
-            paths, flops = run.result()
+            paths, flops, on_reset = run.result()
             allowed = set() if name in NONE else ALLOWED
-            ok = paths == allowed and not any("LATCH" in f for f in flops)
+            ok = paths == allowed and not any("LATCH" in f for f in flops) and (name not in PAD or on_reset == 2)
             bad += not ok
             lines.append(f"{name}: {'as documented' if ok else 'NOT AS DOCUMENTED'}")
             lines += [f"  {i} -> {o}" + ("" if (i, o) in allowed else "   NOT ALLOWED") for i, o in sorted(paths)]
             lines += [f"  missing: {i} -> {o}" for i, o in sorted(allowed - paths)]
             # Yosys names the value a flop is reset to, as in DFF_PN0; without a reset there is no digit.
             no_reset = sum(n for f, n in flops.items() if not any(ch.isdigit() for ch in f))
-            lines.append(f"  {sum(flops.values())} flops, {no_reset} of them without a reset, no latch")
-        found = faulty.result()[0] - ALLOWED
-    ok = found == {("imem_req_ready_i", "imem_req_valid_o")}
-    bad += not ok
-    lines.append(f"fault put in (request valid waits for ready): {'found' if ok else 'NOT FOUND'}")
+            lines.append(f"  {sum(flops.values())} flops, {no_reset} of them without a reset, no latch" +
+                         (f"; the reset pad goes to {on_reset} of them" if name in PAD else ""))
+        first, second = (f.result() for f in faulty.values())
+    for name, ok in zip(FAULTS, (first[0] - ALLOWED == {("imem_req_ready_i", "imem_req_valid_o")}, second[2] > 2)):
+        bad += not ok
+        lines.append(f"fault put in ({name}): {'found' if ok else 'NOT FOUND'}")
     text = "\n".join(lines) + "\n"
     print(text, end="")
     if args.save:
