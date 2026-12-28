@@ -7,7 +7,7 @@
                                     the serial line read bit by bit; --save writes results/fpga/coremark_sim.txt
   fpga.py faults [--save]           the same test on copies of the system with one fault each; all have to fail.
                                     --save writes results/fpga/faults.txt
-  fpga.py image PROGRAM --mhz F     only build a memory image (selftest or coremark) and print its path
+  fpga.py image PROGRAM --mhz F     only build a memory image (selftest, coremark or freertos) and print its path
   fpga.py run BOARD PROGRAM F       one Vivado build at F MHz
   fpga.py sweep BOARD F... [--save] the CoreMark build at each clock; --save writes results/fpga/BOARD.txt
   fpga.py final BOARD F [--save]    both programs at one clock, and the routed self-test netlist simulated with
@@ -42,6 +42,7 @@ WORK = pathlib.Path(os.environ["RVP_WORK"]) / "fpga"
 FPGA, RESULTS = REPO / "fpga", REPO / "results/fpga"
 VIVADO = os.environ.get("VIVADO", "/mnt/c/AMDDesignTools/2025.2.1/Vivado/bin/vivado.bat")
 BOARD = "arty_a7_35"
+PROGRAMS = ("selftest", "coremark", "freertos")
 SWEEPS = {"arty_a7_35": [75, 90, 92.5, 95, 97.5, 100, 102.5, 105, 107.5, 110], "nexys_a7_100": [90, 100, 105, 107.5]}      # MHz
 FINAL_MHZ = 107.5               # the highest clock of the sweep on BOARD that meets timing
 CONTROL_NS = 8.0                # period of the 10 ns oscillator in the run that has to fail
@@ -74,6 +75,9 @@ def iterations(mhz):
 
 def image(program, mhz=0, count=None):
     """Compiles a program and returns its memory image, one line for every word of the RAM."""
+    if program == "freertos":
+        import freertos             # the kernel test of docs/freertos.md
+        return freertos.fpga_image(mhz)
     count = count or iterations(mhz)
     out = WORK / "sw" / (program + (f"_{count}" if program == "coremark" else ""))
     out.mkdir(parents=True, exist_ok=True)
@@ -505,7 +509,7 @@ def main():
     p.add_argument("--mhz", type=float, required=True)
     p.add_argument("--save", action="store_true")
     p = sub.add_parser("image")
-    p.add_argument("program", choices=["selftest", "coremark"])
+    p.add_argument("program", choices=PROGRAMS)
     p.add_argument("--mhz", type=float, default=75)
     p = sub.add_parser("sweep")
     p.add_argument("board")
@@ -519,7 +523,7 @@ def main():
     p.add_argument("--save", action="store_true")
     p = sub.add_parser("run")
     p.add_argument("board")
-    p.add_argument("program")
+    p.add_argument("program", choices=PROGRAMS)
     p.add_argument("mhz", type=float)
     p.add_argument("--netlist", action="store_true")
     args = ap.parse_args()
