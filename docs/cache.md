@@ -1,0 +1,212 @@
+# Caches and AXI4 around the FULL macro
+
+`rvp_cached_top` puts an instruction cache, a data cache and one AXI4 manager port around
+`rvp_full_top`. The core, the timer block and everything else in `rtl/` are used as they are. All
+new files are in `cache/`.
+
+```
+             +----------------------------- rvp_cached_top ------------------------------+
+             |                    +--------------- rvp_cache_sys ---------------------+  |
+             |                    |                                                   |  |
+             |  +-------------+   |  +------------+  line, beats   +--------------+   |  |
+             |  |             | imem | rvp_icache |<-------------->| rvp_axi_rd   |=== AR, R
+             |  |             |---->|             |                |              |   |  |
+             |  | rvp_full_top|   |  +--^------+--+                +------^-------+   |  |
+             |  | (core and   |   |  inv|      |clean                     |           |  |
+             |  |  timer)     | dmem +--+------v--+  line, beats          |           |  |
+             |  |             |---->| rvp_dcache  |<----------------------+           |  |
+             |  +-------------+   |  |            |  victim line   +--------------+   |  |
+             |                    |  |            |--------------->| rvp_axi_wr   |=== AW, W, B
+             |                    |  +------------+                +--------------+   |  |
+             |                    +---------------------------------------------------+  |
+             +---------------------------------------------------------------------------+
+```
+
+## 1. What it is
+
+| Property | Choice | Parameter |
+|---|---|---|
+| Organisation | separate instruction and data cache, each direct mapped or 2-way, least recently used | `I_WAYS`, `D_WAYS`: 1, 2 |
+| Size | sets x ways x line; the default is 64 x 2 x 32 bytes = 4 KiB each | `I_SETS`, `D_SETS`: a power of two from 2 |
+| Line | 4, 8 or 16 words (2 as well, for the proofs) | `LINE_WORDS` |
+| Hit | answers in the cycle after the request, one access per cycle, no wait state; only the first store to a clean line waits two cycles | |
+| Writes | write-back, write-allocate, one dirty bit per line | |
+| Misses | one at a time per cache; the word the core waits for comes first (WRAP burst) | |
+| Bus | one AXI4 manager port, 32 bits of data, 32 of address, one ID bit | |
+| Consistency of code and data | in hardware, section 4 | |
+
+The address decides whether an access may be cached. Addresses with bit 31 set are cached. All
+others go to the bus one by one. Loads and stores there reach the bus in program order, each exactly
+once, with exactly the bytes the instruction asked for: that half is for devices, and for memory that
+software shares with a device.
+
+Two things for whoever connects the bus:
+
+- Fetches are speculative ([spec.md](spec.md) section 4.3), and here they share the bus with the data.
+  Code in the uncached half must not end closer than four words in front of a register that a read
+  changes, or the device has to answer reads marked as instruction (`ARPROT[2]` = 1) with an error.
+- The subordinates on the bus have to be reset together with the core, by `rst_sync_no`, as rule P8
+  says: a beat of a read from before the reset would be taken for one of the first line.
+
+## 2. Rules both caches keep
+
+On the side of the core, the slave's rules P1 to P9 of [spec.md](spec.md) section 4.2. On the bus,
+the AXI4 rules (ARM IHI 0022), in particular:
+
+| Rule | Statement |
+|---|---|
+| X1 | A valid stays 1, and what belongs to it stays unchanged, until the handshake. |
+| X2 | No valid waits for a ready, neither its own nor that of another channel: write data are offered together with the write address. No output depends combinationally on an input. |
+| X3 | All valids are 0 during reset and in the first cycle after it. |
+| X4 | A write has exactly `AWLEN` + 1 data beats, and `WLAST` marks the last one. |
+| X5 | A burst does not cross a 4 KiB boundary. WRAP bursts have 2, 4, 8 or 16 beats and an address aligned to the beat. |
+| X6 | At most one read per ID and one write are outstanding. |
+| X7 | `SLVERR` and `DECERR` are errors, `OKAY` and `EXOKAY` are not. |
+
+Transactions:
+
+| Purpose | Channel | ID | Burst | Size and address | `AxCACHE` | `AxPROT` |
+|---|---|---|---|---|---|---|
+| Instruction line | AR | 0 | WRAP, `LINE_WORDS` beats, first the word asked for | 4 bytes | 1111, write-back | 101 |
+| Uncached fetch | AR | 0 | INCR, 1 beat | 4 bytes | 0000, device | 101 |
+| Data line | AR | 1 | WRAP, `LINE_WORDS` beats, first the word asked for | 4 bytes | 1111 | 001 |
+| Uncached load | AR | 1 | INCR, 1 beat | those of the access, to the byte | 0000 | 001 |
+| Dirty line | AW | 1 | INCR, `LINE_WORDS` beats from the start of the line | 4 bytes | 1111 | 001 |
+| Uncached store | AW | 1 | INCR, 1 beat, `WSTRB` = the lanes of the store | those of the access, to the byte | 0000 | 001 |
+
+AXI does not order reads against writes. Where the order matters, a cache waits for the write
+response before it sends the read address (section 5).
+
+## 3. Errors
+
+- An error on the word the core asked for is reported with that word, so the access fault is
+  precise, as without caches.
+- A line with an error on any beat is not kept. A store whose line cannot be read gets an error
+  response, also if the error was on another word of the line: nothing is ever stored silently
+  into nowhere. For a fault to depend only on the word, a region that answers with errors has to
+  begin and end at a line boundary.
+- A write-back that fails cannot be precise: the store that caused it has long retired. It sets
+  the output `wb_err_o`, which stays 1 until reset. That is a failing memory, or a program that stored
+  to memory that can only be read: without caches such a store is a precise access fault, here it is
+  not. So the cached half should hold nothing but RAM.
+- If the line that cannot be written back is one the instruction cache is waiting for (clean, section
+  4), the fetch gets the error. The core does not run the old code that is still in memory.
+- An uncached store waits for its response and is precise.
+
+## 4. Code and data stay consistent without a signal from the core
+
+The core executes FENCE.I by throwing away what it has fetched and fetching again. It has no output
+that says so, and `rtl/` must not change. So the caches guarantee more than RISC-V asks for:
+
+> **C1.** A line that is valid in the instruction cache, or that it is reading from memory and may still
+> serve fetches from, is neither dirty in the data cache nor on its way from there to memory.
+
+C1 needs two messages, and only these two:
+
+- **inv** (data cache to instruction cache), before a store makes a clean line dirty. The instruction
+  cache drops the line. If it is reading that very line from memory, it marks the read as *stale*:
+  the line is not kept, and nobody is served from it any more.
+- **clean** (instruction cache to data cache), before the instruction cache reads a line from
+  memory. If the line is dirty in the data cache, or on its way to memory, the data cache answers
+  only after the memory has confirmed the write.
+
+Why that is enough for FENCE.I: every older store has got its response before FENCE.I commits, and
+fetches made before that are thrown away by the core. A fetch after it is a hit, or is served from a
+line that is just coming in, or is a miss, which reads memory after the clean. In the first two cases
+C1 says that no store has touched the line since it was read, in the third the memory is up to date.
+
+The instruction cache answers inv in two cycles whatever it is doing, also while it waits for a
+clean. The data cache may take long for a clean. So a wait of one for the other can never become a
+circle.
+
+A clean goes through the same stage of the data cache as loads and stores, one after the other. That
+keeps the argument short: a store and a clean never overlap. The price is that an instruction miss
+waits for a data miss that came first (section 9 has the measured cost).
+
+What this does not do: other bus masters. A device sees what is in memory, not what is in the
+cache, and there is no instruction to write a line back. Buffers shared with a device belong into
+the uncached half.
+
+## 5. Data cache
+
+One stage: a request is taken in cycle c (tag and data memories are read at its end) and compared in
+c + 1, in register S1. Requests come from the core and, with priority, from the instruction cache
+(clean). Ready depends on registers only: the core has at most one request outstanding, so while S1
+holds one that is not answered nothing can be presented, and ready need not wait for the comparison.
+
+| State | What happens |
+|---|---|
+| LOOKUP | S1 is compared. Load hit: answer. Store hit on a dirty line: write, answer. Store hit on a clean line: send inv, PROBE. Miss: choose the way, for a store send inv, MISS. Uncached: MISS. Clean: answer if the line is neither dirty here nor in the write unit, MISS if it is dirty, WAIT if it is in the write unit. |
+| PROBE | Waits for the answer to inv. In that cycle: write, set dirty, answer the core. |
+| MISS | Waits while the write unit is needed or holds the line that is about to be read. Then hands the dirty victim, or the line to be cleaned, or the uncached store to the write unit, and goes on. |
+| REQ | Read address. |
+| FILL | Beats are written to the data memory as they come. A load is answered with the first beat, which is its word; the bytes of a store replace those of the first beat. With the last beat the line becomes valid, and dirty if S1 is a store, unless a beat had an error; a store is answered. |
+| WAIT | Waits until the write unit has the response, for a clean and for an uncached store. |
+
+- **Bypass.** The memories have one read and one write port. A read of the word that is written at
+  the same edge returns the new bytes (`rvp_cache_ram`).
+- **Victim.** The way chosen is an invalid one, otherwise the least recently used one. A dirty victim
+  is copied to the write unit, one word per cycle, while the read of the new line is already on its
+  way. The copy goes in the same order as the beats come, from the word asked for around the line,
+  and starts earlier, so a beat never overwrites a word that has not been copied.
+- **The write unit** holds one line. A second dirty victim waits for it. A miss on the line it holds
+  waits for the write response.
+- **Early answer.** After a load that missed has got its word the core goes on, but its next load or
+  store waits until the line is complete. The instruction cache does better (section 6); section 9 says
+  what that would bring here.
+
+## 6. Instruction cache
+
+The same stage S1, without dirty lines, and with one addition: while a line comes in, the next
+fetches are served from it. Sequential code runs on as fast as the beats arrive.
+
+| State | What happens |
+|---|---|
+| LOOKUP | S1 is compared. Hit: answer. Miss: choose the way, CLEAN. Uncached: REQ. |
+| CLEAN | `clean` to the data cache, until its answer. If the line could not be written to memory, S1 gets an error. |
+| REQ | Read address. For a line this takes one cycle, because the data cache has no read of its own waiting. |
+| FILL | Beats are written to the data memory. S1 is served if it is on this line and the read is not stale: from the data memory if its word had arrived when S1 was taken, otherwise from the beat with its word. Others wait. After the last beat the line becomes valid unless a beat had an error or the read is stale. |
+| REPLAY | Reads the memories again if S1 was not served. |
+
+inv takes the read port of the tag memory for one cycle, in which no fetch is taken, and compares in
+the next one. It also compares with the line that is being read.
+
+## 7. Modules
+
+| File | Contents |
+|---|---|
+| `cache/rtl/rvp_cache_ram.sv` | One read and one write port, byte enables, new data on a read of the word being written |
+| `cache/rtl/rvp_icache.sv` | Section 6 |
+| `cache/rtl/rvp_dcache.sv` | Section 5 |
+| `cache/rtl/rvp_axi_rd.sv` | One read-address register for both caches, the data cache first; registers the beats and sorts them by ID |
+| `cache/rtl/rvp_axi_wr.sv` | The write unit: line buffer, AW, W, B |
+| `cache/rtl/rvp_cache_sys.sv` | The caches and the bus units |
+| `cache/rtl/rvp_cached_top.sv` | `rvp_full_top` and `rvp_cache_sys` |
+
+The coding rules of [spec.md](spec.md) section 7 apply. Valid, dirty and replacement bits are flops
+with reset; tags and data are memories without.
+
+## 8. How it is checked
+
+`make cache` runs everything in this section, `make cache-quick` a short form of it on every push.
+
+| Check | What it does |
+|---|---|
+| Lint | Verilator with all warnings and Icarus Verilog, in six shapes (sizes, one or two ways, lines of 2 to 16 words) and three builds; six illegal shapes that must be refused |
+| Caches alone | Random fetches, loads and stores on `rvp_cache_sys` (`cache/tb/cache_tb.sv`), dense in a few addresses so that lines leave the caches all the time. Every load is compared with a model of memory, every fetch with the values that its word had between the request and the answer. |
+| Programs | riscv-tests, the directed tests and compiled programs on `rvp_cached_top` (`cache/tb/tb_cached.sv`), every instruction compared with Spike |
+| Random programs | The generator of [verification.md](verification.md) with interrupts and with programs that change their own code, in every shape and with three bus timings |
+
+Three checkers run with all of them. `cache/tb/axi_checker.sv` has the bus rules X1 to X7 as assertions.
+`tb/bus_checker.sv` checks the core side, as in the tests of the core. `cache/tb/cache_monitor.svh`
+looks into the caches: rule C1 for every line, clean lines equal to memory, no line in two ways. It also
+counts 28 situations that are easy to miss, such as an inv in the cycle of the last beat of the same
+line; the run on the caches alone fails if one of them never happened. When a program ends, memory and the
+dirty lines together must hold exactly what the program stored.
+
+The model of the bus memory (`cache/tb/axi_mem.sv`) has a fixed latency or a random one. The random one
+mixes the beats of both IDs, stalls every channel on its own, and samples read data late or early.
+
+## 9. What it costs
+
+To be measured.
