@@ -1,0 +1,10 @@
+# Written by scripts/fpga.py. The FPGA system with the CoreMark image on nexys_a7_100 (xc7a100tcsg324-1), Vivado 2025.2.1,
+# placed and routed once at each clock. Timing analysis at the slow and the fast corner of the part, not a measurement on a board.
+# git ids of the sources: rtl daa8cb2881b1, fpga/rtl f3b4a607d387, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 268c988c5542, sw/bench cfa62710e71b
+   MHz timing    setup    hold   pulse  LUTs flops    path   logic levels  slowest path (setup, hold, pulse, path and its logic part in ns)
+    90 met       0.369   0.033   3.000  3202  2164  10.098   2.364     11  u_sys/u_full/u_core/memwb_q_reg[result][11]/C to u_sys/u_ram/mem_reg_1_0_2/ADDRBWRADDR[13]
+   100 met       0.049   0.060   3.000  3242  2167   9.958   4.303     18  u_sys/u_full/u_core/exmem_q_reg[result][13]/C to u_sys/u_full/u_core/u_fetch/fetch_pc_q_reg[30]/D
+   105 met       0.006   0.049   3.000  3372  2186   9.362   1.572      9  u_sys/u_full/u_core/fwd1_wb_q_reg/C to u_sys/u_full/u_core/exmem_q_reg[result][5]/D
+ 107.5 MISSED   -0.128   0.082   3.000  3410  2207   8.774   2.220      8  u_sys/u_full/u_core/exmem_q_reg[result][13]_replica/C to u_sys/u_ram/mem_reg_1_0_2/WEA[0]
+highest of these clocks that meets timing: 105 MHz, next one tried: 107.5 MHz, missed
+its size: 3372 (5.32 %) LUTs, 2186 (1.72 %) flops, 32 (23.70 %) block RAMs, 0 (0.00 %) DSPs

@@ -1,0 +1,16 @@
+# Written by scripts/fpga.py. The self-test on copies of the FPGA system with one fault each (fpga/README.md).
+# git ids of the sources: rtl daa8cb2881b1, fpga/rtl f3b4a607d387, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 268c988c5542, sw/bench cfa62710e71b
+  lanes_2_3_swapped           noticed by the plain run           check 2 FAILED
+  top_address_bit_stuck       noticed by the plain run           TB FAIL timeout after 5000001 cycles
+  ram_decoded_twice           noticed by the plain run           check 13 FAILED
+  no_fetch_fault              noticed by the plain run           TB FAIL led=0100 errors=0 cycles=243878
+  no_data_fault               noticed by the plain run           check 10 FAILED
+  led_3_stuck                 noticed by the plain run           ended without the message of the program
+  baud_rate_1_5_percent_off   noticed by the plain run           TB ERROR: a start bit of 8814 ns instead of 8681 ns
+  no_stop_bit                 noticed by the plain run           TB ERROR: framing
+  busy_bit_missing            noticed by the plain run           ended without the message of the program
+  button_ignored              noticed by the button in cycle 51791 the program did not start again
+  reset_before_the_bus_stops  noticed by the button in cycle 51791 TB ERROR cycle 51796: reset only 0 cycles after the last access to the block RAM
+  bus_starts_in_reset         noticed by the plain run           TB ERROR cycle 104: the block RAM is enabled in reset
+  ram_enabled_in_reset        noticed by the plain run           TB ERROR cycle 0: the block RAM is enabled in reset
+13 faults, 13 noticed, 0 missed
