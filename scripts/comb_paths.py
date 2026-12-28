@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Combinational input-to-output paths of the core and of the FULL macro (docs/spec.md sections
-4.6, 4.8 and 8.4; rule P3).
+4.6, 4.8 and 8.4; rule P3), and of the caches around it (docs/cache.md, rule X2).
 
   comb_paths.py [--save]     --save writes results/synth/comb_paths.txt
 
@@ -26,13 +26,18 @@ REPO = pathlib.Path(os.environ["RVP_REPO"])
 OUT = pathlib.Path(os.environ["RVP_WORK"]) / "comb_paths"
 MODULES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
            "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
+CACHES = ["rvp_cache_ram", "rvp_icache", "rvp_dcache", "rvp_axi_rd", "rvp_axi_wr", "rvp_cache_sys", "rvp_cached_top"]
+SMALL = {"I_SETS": 2, "D_SETS": 2, "LINE_WORDS": 4}      # the memories become flops here; the paths do not depend on the size
 TINY = {"RV32E": 1, "EXT_M": 0, "RF_RESET": 1}
 DESIGNS = {                           # name: (top module, parameters)
     "macro full":  ("rvp_full_top", {}),
     "core full":   ("rvp_core", {}),
     "core tiny1":  ("rvp_core", {**TINY, "FETCH_DEPTH": 1}),
     "core tiny2":  ("rvp_core", {**TINY, "FETCH_DEPTH": 2}),
+    "caches":       ("rvp_cache_sys", SMALL),
+    "cached macro": ("rvp_cached_top", SMALL),
 }
+NONE = ("caches", "cached macro")                         # these have no path at all
 ALLOWED = {("dmem_rsp_valid_i", "dmem_req_valid_o"), ("dmem_rsp_err_i", "dmem_req_valid_o")}
 FAULT = ("rvp_fetch", "assign imem_req_valid_o = ", "assign imem_req_valid_o = imem_req_ready_i && ")
 
@@ -43,14 +48,15 @@ def netlist(name, fault=None):
     d = OUT / (name.replace(" ", "_") + ("_fault" if fault else ""))
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    for m in MODULES:
-        text = (REPO / f"rtl/{m}.sv").read_text()
+    modules = MODULES + (CACHES if name in NONE else [])
+    for m in modules:
+        text = (REPO / ("cache/rtl" if m in CACHES else "rtl") / f"{m}.sv").read_text()
         if fault and m == fault[0]:
             assert text.count(fault[1]) == 1
             text = text.replace(fault[1], fault[2])
         (d / f"{m}.sv").write_text(text)
     sets = "".join(f"chparam -set {k} {v} {top}; " for k, v in params.items())
-    script = ("read_verilog -sv " + " ".join(f"{m}.sv" for m in MODULES) +
+    script = ("read_verilog -sv " + " ".join(f"{m}.sv" for m in modules) +
               f"; {sets}synth -flatten -top {top}; write_json net.json")
     with open(d / "yosys.log", "w") as log:
         subprocess.run(["yosys", "-p", script], cwd=d, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -91,18 +97,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
-    head = provenance.rtl_tree()
+    head, caches = provenance.rtl_tree(), provenance.tree("cache/rtl")
     lines, bad = [], 0
     with cf.ThreadPoolExecutor(int(os.environ.get("JOBS", "3"))) as pool:
         runs = {n: pool.submit(netlist, n) for n in DESIGNS}
         faulty = pool.submit(netlist, "core tiny1", FAULT)
         for name, run in runs.items():
             paths, flops = run.result()
-            ok = paths == ALLOWED and not any("LATCH" in f for f in flops)
+            allowed = set() if name in NONE else ALLOWED
+            ok = paths == allowed and not any("LATCH" in f for f in flops)
             bad += not ok
             lines.append(f"{name}: {'as documented' if ok else 'NOT AS DOCUMENTED'}")
-            lines += [f"  {i} -> {o}" + ("" if (i, o) in ALLOWED else "   NOT ALLOWED") for i, o in sorted(paths)]
-            lines += [f"  missing: {i} -> {o}" for i, o in sorted(ALLOWED - paths)]
+            lines += [f"  {i} -> {o}" + ("" if (i, o) in allowed else "   NOT ALLOWED") for i, o in sorted(paths)]
+            lines += [f"  missing: {i} -> {o}" for i, o in sorted(allowed - paths)]
             # Yosys names the value a flop is reset to, as in DFF_PN0; without a reset there is no digit.
             no_reset = sum(n for f, n in flops.items() if not any(ch.isdigit() for ch in f))
             lines.append(f"  {sum(flops.values())} flops, {no_reset} of them without a reset, no latch")
@@ -117,7 +124,7 @@ def main():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("# Written by scripts/comb_paths.py: every combinational path from an input to an output of\n"
                      "# the synthesised netlist. Paths of the asynchronous reset end at the flops.\n"
-                     f"# git tree of rtl/: {head}\n" + text)
+                     f"# git tree of rtl/: {head}, of cache/rtl/: {caches}\n" + text)
     return 1 if bad else 0
 
 
