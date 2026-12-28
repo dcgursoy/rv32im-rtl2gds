@@ -139,13 +139,18 @@ def simulate(exe, hexfile, log, plus, seed=1, timeout=400_000_000):
     return sim.run("verilator", exe, hexfile, WORK / "log" / f"{log}.log", [*plus, f"+timeout={timeout}"], seed)
 
 
+def without_checker(text):
+    """The output without the lines of the latency checker, which can stand in the middle of a line of the program."""
+    return re.sub(r"irq_latency: .*\n", "", text)
+
+
 def said(text):
     """What the program printed."""
-    return [x for x in text.splitlines() if x.strip() and not re.match(r"^(TB |\$ |- |LOCKSTEP |irq_latency:|COV|ROW)", x)]
+    return [x for x in without_checker(text).splitlines() if x.strip() and not re.match(r"^(TB |\$ |- |LOCKSTEP |COV|ROW)", x)]
 
 
 def passed(r, message):
-    if r.ok and message not in r.text:
+    if r.ok and message not in without_checker(r.text):
         r.ok, r.note = False, "ended without the message of the program"
     return r
 
@@ -262,7 +267,7 @@ def hardware(name):
 def how(r):
     """What went wrong, in the words of the program or of the test bench. The first value says whether the program
     noticed it: a message of its own, or no end at all."""
-    m = re.search(r"^.*FAILED.*$", r.text, re.M)
+    m = re.search(r"^.*(?:FAILED|too short).*$", without_checker(r.text), re.M)
     if m:
         return True, m.group(0).strip()[:90]
     if re.search(r"^TB FAIL timeout", r.text, re.M):
