@@ -318,6 +318,11 @@ flash, the long round trip without the sample option, and a clock below the limi
 The same firmware is the test of the Tiny Tapeout project, on the RTL and on its gate-level netlist
 (`flow/tiny/test`, `docs/tiny.md`).
 
+### 5.7 FreeRTOS
+
+FreeRTOS with its official port runs on `rvp_full_top` in lockstep with Spike: a kernel test of this project and 24 modules of the standard test tasks. What they
+check, the 33 faults that the kernel test was tried on, and the limits of both are in [freertos.md](freertos.md). `make freertos-quick` is part of CI.
+
 ## 6. Seeded faults: can the tests find a bug?
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on

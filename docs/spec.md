@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Revision | 1.20 (1.0 approved; section 16 lists what changed since) |
-| Date | 2026-12-27 |
+| Revision | 1.21 (1.0 approved; section 16 lists what changed since) |
+| Date | 2026-12-28 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
@@ -2273,11 +2273,11 @@ money, needs an account or submits to a shuttle.
 ## 13. Repository layout and commands
 
 ```
-docs/       spec.md (this file), verification.md, formal.md, coverage.md, bugs.md, interview.md
+docs/       spec.md (this file), verification.md, formal.md, coverage.md, bugs.md, freertos.md, interview.md
 rtl/        the core and the two top levels
 tb/         tb_top.sv, memory models, protocol checker, lockstep checker (C++), coverage module,
             random generator
-sw/         start-up code, linker scripts, directed tests, benchmark ports
+sw/         start-up code, linker scripts, directed tests, benchmark ports, FreeRTOS programs
 formal/     riscv-formal configuration and wrappers, project properties
 flow/       full/ (LibreLane configuration, SDC, pin order), tiny/ (exported as a standalone
             Tiny Tapeout project tree with a generated source list, wrapper first)
@@ -2291,8 +2291,9 @@ Makefile
 | Command | Does |
 |---|---|
 | `scripts/setup.sh` | Rebuilds the tool environment from the versions pinned in `scripts/versions.env` |
-| `make test` | Runs every test: tool self-test, lint, unit, directed, architecture, random with the fixed seeds, formal, the structural path check, the self-test of the FPGA system in simulation, and gate-level if a netlist exists |
+| `make test` | Runs every test: tool self-test, lint, unit, directed, architecture, random with the fixed seeds, formal, the structural path check, the self-test of the FPGA system in simulation, FreeRTOS, and gate-level if a netlist exists |
 | `make quick` | The subset of `make test` that finishes in a few minutes |
+| `make freertos` | Runs FreeRTOS on FULL and regenerates `results/freertos/` (`docs/freertos.md`) |
 | `make fpga` | Regenerates `results/fpga/`; needs Vivado (`fpga/README.md`) |
 | `make reproduce` | Regenerates every number in `results/` except `results/fpga/`, and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |
 
@@ -2394,6 +2395,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.18 | 2026-12-27 | After a final check of the documents against the files. No change to the design. Section 5.11: the one condition for division by zero is named. Section 8.2: the random part of the parameter sweep is seeds 1 to 20 (it had not been run); cover rows 27 and 28 are in the table of rows that cannot occur, as the script has had them. Section 8.4: which instructions riscv-formal's model has; the interrupt latency is proven for one-cycle memories without a multiply or divide only; how the progress bound counts; what the `cover` check asks. Section 8.5: the files with the exclusions and the holes. Section 8.8: not every assumption set has a cover run; for a group of the core a seeded fault counts only if a statement of that group finds it; where the expected assumptions are kept. Section 9.1: two criteria of the gate-level runs are worded as the scripts have checked them all along, which is less than the text said: the pin trace covers the two memory ports out of reset (the equivalence proof covers every output), and the set has riscv-tests and no architecture tests. Section 10.2: the full list of flash states that are not recovered, and what is proven about the frames. The criterion of at least three counted timing changes (section 9.1, M6) is unchanged; two meet it (`results/full/improvements.md`). |
 | 1.19 | 2026-12-27 | After the project was finished: `rvp_full_top` on an FPGA. No change to the design. Section 13 names the new folder `fpga/`; its README describes the system around the macro. |
 | 1.20 | 2026-12-28 | The table of commands in section 13 names `make fpga` and says that `make reproduce` leaves `results/fpga/` out. No change to the design. |
+| 1.21 | 2026-12-28 | FreeRTOS runs on `rvp_full_top` in simulation. Section 13 names its programs, its document and `make freertos`. No change to the design. |
 
 ## 17. References
 
