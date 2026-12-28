@@ -1,0 +1,12 @@
+# Written by scripts/fpga.py. The routed self-test build (arty_a7_35, 107.5 MHz) in Vivado's simulator, with the delays
+# that Vivado extracted from the layout, and with setup and hold checks at the flops and the block RAMs.
+# Not a measurement on a board.
+# git ids of the sources: rtl daa8cb2881b1, fpga/rtl f3b4a607d387, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 268c988c5542, sw/bench cfa62710e71b
+slow corner: passed, no timing violation; time=5003455000 characters=55
+  rvp self-test, clock 107500000 Hz
+  self-test passed
+fast corner: passed, no timing violation; time=5003446000 characters=55
+  rvp self-test, clock 107500000 Hz
+  self-test passed
+control, slow corner, clock 25% too fast, first 300 us: violations as it should be, 35628 at 34 flops and 6000 at the bus pins of block RAMs
+moved from the delay file into the netlist (fpga/tb/explicit_delays.py): 2032 wires, 4073 paths of carry chains; corrected: 2968 outputs on buses, 1156 reset checks

@@ -1,0 +1,20 @@
+board arty_a7_35
+part xc7a35ticsg324-1L
+vivado 2025.2.1
+clock_mhz 107.500
+period_ns 9.302
+met 1
+setup_slack_ns 0.070
+hold_slack_ns 0.141
+pulse_width_slack_ns 3.000
+slowest_path_ns 9.062
+slowest_path_logic_ns 1.680
+slowest_path_levels 8
+slowest_path_from u_sys/u_full/u_core/exmem_q_reg[result][18]/C
+slowest_path_to u_sys/u_full/u_core/exmem_q_reg[result][1]/D
+luts 3497 (16.81 %)
+flops 2182 (5.25 %)
+bram36 32 (64.00 %)
+dsp 0 (0.00 %)
+drc CHECK-3 (Warning) x 1, PLBUFGOPT-1 (Warning) x 1, REQP-1839 (Warning) x 20
+methodology SYNTH-15 (Warning) x 32, SYNTH-6 (Warning) x 32
