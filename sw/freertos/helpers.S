@@ -3,7 +3,7 @@
 // Register check for a task: puts a value of its own into every register, checks all of them, and starts over
 // with other values. Another task that gets the processor in between must not leave a trace.
 //
-//   int reg_check_spin(uint32_t seed, volatile uint32_t *rounds)     interrupted by the tick only
+//   int reg_check_spin(uint32_t seed, volatile uint32_t *rounds)     only interrupted: by the tick and by the software interrupt
 //   int reg_check_yield(uint32_t seed, volatile uint32_t *rounds)    also gives the processor away itself
 //
 // Both return only after a difference. Not covered: x3 and x4, which the port does not save because no code

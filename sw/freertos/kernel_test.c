@@ -10,7 +10,7 @@
 #include "platform.h"
 
 #define TICK_CYCLES ((uint32_t)(configCPU_CLOCK_HZ / configTICK_RATE_HZ))
-/* At least n ticks, and with very short ones as many more as the work needs. */
+/* At least n ticks, and more of them when they are short. */
 #define TICKS(n)    ((n) + 800000 / TICK_CYCLES)
 
 /* The timer task of the kernel has the highest priority, configMAX_PRIORITIES - 1. */
@@ -56,12 +56,20 @@ static TaskHandle_t start(TaskFunction_t code, uint32_t arg, UBaseType_t priorit
   return t;
 }
 
-/* Waits until *v is n, with a limit. */
-static int reaches(volatile uint32_t *v, uint32_t n)
+/* Waits until *v is at least n. How long that takes depends on the memory and on the length of a tick, so this gives
+   up only when *v has not changed for 300 ticks. */
+static int grows_to(volatile uint32_t *v, uint32_t n)
 {
-  for (int i = 0; i < (int)TICKS(100) && *v != n; i++) vTaskDelay(1);
-  return *v == n;
+  uint32_t last = *v;
+  for (int still = 0; still < 300 && *v < n; still++) {
+    if (*v != last) still = 0;
+    last = *v;
+    vTaskDelay(1);
+  }
+  return *v >= n;
 }
+
+static int reaches(volatile uint32_t *v, uint32_t n) { return grows_to(v, n) && *v == n; }
 
 /* --- Interrupts and exceptions --------------------------------------------------------------------------- */
 static volatile uint32_t ticks_seen, soft_seen, soft_from_tick, exception_expected, exception_cause;
@@ -173,11 +181,13 @@ static void test_switching(void)
   t[1] = start(spin_code, 1, LOW);
   t[2] = start(yield_code, 2, LOW);
   vTaskDelay(TICKS(60));
+  int enough = grows_to(&guarded, 1000);
+  enough &= grows_to(&rounds[0], 51) && grows_to(&rounds[1], 51) && grows_to(&rounds[2], 6);
   stop = 1;
   soft_from_tick = 0;
   check(1, reaches(&ended, 2) && guarded == counted[0] + counted[1]);
   check(2, unguarded < guarded && counted[0] > 100 && counted[1] > 100);
-  check(3, differences == 0 && rounds[0] > 50 && rounds[1] > 50 && rounds[2] > 5);
+  check(3, differences == 0 && enough);
   check(4, soft_seen - soft >= 20 && soft_seen - soft == woken - up);
   for (int i = 0; i < 3; i++) vTaskDelete(t[i]);
 
@@ -186,7 +196,8 @@ static void test_switching(void)
     t[i] = start(yield_code, i, LOW);
   }
   vTaskDelay(TICKS(10));
-  check(5, differences == 0 && rounds[0] > 20 && rounds[1] > 20 && rounds[2] > 20);
+  enough = grows_to(&rounds[0], 21) && grows_to(&rounds[1], 21) && grows_to(&rounds[2], 21);
+  check(5, differences == 0 && enough);
   for (int i = 0; i < 3; i++) vTaskDelete(t[i]);
 }
 
@@ -233,11 +244,12 @@ static void test_queue(void)
   start(receive_code, 0, HIGH);                      /* finds the queue empty every time */
   start(send_code, 0, MID);
   check(6, reaches(&received, ITEMS) && !wrong && was_empty == ITEMS && was_full == 0);
+  if (received != ITEMS) return;                     /* the two tasks still use the queue */
   received = was_empty = 0;
   start(receive_code, 0, MID);
   start(send_code, 0, HIGH);                         /* finds it full after the first four */
   check(7, reaches(&received, ITEMS) && !wrong && was_empty == 0 && was_full == ITEMS - SLOTS);
-  vQueueDelete(queue);
+  if (received == ITEMS) vQueueDelete(queue);
 }
 
 /* --- Priority inheritance ----------------------------------------------------------------------------------- */
@@ -392,11 +404,13 @@ static void test_yield_in_critical_section(void)
 static uint32_t next_tick(uint32_t before)
 {
   extern uint64_t ullNextTime;                                         /* the port: the tick after the next */
-  for (;;) {
+  for (int i = 0; i < 100; i++) {
     uint32_t due = (uint32_t)ullNextTime - TICK_CYCLES;
     if ((int32_t)(due - MTIME) > (int32_t)(before + TICK_CYCLES / 8)) return due;
     vTaskDelay(1);
   }
+  put_text("a tick is too short for this test with this memory\n");
+  finish(1);
 }
 
 /* How many ticks there have been since the one at `due`, by the hardware clock. Returns well between two ticks, so
@@ -409,8 +423,9 @@ static uint32_t ticks_since(uint32_t due)
   return t / TICK_CYCLES;
 }
 
-/* The software interrupt is raised one cycle earlier each time, from some cycles behind the tick to some before
-   it, so that each of the two arrives while the core is taking the other. */
+/* The software interrupt is raised by a store of the task, one cycle earlier each time. With one-cycle memories the
+   store is due behind the tick in the first passes, so that it waits until the tick is served. Once the two meet, and
+   in the others the tick comes while the software interrupt is served. */
 static void test_two_interrupts(void)
 {
   uint32_t soft = soft_seen, up = woken;
@@ -424,8 +439,8 @@ static void test_two_interrupts(void)
   check(14, right && soft_seen - soft == 60);
 }
 
-/* The tick arrives one cycle earlier each time, over the whole length of a yield and of a semaphore that wakes a
-   task of higher priority: at every instruction on the way into the kernel, through it and out again. */
+/* The yield, or the semaphore that wakes a task of higher priority, begins one cycle earlier each time and the tick
+   stays, so that it comes in every cycle of the way into the kernel, through it and out again. */
 #define SWEEP 700                                                      /* cycles, a multiple of the step below */
 static SemaphoreHandle_t signal;
 static volatile uint32_t passes, answers;
@@ -532,7 +547,9 @@ static void quitter_code(void *p)
   vTaskDelete(NULL);
 }
 
-static void measure(void)
+/* Comes first, because the other tests need ticks that are long against a switch: below about six of them the
+   interrupts take the time that the tasks need. */
+static void measure_switches(void)
 {
   /* From a read of the cycle counter before ECALL in one task to one behind the ECALL in another. */
   TaskHandle_t t = start(partner_code, 0, CONTROL);
@@ -558,17 +575,36 @@ static void measure(void)
   vSemaphoreDelete(signal);
   __asm__ volatile("csrs mie, %0" :: "r"(0x80));
 
-  /* The gap that a tick leaves in a loop that reads the cycle counter, with no other task to run. */
-  uint32_t usual = 0, prev = cycles();
+  if (TICK_CYCLES < 6 * yield_cost.most) {
+    put_text("ticks too short: ");
+    put_number(TICK_CYCLES);
+    show(" cycles, and a switch takes ", &yield_cost);
+    finish(1);
+  }
+  next_tick(0);                                                       /* until the ticks are made up for */
+}
+
+static void measure_ticks(void)
+{
+  /* What a tick adds to one pass of a loop that reads the cycle counter, with no other task to run. The tick comes
+     before or after the counter is read, so it is in the pass that notices it or in the next one. */
+  uint32_t usual = 0, with_tick = 0, prev = cycles(), seen = ticks_seen;
   while (tick_cost.n < 20) {
-    uint32_t now = cycles(), gap = now - prev;
+    uint32_t now = cycles(), pass = now - prev, ticks = ticks_seen;
     prev = now;
-    if (gap < 100) usual = gap;
-    else if (usual) note(&tick_cost, gap - usual);
+    if (with_tick) {
+      note(&tick_cost, (pass > with_tick ? pass : with_tick) - usual);
+      with_tick = 0;
+    } else if (ticks != seen) {
+      if (usual) with_tick = pass;
+    } else {
+      usual = pass;
+    }
+    seen = ticks;
   }
 
   /* From the last read of the counter in a task of low priority to the first in the one that the tick wakes. */
-  t = start(clock_code, 0, LOW);
+  TaskHandle_t t = start(clock_code, 0, LOW);
   vTaskDelay(1);
   for (int i = 0; i < 20; i++) {
     vTaskDelay(1);
@@ -584,6 +620,7 @@ static void control(void *p)
   isr_task = start(isr_code, 0, ISR_TASK);
   size_t heap_with_isr = xPortGetFreeHeapSize();
   __asm__ volatile("csrs mie, %0" :: "r"(8));                          /* the software interrupt */
+  measure_switches();
   vTaskDelay(1);
   uint32_t time0 = MTIME, tick0 = xTaskGetTickCount(), seen0 = ticks_seen;
 
@@ -597,7 +634,7 @@ static void control(void *p)
   test_tick_during_a_switch();
   test_software_interrupt();
   test_exception();
-  measure();
+  measure_ticks();
 
   /* The tick of the kernel, the hook and the hardware clock agree over the whole run. */
   vTaskDelay(1);
