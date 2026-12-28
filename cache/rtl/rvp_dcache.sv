@@ -94,6 +94,7 @@ module rvp_dcache #(
   logic              way_q, evict_q, err_q;
   logic              first_q;                            // the next beat is the first one: the word of S1
   logic              inv_pend_q;                         // inv has not been answered yet
+  logic              cln_lost_q;                         // the line of the waiting clean could not be written
   logic [TAG_W-1:0]  vic_tag_q;
   logic [OFF_W-1:0]  word_q;                             // word of the next beat
 
@@ -114,10 +115,12 @@ module rvp_dcache #(
   assign s1_set  = s1_addr_q[LO +: IDX_W];
   assign s1_tag  = s1_addr_q[31 -: TAG_W];
   assign rd_now  = take || cln_take;
+  // While a clean waits no request of the core is taken, so the choice need not wait for cln_take, which depends
+  // on the comparison of S1. That was the slowest path on the FPGA.
   always_comb begin
-    if (copy_q)        rd_addr = {s1_set, copy_word_q};
-    else if (cln_take) rd_addr = {cln_line_i[LO +: IDX_W], OFF_W'(0)};
-    else               rd_addr = req_addr_i[LO+IDX_W-1:2];
+    if (copy_q)           rd_addr = {s1_set, copy_word_q};
+    else if (cln_valid_i) rd_addr = {cln_line_i[LO +: IDX_W], OFF_W'(0)};
+    else                  rd_addr = req_addr_i[LO+IDX_W-1:2];
   end
 
   // The bytes of a store that missed go into the line with the first beat, which is its word.
@@ -167,10 +170,13 @@ module rvp_dcache #(
         valid_q <= '0;
         dirty_q <= '0;
       end else begin
-        if (go && mine && s1_addr_q[31]) begin           // the victim leaves; a cleaned line stays
-          if (!s1_cln_q) valid_q[s1_set] <= 1'b0;
+        if (go && mine && s1_addr_q[31] && !s1_cln_q) begin                // the victim leaves
+          valid_q[s1_set] <= 1'b0;
           dirty_q[s1_set] <= 1'b0;
         end
+        // A cleaned line stays, and stays dirty until memory has it: if the write fails, the next clean
+        // tries it again instead of taking memory for up to date.
+        if ((state_q == WAIT) && s1_cln_q && evict_q && mine && wr_done_i && !wr_err_i) dirty_q[s1_set] <= 1'b0;
         if (install && mine) begin
           valid_q[s1_set] <= 1'b1;
           dirty_q[s1_set] <= s1_we_q;
@@ -240,7 +246,7 @@ module rvp_dcache #(
 
   assign rsp_valid_o = s1_done && !s1_cln_q;
   assign cln_ack_o   = s1_done && s1_cln_q;
-  assign cln_err_o   = rsp_err_o;
+  assign cln_err_o   = rsp_err_o || cln_lost_q;
 
   // The core has one request outstanding at most. So while S1 holds one that is not answered in this
   // cycle nothing is presented, and ready can do without the result of the comparison.
@@ -299,6 +305,7 @@ module rvp_dcache #(
       err_q         <= 1'b0;
       first_q       <= 1'b0;
       inv_pend_q    <= 1'b0;
+      cln_lost_q    <= 1'b0;
       vic_tag_q     <= '0;
       word_q        <= '0;
       copy_q        <= 1'b0;
@@ -337,11 +344,16 @@ module rvp_dcache #(
 
       if (inv_ack_i) inv_pend_q <= 1'b0;
 
+      // The write of a victim can fail while a clean of that line waits for S1 or is being compared. The
+      // line is in no cache then, and the clean has to be answered with the error all the same.
+      if (cln_ack_o)                                                               cln_lost_q <= 1'b0;
+      else if (wr_done_i && wr_err_i && cln_valid_i && (cln_line_i == wr_line_i)) cln_lost_q <= 1'b1;
+
       case (state_q)
         LOOKUP: if (s1_valid_q && !s1_done) begin
           way_q     <= (|way_match) ? hit_way : victim;
           vic_tag_q <= way_tag[(|way_match) ? hit_way : victim];
-          evict_q   <= s1_addr_q[31] && way_valid[(|way_match) ? hit_way : victim] &&
+          evict_q   <= s1_addr_q[31] && (hit || !s1_cln_q) && way_valid[(|way_match) ? hit_way : victim] &&
                        way_dirty[(|way_match) ? hit_way : victim];
           word_q    <= s1_addr_q[2 +: OFF_W];
           err_q     <= 1'b0;
@@ -393,6 +405,7 @@ module rvp_dcache #(
       a_last:       assert (!beat || !s1_addr_q[31] || (beat_last_i == (word_q + OFF_W'(1) == start_q)));
       a_inv_done:   assert (!install || !inv_pend_q);
       a_one_req:    assert (!take || !s1_valid_q || s1_done);
+      a_lost:       assert (!cln_lost_q || cln_valid_i);
       a_probe:      assert ((state_q != PROBE) || (s1_valid_q && s1_we_q && !s1_cln_q));
     end
   end

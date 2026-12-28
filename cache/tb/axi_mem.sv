@@ -8,7 +8,9 @@
 //           per cycle, the write response lat_i cycles after the last data beat
 //   mode 1  random: every ready and every delay, beats of the two IDs mixed. A read returns the data of
 //           the moment its address was taken, or of the moment of each beat; a write reaches the
-//           memory beat by beat, or as a whole with its response. AXI allows all of that.
+//           memory beat by beat, or as a whole with its response. For stretches of time a ready rises only
+//           after its valid, that of AW only after WVALID too, and that of W only after the address has
+//           been taken; which of them do changes only after a transfer. A good response is OKAY or EXOKAY. AXI allows all of that.
 //
 // While a valid is 0, and on byte lanes that were not asked for, the data are garbage.
 
@@ -18,7 +20,7 @@ module axi_mem #(
   input  logic        clk_i, rst_ni,
   input  int          mode_i, lat_i,
   input  logic [31:0] seed_i,             // not 0
-  input  logic        fail_write_i,       // the write response is an error, although the write is done
+  input  logic        fail_write_i,       // the burst whose address is taken now is refused: not written, and an error
   input  logic        arvalid_i, arid_i,
   output logic        arready_o,
   input  logic [31:0] araddr_i,
@@ -99,7 +101,8 @@ module axi_mem #(
   int          w_n, b_due;
   logic [31:0] w_buf [0:15];
   logic [3:0]  w_strb [0:15];
-  logic        wr_err;
+  logic        wr_err, refused;
+  logic [2:0]  shy;                       // the ready of AR, AW, W waits as described above
 
   // Scratch of the clocked block
   logic        pick, go;
@@ -144,6 +147,7 @@ module axi_mem #(
       cycle = 0;
       rd_on[0] = 1'b0; rd_on[1] = 1'b0; older = 1'b0;
       aw_on = 1'b0; w_done = 1'b0; w_n = 0; b_wait = 1'b0; wr_err = 1'b0; wr_late = 1'b0;
+      refused = 1'b0; shy = 3'b000;
     end else begin
       cycle = cycle + 1;                  // the number of the cycle that starts now
       rnd   = next_rnd(rnd);
@@ -161,9 +165,10 @@ module axi_mem #(
         rd_due[arid_i]   = cycle - 1 + ((mode_i == 0) ? lat_i : 1 + (rnd[0] ? int'(rnd[4:1]) : int'(rnd[2:1])));
         rd_snap[arid_i]  = (mode_i == 1) && rnd[5];
         if (!rd_on[!arid_i]) older = arid_i;
+        if (rnd[31:28] == 4'd0) shy[0] = rnd[27] && (mode_i == 1);     // never while a manager could wait for it
         for (int i = 0; i <= int'(arlen_i); i++) snap[{arid_i, 4'(i)}] = fetch(beat_addr(araddr_i, arlen_i, arburst_i, i));
       end
-      arready_o <= (mode_i == 0) || (rnd[7:6] != 2'b00);
+      arready_o <= (mode_i == 0) || ((rnd[7:6] != 2'b00) && (!shy[0] || (arvalid_i && !arready_o)));
 
       // --- Read data
       if (!rvalid_o || rready_i) begin
@@ -182,7 +187,7 @@ module axi_mem #(
           rvalid_o <= 1'b1;
           rid_o    <= pick;
           rlast_o  <= (rd_n[pick] == int'(rd_len[pick]));
-          rresp_o  <= e[32] ? {1'b1, rnd2[4]} : 2'b00;
+          rresp_o  <= e[32] ? {1'b1, rnd2[4]} : {1'b0, rnd2[4] && (mode_i == 1)};
           rdata_o  <= e[32] ? rnd2 : (e[31:0] & d) | (rnd2 & ~d);
           if (rd_n[pick] == int'(rd_len[pick])) begin
             rd_on[pick] = 1'b0;
@@ -198,6 +203,7 @@ module axi_mem #(
         wr_addr = awaddr_i;
         wr_late = (mode_i == 0) || rnd[11];
         wr_err  = 1'b0;
+        refused = fail_write_i && (awlen_i != 8'd0);
       end
       if (wvalid_i && wready_o) begin
         w_buf[w_n]  = wdata_i;
@@ -208,10 +214,10 @@ module axi_mem #(
       if (aw_on && w_done && !b_wait) begin
         b_wait = 1'b1;
         b_due  = cycle - 1 + ((mode_i == 0) ? lat_i : 1 + (rnd[12] ? int'(rnd[16:13]) : int'(rnd[14:13])));
-        if (!wr_late) for (int i = 0; i < w_n; i++) commit(i);
+        if (!wr_late && !refused) for (int i = 0; i < w_n; i++) commit(i);
       end
-      awready_o <= !aw_on && ((mode_i == 0) || (rnd[18:17] != 2'b00));
-      wready_o  <= !w_done && ((mode_i == 0) || (rnd[20:19] != 2'b00));
+      awready_o <= !aw_on && ((mode_i == 0) || ((rnd[18:17] != 2'b00) && (!shy[1] || (awvalid_i && (wvalid_i || (w_n != 0))))));
+      wready_o  <= !w_done && ((mode_i == 0) || ((rnd[20:19] != 2'b00) && (!shy[2] || (wvalid_i && aw_on))));
 
       // --- Write response
       if (bvalid_o && bready_i) bvalid_o <= 1'b0;
@@ -219,11 +225,12 @@ module axi_mem #(
         bid_o   <= rnd2[5];
         bresp_o <= rnd2[7:6];
         if (b_wait && (b_due <= cycle)) begin
-          if (wr_late) for (int i = 0; i < w_n; i++) commit(i);
+          if (wr_late && !refused) for (int i = 0; i < w_n; i++) commit(i);
           bvalid_o <= 1'b1;
           bid_o    <= 1'b1;
-          bresp_o  <= (wr_err || fail_write_i) ? {1'b1, rnd2[8]} : 2'b00;
+          bresp_o  <= (wr_err || refused) ? {1'b1, rnd2[8]} : {1'b0, rnd2[8] && (mode_i == 1)};
           aw_on = 1'b0; w_done = 1'b0; b_wait = 1'b0; w_n = 0;
+          if (rnd[31:28] == 4'd1) shy[2:1] = (mode_i == 1) ? rnd[27:26] : 2'b00;
         end
       end
     end

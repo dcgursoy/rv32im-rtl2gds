@@ -2,6 +2,7 @@
 // testbenches, which define `CSYS (the instance of rvp_cache_sys), `CMEM (the memory model), and have
 // clk, rst_n, the parameters I_SETS, I_WAYS, D_SETS, D_WAYS, LINE_WORDS and
 //   int  mon_every    check the stored lines in every n-th cycle (1: in each)
+//   bit  mon_last     check them in this cycle too
 //   bit  mon_fail     set when something is wrong
 //
 // The stored lines:
@@ -11,6 +12,7 @@
 //   C4  dirty lines are valid, and no line is in two ways
 //   C5  a line in the write unit is not valid in the instruction cache
 //   C6  a line that the instruction cache is reading, unless stale, is neither dirty nor in the write unit
+//   C7  a miss replaces an empty way, otherwise the one that was not used last
 //
 // The situations that are easy to get wrong are counted, so that a run can show that it met them.
 
@@ -20,7 +22,7 @@ localparam int MON_DI  = $clog2(D_SETS);
 
 int   mon_cycle = 0;
 logic mon_now;
-assign mon_now = rst_n && ((mon_cycle % mon_every) == 0);
+assign mon_now = rst_n && (mon_last || ((mon_cycle % mon_every) == 0));
 always @(posedge clk) mon_cycle <= mon_cycle + 1;
 
 task automatic mon_bad(input string what, input logic [31:0] addr);
@@ -84,8 +86,36 @@ always @(posedge clk) if (rst_n && ((int'(`CSYS.u_icache.state_q) == 2) || (int'
       mon_bad("C6 read while dirty in the data cache", mon_iline);
 end
 
+// The way of the last hit or fill of every set
+if (D_WAYS == 2) begin : g_mon_dlru
+  logic [D_SETS-1:0] last;
+  logic [MON_DI-1:0] s;
+  assign s = `CSYS.u_dcache.s1_set;
+  always @(posedge clk) if (rst_n) begin
+    if ((int'(`CSYS.u_dcache.state_q) == 0) && `CSYS.u_dcache.s1_valid_q && !`CSYS.u_dcache.s1_cln_q && `CSYS.u_dcache.s1_addr_q[31]) begin
+      if (|`CSYS.u_dcache.way_match) last[s] <= `CSYS.u_dcache.way_match[1];
+      else if (`CSYS.u_dcache.victim != ((&`CSYS.u_dcache.way_valid) ? !last[s] : `CSYS.u_dcache.way_valid[0]))
+        mon_bad("C7 the data cache replaces the wrong way", `CSYS.u_dcache.s1_addr_q);
+    end
+    if (`CSYS.u_dcache.install) last[s] <= `CSYS.u_dcache.way_q;
+  end
+end
+if (I_WAYS == 2) begin : g_mon_ilru
+  logic [I_SETS-1:0] last;
+  logic [MON_II-1:0] s;
+  assign s = `CSYS.u_icache.s1_addr_q[2+MON_OFF +: MON_II];
+  always @(posedge clk) if (rst_n) begin
+    if ((int'(`CSYS.u_icache.state_q) == 0) && `CSYS.u_icache.s1_valid_q && `CSYS.u_icache.s1_addr_q[31]) begin
+      if (|`CSYS.u_icache.way_match) last[s] <= `CSYS.u_icache.way_match[1];
+      else if (`CSYS.u_icache.victim != ((&`CSYS.u_icache.way_valid) ? !last[s] : `CSYS.u_icache.way_valid[0]))
+        mon_bad("C7 the instruction cache replaces the wrong way", {`CSYS.u_icache.s1_addr_q, 2'b00});
+    end
+    if (`CSYS.u_icache.install) last[`CSYS.u_icache.miss_line_q[2+MON_OFF +: MON_II]] <= `CSYS.u_icache.way_q;
+  end
+end
+
 // --- Situations ---------------------------------------------------------------------------------
-localparam int MON_N = 28;
+localparam int MON_N = 30;
 int mon_hits [0:MON_N-1];
 initial for (int i = 0; i < MON_N; i++) mon_hits[i] = 0;
 
@@ -101,7 +131,7 @@ function automatic string mon_name(input int i);
     7:  mon_name = "fetch waits for its beat";
     8:  mon_name = "fetch served from a word that came earlier";
     9:  mon_name = "fetch taken with the beat of its word";
-    10: mon_name = "fetch taken with the last beat";
+    10: mon_name = "fetch taken with the last beat of its line";
     11: mon_name = "fetch of another line waits for the fill";
     12: mon_name = "clean of a dirty line";
     13: mon_name = "clean waits for a line in the write unit";
@@ -118,7 +148,9 @@ function automatic string mon_name(input int i);
     24: mon_name = "clean waits for a miss of the data cache";
     25: mon_name = "first store to a clean line it had already";
     26: mon_name = "uncached store waits for the write unit";
-    default: mon_name = "a beat with an error, then a fetch of its word";
+    27: mon_name = "a beat with an error, then a fetch of its word";
+    28: mon_name = "a clean fails and leaves its line dirty";
+    default: mon_name = "the write of a victim fails before a waiting clean gets to it";
   endcase
 endfunction
 
@@ -139,7 +171,7 @@ always @(posedge clk) if (rst_n) begin
   if ((int'(`IC.state_q) == 3) && `IC.s1_valid_q && `IC.s1_same && !`IC.rsp_valid_o) mon_hits[7] <= mon_hits[7] + 1;
   if ((int'(`IC.state_q) == 3) && `IC.s1_valid_q && `IC.s1_same && `IC.s1_got_q) mon_hits[8] <= mon_hits[8] + 1;
   if (`IC.take && `IC.beat && !`IC.beat_last_i && (`IC.req_addr_i[31:2] == {`IC.miss_line_q, `IC.word_q})) mon_hits[9] <= mon_hits[9] + 1;
-  if (`IC.take && `IC.fill_last)                                       mon_hits[10] <= mon_hits[10] + 1;
+  if (`IC.take && `IC.fill_last && `IC.miss_line_q[31] && (`IC.req_addr_i[31:2+MON_OFF] == `IC.miss_line_q)) mon_hits[10] <= mon_hits[10] + 1;
   if ((int'(`IC.state_q) == 3) && `IC.s1_valid_q && `IC.fill_last && (`IC.s1_addr_q[31:2+MON_OFF] != `IC.miss_line_q)) mon_hits[11] <= mon_hits[11] + 1;
   if (`DC.go && `DC.s1_cln_q)                                          mon_hits[12] <= mon_hits[12] + 1;
   if ((int'(`DC.state_q) == 0) && `DC.s1_valid_q && `DC.s1_cln_q && !(`DC.hit && `DC.hit_dirty) && `DC.s1_line_out) mon_hits[13] <= mon_hits[13] + 1;
@@ -159,6 +191,8 @@ always @(posedge clk) if (rst_n) begin
   if ((int'(`DC.state_q) == 1) && `DC.inv_ack_i)                       mon_hits[25] <= mon_hits[25] + 1;
   if ((int'(`DC.state_q) == 2) && !`DC.s1_addr_q[31] && `DC.s1_we_q && `DC.wr_busy_i) mon_hits[26] <= mon_hits[26] + 1;
   if ((int'(`IC.state_q) == 3) && `IC.s1_valid_q && `IC.s1_same && `IC.fill_last && !`IC.rsp_valid_o) mon_hits[27] <= mon_hits[27] + 1;
+  if ((int'(`DC.state_q) == 5) && `DC.s1_cln_q && `DC.evict_q && `DC.wr_done_i && `DC.wr_err_i) mon_hits[28] <= mon_hits[28] + 1;
+  if (`DC.wr_done_i && `DC.wr_err_i && `DC.cln_valid_i && (`DC.cln_line_i == `DC.wr_line_i) && !`DC.cln_ack_o) mon_hits[29] <= mon_hits[29] + 1;
 end else mon_midq <= 1'b0;
 `undef IC
 `undef DC

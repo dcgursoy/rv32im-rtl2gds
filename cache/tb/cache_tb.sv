@@ -9,7 +9,9 @@
 // Some lines have a word that answers with an error, and some addresses have nothing behind them.
 //
 // Plusargs: +seed=N +ops=N +mode=0|1 +lat=N (cache/tb/axi_mem.sv) +names (print every situation)
-//           +wberr (one write-back in 64 gets an error response: wb_err_o has to rise)
+//           +wberr (one line in 16 is refused by the memory). wb_err_o has to rise. If a clean waits for the
+//           line, the fetch gets an error. A line that was cleaned stays dirty and is written again
+//           later; a victim is lost, and its words have their old values again.
 
 module cache_tb;
   parameter int unsigned I_SETS     = 2;
@@ -26,7 +28,7 @@ module cache_tb;
   always #5 clk = !clk;
 
   int          seed = 1, ops = 20000, mode = 1, lat = 3, mon_every = 1;
-  bit          mon_fail = 1'b0, wberr = 1'b0;
+  bit          mon_fail = 1'b0, mon_last = 1'b0, wberr = 1'b0;
   logic [31:0] rnd;
 
   function automatic logic [31:0] next_rnd(input logic [31:0] x);
@@ -93,6 +95,14 @@ module cache_tb;
     .clk_i(clk), .rst_ni(rst_n), .req_valid_i(d_valid), .req_ready_i(d_ready), .req_payload_i({d_addr, d_we, d_strb, d_wdata}),
     .rsp_valid_i(d_rvalid), .outstanding_o(dout));
 
+  once_checker u_once (
+    .clk_i(clk), .rst_ni(rst_n),
+    .i_take_i(i_valid && i_ready), .i_addr_i(i_addr), .i_rsp_i(i_rvalid),
+    .d_take_i(d_valid && d_ready), .d_we_i(d_we), .d_addr_i(d_addr), .d_strb_i(d_strb), .d_wdata_i(d_wdata), .d_rsp_i(d_rvalid),
+    .ar_take_i(arvalid && arready), .arid_i(arid), .araddr_i(araddr), .arlen_i(arlen), .arsize_i(arsize),
+    .aw_take_i(awvalid && awready), .awaddr_i(awaddr), .awlen_i(awlen), .awsize_i(awsize),
+    .w_take_i(wvalid && wready), .wlast_i(wlast), .wdata_i(wdata), .wstrb_i(wstrb));
+
 `define CSYS dut
 `define CMEM u_mem
 `include "cache_monitor.svh"
@@ -155,6 +165,11 @@ module cache_tb;
   assign i_valid = iq_valid && (iout < 8'd3) && rst_n;
   assign i_addr  = iq_addr;
 
+  // Refused lines. Which one it is follows from the bus alone.
+  logic [31:0] aw_line = '0;               // the line being written, 0 for a store
+  bit          kept, must_refuse = 1'b0;   // the oldest fetch waits for a line that was refused
+  int          wb_errors = 0, refused = 0, lost = 0;
+
   bit          found;
   logic [31:0] r2, a1, m1;
 
@@ -170,6 +185,31 @@ module cache_tb;
         fo_ver[(fo_wr % 4) * VERS] = gold[mon_widx(i_addr)];
         fo_wr++;
       end
+
+      // A line that memory has refused. If it is still dirty in the cache nothing is lost. A victim is, and
+      // from now on its words have the values that memory has.
+      if (awvalid && awready) aw_line = (awlen != 8'd0) ? awaddr : 32'd0;
+      if (bvalid && bready && bresp[1] && (aw_line != 32'd0)) begin
+        wb_errors++;
+        if (!wberr) wrong("a write-back got an error", aw_line, 32'(bresp), 32'd0);
+        kept = 1'b0;
+        for (int v = 0; v < D_WAYS; v++)
+          if (mon_ddir[v][aw_line[2+MON_OFF +: MON_DI]] && (mon_dtag[v][aw_line[2+MON_OFF +: MON_DI]] == aw_line)) kept = 1'b1;
+        if (!kept) begin
+          lost++;
+          for (int k = 0; k < LINE_WORDS; k++) begin
+            a1 = aw_line + 32'(4 * k);
+            gold[mon_widx(a1)] = u_mem.mem[mon_widx(a1)];
+            for (int f = fo_rd; f < fo_wr; f++) if (fo_addr[f % 4][31:2] == a1[31:2]) begin
+              if (fo_n[f % 4] < VERS) fo_ver[(f % 4) * VERS + fo_n[f % 4]] = gold[mon_widx(a1)];
+              fo_n[f % 4]++;
+            end
+          end
+        end
+      end
+      // The caches see the response one cycle later. From the moment a clean asks for the line the fetch
+      // behind it must not be answered with what memory holds.
+      if (dut.wr_done && dut.wr_err && dut.cln_valid && (dut.cln_line == dut.wr_line_addr)) must_refuse = 1'b1;
 
       // The answer to a load or store
       if (d_rvalid) begin
@@ -200,9 +240,8 @@ module cache_tb;
         else begin
           a1 = fo_addr[fo_rd % 4];
           fetches++;
-          // A line that could not be written back must not be run from memory: the fetch gets an error.
-          if (dut.cln_ack && dut.cln_err) refused++;
-          if (i_rerr != (word_fails(a1) || (dut.cln_ack && dut.cln_err))) wrong("error of a fetch", a1, 32'(i_rerr), 32'(word_fails(a1)));
+          if (must_refuse) refused++;
+          if (i_rerr != (word_fails(a1) || must_refuse)) wrong("error of a fetch", a1, 32'(i_rerr), 32'(word_fails(a1) || must_refuse));
           else if (!i_rerr && (fo_n[fo_rd % 4] <= VERS)) begin
             found = 1'b0;
             for (int v = 0; v < fo_n[fo_rd % 4]; v++) if (fo_ver[(fo_rd % 4) * VERS + v] === i_rdata) found = 1'b1;
@@ -213,6 +252,7 @@ module cache_tb;
             if (!found) wrong("data of a fetch", a1, i_rdata, fo_ver[(fo_rd % 4) * VERS]);
           end
           if (fo_n[fo_rd % 4] > 1) choices++;
+          must_refuse = 1'b0;
           fo_rd++;
         end
       end
@@ -262,22 +302,15 @@ module cache_tb;
     end
   end
 
-  // --- Errors of write-backs -----------------------------------------------------------------------
-  int   wb_errors = 0, refused = 0;
-  always @(negedge clk) fail_write = wberr && (rnd[31:26] == 6'd0) && dut.u_wr.line_q;
-  always @(posedge clk) begin
-    if (rst_n && bvalid && bready && (bresp[1]) && dut.u_wr.line_q) begin
-      wb_errors++;
-      if (!wberr) wrong("a write-back got an error", awaddr, 32'(bresp), 32'd0);
-    end
-  end
+  always @(negedge clk) fail_write = wberr && (rnd[31:28] == 4'd0);
 
   // --- The run ---------------------------------------------------------------------------------------
-  int   idle = 0;
+  int   i_idle = 0, d_idle = 0;
   always @(posedge clk) begin
-    if (d_rvalid || i_rvalid) idle = 0; else idle++;
-    if (idle > 2000) begin
-      $display("CACHE FAIL: nothing has been answered for 2000 cycles");
+    if (i_rvalid || (iout == 8'd0)) i_idle = 0; else i_idle++;
+    if (d_rvalid || (dout == 8'd0)) d_idle = 0; else d_idle++;
+    if ((i_idle > 2000) || (d_idle > 2000)) begin
+      $display("CACHE FAIL: a %0s has not been answered for 2000 cycles", (i_idle > 2000) ? "fetch" : "load or store");
       $fatal(1);
     end
     if ((errors + 32'(mon_fail)) > 0) begin
@@ -306,6 +339,7 @@ module cache_tb;
     wait (d_count >= ops);
     stop = 1'b1;
     repeat (600) @(posedge clk);
+    if ((iout != 8'd0) || (dout != 8'd0)) wrong("requests without an answer at the end", 32'd0, 32'(iout) + 32'(dout), 32'd0);
     // At the end every word is in the memory, or in a dirty line of the data cache.
     for (int i = 0; i < int'(POOL_W); i++) begin
       a1 = 32'h8000_0000 + 32'(4 * i);
@@ -316,10 +350,11 @@ module cache_tb;
       if (w !== gold[mon_widx(a1)]) wrong("the memory at the end", a1, w, gold[mon_widx(a1)]);
     end
     for (int i = 0; i < 16; i++) if (u_mem.mem[i] !== gold[i]) wrong("the uncached memory at the end", 32'(4 * i), u_mem.mem[i], gold[i]);
-    if (wberr && (refused == 0)) wrong("no fetch was refused", 32'd0, 32'd0, 32'd0);
+    if (wberr && ((refused == 0) || (lost == 0))) wrong("no fetch was refused, or no line lost", 32'd0, 32'(refused), 32'(lost));
     if (wb_err != (wb_errors > 0)) wrong("wb_err_o", 32'd0, 32'(wb_err), 32'(wb_errors));
     mon_report($test$plusargs("names") != 0);
-    if (errors == 0) $display("UNIT PASS %0d loads, %0d stores, %0d fetches (%0d with a choice), %0d failed write-backs, %0d fetches refused for one", loads, stores, fetches, choices, wb_errors, refused);
+    if (errors == 0) $display("UNIT PASS %0d loads, %0d stores, %0d fetches (%0d with a choice), %0d lines refused, %0d of them lost, %0d fetches with an error for one",
+                               loads, stores, fetches, choices, wb_errors, lost, refused);
     $finish;
   end
 

@@ -78,13 +78,13 @@ def build(top, key, params, files, extra=(), lockstep=False):
 
 
 def build_unit(name):
-    files = [RTL_DIR / f for f in RTL] + [REPO / "tb/bus_checker.sv"] + [REPO / "cache/tb" / f for f in ("axi_checker.sv", "axi_mem.sv", "cache_tb.sv")]
+    files = [RTL_DIR / f for f in RTL] + [REPO / "tb/bus_checker.sv"] + [REPO / "cache/tb" / f for f in ("axi_checker.sv", "axi_mem.sv", "once_checker.sv", "cache_tb.sv")]
     return build("cache_tb", name, SHAPES[name], files)
 
 
 def build_system(name, params=None):
     files = ([sim.RTL_DIR / f for f in sim.RTL] + [RTL_DIR / f for f in RTL + ["rvp_cached_top.sv"]] +
-             [REPO / "tb/bus_checker.sv"] + [REPO / "cache/tb" / f for f in ("axi_checker.sv", "axi_mem.sv", "tb_cached.sv")] +
+             [REPO / "tb/bus_checker.sv"] + [REPO / "cache/tb" / f for f in ("axi_checker.sv", "axi_mem.sv", "once_checker.sv", "tb_cached.sv")] +
              [REPO / "tb" / f for f in sim.TB_VERILATOR])
     return build("tb_cached", name, params or SHAPES[name], files, ["-DRVP_RVFI"], lockstep=True)
 
@@ -178,8 +178,11 @@ def programs(args, only=None):
             # With caches of a few words a task switch takes up to 2,400 cycles, half a tick, and the program refuses to run.
             if name.startswith("freertos/") and shape_name != "default":
                 continue
+            # How often the monitor looks at all lines: that takes long, for the long programs too long.
+            long = name.startswith(("freertos/", "compiled/"))
+            look = "+mon=997" if long else "+mon=1" if shape_name != "default" else "+mon=50"
             for timing, plus, seed in timings:
-                def one(exe=exes[shape_name], h=hexfile, plus=plus + extra, seed=seed, check=check, name=name,
+                def one(exe=exes[shape_name], h=hexfile, plus=plus + extra + [look], seed=seed, check=check, name=name,
                         log=out / shape_name / f"{name.replace('/', '-')}.{timing}.log"):
                     r = run(exe, h, log, plus, seed, bench.SHORT if name == "compiled/coremark" else None)
                     if r.ok and check and not check(r.text):

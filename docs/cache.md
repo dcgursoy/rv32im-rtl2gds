@@ -89,8 +89,13 @@ response before it sends the read address (section 5).
   the output `wb_err_o`, which stays 1 until reset. That is a failing memory, or a program that stored
   to memory that can only be read: without caches such a store is a precise access fault, here it is
   not. So the cached half should hold nothing but RAM.
-- If the line that cannot be written back is one the instruction cache is waiting for (clean, section
-  4), the fetch gets the error. The core does not run the old code that is still in memory.
+- If the instruction cache waits for that very line (clean, section 4), the fetch gets the error,
+  also if the write failed before the data cache came to the clean. A line that was written because of a
+  clean stays in the data cache and stays dirty, so nothing is lost: every later fetch of the line tries the write
+  again and gets the error again until it succeeds.
+- A victim whose write fails is lost, because its place has been given to another line. Loads and fetches
+  that ask for it afterwards get what memory holds, without an error. `wb_err_o` is the only sign, so a
+  system has to treat it as fatal, for example with a reset.
 - An uncached store waits for its response and is precise.
 
 ## 4. Code and data stay consistent without a signal from the core
@@ -141,7 +146,7 @@ holds one that is not answered nothing can be presented, and ready need not wait
 | MISS | Waits while the write unit is needed or holds the line that is about to be read. Then hands the dirty victim, or the line to be cleaned, or the uncached store to the write unit, and goes on. |
 | REQ | Read address. |
 | FILL | Beats are written to the data memory as they come. A load is answered with the first beat, which is its word; the bytes of a store replace those of the first beat. With the last beat the line becomes valid, and dirty if S1 is a store, unless a beat had an error; a store is answered. |
-| WAIT | Waits until the write unit has the response, for a clean and for an uncached store. |
+| WAIT | Waits until the write unit has the response, for a clean and for an uncached store. A cleaned line is marked clean only here, if the write was good. |
 
 - **Bypass.** The memories have one read and one write port. A read of the word that is written at
   the same edge returns the new bytes (`rvp_cache_ram`).
@@ -197,15 +202,28 @@ with reset; tags and data are memories without.
 | Programs | riscv-tests, the directed tests and compiled programs on `rvp_cached_top` (`cache/tb/tb_cached.sv`), every instruction compared with Spike |
 | Random programs | The generator of [verification.md](verification.md) with interrupts and with programs that change their own code, in every shape and with three bus timings |
 
-Three checkers run with all of them. `cache/tb/axi_checker.sv` has the bus rules X1 to X7 as assertions.
-`tb/bus_checker.sv` checks the core side, as in the tests of the core. `cache/tb/cache_monitor.svh`
-looks into the caches: rule C1 for every line, clean lines equal to memory, no line in two ways. It also
-counts 28 situations that are easy to miss, such as an inv in the cycle of the last beat of the same
-line; the run on the caches alone fails if one of them never happened. When a program ends, memory and the
-dirty lines together must hold exactly what the program stored.
+Four checkers run with all of them:
+
+- `cache/tb/axi_checker.sv` has the bus rules X1 and X3 to X6 as assertions.
+- `cache/tb/once_checker.sv` compares the bus with what the core asked for: every uncached access exactly
+  once, with its own address, size, lanes and data, and no single beat for a cached one.
+- `tb/bus_checker.sv` checks the core side, as in the tests of the core.
+- `cache/tb/cache_monitor.svh` looks into the caches: rule C1 for every line, clean lines equal to memory, no line
+  in two ways, and the right way replaced. It looks at all lines in every cycle when the caches run alone and in the
+  programs on the small caches, in every 11th cycle of the random programs, every 50th of the other programs, every 997th of the
+  long ones, and once at the end. It also counts 30 situations that are easy to miss, such as an inv in the
+  cycle of the last beat of the same line; the run on the caches alone fails if one of them never happened.
+
+When a program ends, memory and the dirty lines together must hold exactly what the program stored.
 
 The model of the bus memory (`cache/tb/axi_mem.sv`) has a fixed latency or a random one. The random one
-mixes the beats of both IDs, stalls every channel on its own, and samples read data late or early.
+mixes the beats of both IDs, stalls every channel on its own, samples read data late or early, and answers
+good accesses with `OKAY` or `EXOKAY` (X7). For stretches of time its readies wait for the valids, that of the write address
+also for the write data, so a cache that breaks X2 stops for ever. `scripts/comb_paths.py` lists every combinational
+path of the synthesised netlist from an input to an output: the caches have none.
+
+In some runs on the caches alone the memory refuses one line in sixteen. What each fetch has to get then follows from
+the bus and from what the fetch waits for, not from the answer of the data cache.
 
 ## 9. What it costs
 

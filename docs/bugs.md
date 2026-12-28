@@ -266,3 +266,38 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Why it escaped:** the simulator prints "SDF backannotation was successful", and the script took that for the proof that all delays are there. The same line comes,
   without a warning, when a wire in the file ends at a cell that does not exist. Entry 11 is the same mistake with another simulator.
 - **Recorded results:** none existed yet, and the timing analysis does not depend on the simulator.
+
+## 20. After a failed write-back the data cache took the line for clean, and the next fetch ran the old code (2026-12-28, caches)
+
+- **Symptom:** a program stores new code, executes FENCE.I and jumps to it, and the memory refuses the line. The first fetch gets the
+  error, as [cache.md](cache.md) section 3 said. If the core throws that fetch away, because it lies behind a taken jump, or comes back
+  from the trap, the next fetch of the line returns the old instruction without an error, and the core runs it.
+- **Root cause:** `rvp_dcache` cleared the dirty bit when it handed the line to the write unit, not when memory had confirmed the
+  write. The line stayed valid and looked clean, so the next request to clean it was answered at once.
+- **Fix:** a cleaned line stays dirty until the response is good. Every later clean tries again.
+- **Caught by:** both independent reviewers of the caches, from the document, each with a program of their own. Now by the caches alone with `+wberr`
+  ("a clean line differs from memory").
+- **Why it escaped:** entry 22.
+
+## 21. The error of a failed write-back was lost if it came before the data cache got to the waiting fetch (2026-12-28, caches)
+
+- **Symptom:** a dirty line is evicted and the core fetches from it while it is on its way to memory. If the write fails while the
+  data cache is still busy with its own miss, or in the one cycle in which it compares the clean, the fetch gets the old code without an error.
+- **Root cause:** `rvp_dcache` looked at the error only in state WAIT, in the cycle of the response.
+- **Fix:** a flop remembers that the line of the waiting clean could not be written, until the clean is answered.
+- **Caught by:** the same two reviewers, by sweeping the time of the response against that of the fetch. Now by the caches alone with
+  `+wberr` ("error of a fetch"), and the case is one of the counted situations.
+- **Why it escaped:** entry 22.
+
+## 22. The test of failed write-backs could not fail (2026-12-28, caches)
+
+- **Symptom:** the random test on the caches passed with entries 20 and 21 in the design, in every seed, and with all 28 situations met.
+- **Root cause:** two mistakes in the testbench. The memory model answered with an error but wrote the data all the same, so memory never
+  held old code. And the expected error of a fetch was read from the signal of the data cache that the design itself uses,
+  so an error that the design lost was not expected either.
+- **Fix:** the memory does not write what it refuses. Which line was refused is taken from the bus, and what each fetch and load has to get follows
+  from that.
+- **Caught by:** the reviewers, who asked why the test had not found the two bugs. With the fix the old RTL fails.
+- **Why it escaped:** no fault had been seeded into the caches yet. The same readers put in faults of their own and found six more that the tests did not see: a fetch that is
+  never answered while loads go on, an uncached load that is too wide or done twice, a write that waits for a ready, `EXOKAY` taken for an error,
+  and the wrong way replaced. The RTL was right in these points. Each has a check now that fails with the fault.

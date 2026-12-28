@@ -36,7 +36,7 @@ module tb_cached;
   string       hexfile;
   logic [31:0] tohost, iseed;
   int          mode = 0, lat = 1, seed = 1, timeout = 2000000, inject = -1, mon_every = 997;
-  bit          use_lockstep, irq_random, stats, mon_fail = 1'b0;
+  bit          use_lockstep, irq_random, stats, mon_fail = 1'b0, mon_last = 1'b0;
   logic [31:0] gold [0:2*(1<<20)-1];               // what the program has stored, word by word
 
   initial begin
@@ -304,6 +304,14 @@ module tb_cached;
     .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dut.dmem_req_valid && powered), .req_ready_i(dut.dmem_req_ready),
     .req_payload_i({dut.dmem_req_addr, dut.dmem_req_we, dut.dmem_req_strb, dut.dmem_req_wdata}),
     .rsp_valid_i(dut.dmem_rsp_valid), .outstanding_o(dout));
+  once_checker u_once (
+    .clk_i(clk), .rst_ni(rst_n),
+    .i_take_i(dut.imem_req_valid && dut.imem_req_ready), .i_addr_i(dut.imem_req_addr), .i_rsp_i(dut.imem_rsp_valid),
+    .d_take_i(dut.dmem_req_valid && dut.dmem_req_ready), .d_we_i(dut.dmem_req_we), .d_addr_i(dut.dmem_req_addr), .d_strb_i(dut.dmem_req_strb), .d_wdata_i(dut.dmem_req_wdata), .d_rsp_i(dut.dmem_rsp_valid),
+    .ar_take_i(arvalid && arready), .arid_i(arid), .araddr_i(araddr), .arlen_i(arlen), .arsize_i(arsize),
+    .aw_take_i(awvalid && awready), .awaddr_i(awaddr), .awlen_i(awlen), .awsize_i(awsize),
+    .w_take_i(wvalid && wready), .wlast_i(wlast), .wdata_i(wdata), .wstrb_i(wstrb));
+
   logic powered = 1'b0;                              // see tb/tb_top.sv
   always @(posedge clk) powered <= 1'b1;
 
@@ -375,6 +383,8 @@ module tb_cached;
     if (failed || mon_fail) finish_run("TB FAIL checker");
     else if (cycle >= timeout) finish_run("TB FAIL timeout");
     // the store that ends the test has been answered, and no line is on its way to memory
+    // and the lines have been looked at once more
+    else if (done && (drain >= 8) && !mon_last) mon_last = 1'b1;
     else if (done && (drain >= 8) && !mon_out && (dout == 8'd0)) begin
       check_memory();
       if (failed) finish_run("TB FAIL checker");
