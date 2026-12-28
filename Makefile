@@ -15,7 +15,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick ci test quick reproduce
 
 help:
 	@sed -n '3,9p' Makefile | sed 's/^# //'
@@ -128,6 +128,14 @@ tt-rv32e:
 fpga-sim:
 	bash scripts/fpga.sh selftest
 
+# FreeRTOS on the unchanged core (docs/freertos.md). The quick one is a single run of the kernel test in lockstep
+# with Spike. Writes results/freertos/.
+freertos-quick:
+	bash scripts/freertos.sh quick
+
+freertos:
+	bash scripts/freertos.sh all --save
+
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
 # routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
 # them for that simulation.
@@ -166,11 +174,11 @@ faults:
 
 # The hosted runner has no sources of riscv-tests, so the TINY system runs its firmware there only.
 ci: SYSTEM_ARGS = --firmware-only
-ci: lint unit sim system fpga-sim
+ci: lint unit sim system fpga-sim freertos-quick
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression fpga-sim coverage formal synth
+test: env selftest limits formal-smoke paths regression fpga-sim freertos coverage formal synth
 
-reproduce: env selftest formal-smoke paths regression formal synth bench coverage faults tt-template tt-rv32e gds layouts
+reproduce: env selftest formal-smoke paths regression freertos formal synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated, except results/fpga/ (make fpga)"

@@ -101,6 +101,10 @@ def image(program, mhz=0, count=None):
     if not sim.sh([*cc, "-nostartfiles", "-static", *libs, "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments", "-T", FPGA / "sw/fpga.ld",
                    *objects, "-lgcc", "-o", elf], out / "link.log"):
         raise SystemExit(f"fpga.py: linking {program} failed, see {out}/link.log")
+    return ram_image(elf)
+
+
+def ram_image(elf):
     subprocess.run([sim.PREFIX + "objcopy", "-O", "binary", elf, elf.with_suffix(".bin")], check=True)
     data = elf.with_suffix(".bin").read_bytes()
     data += bytes(4 * RAM_WORDS - len(data))

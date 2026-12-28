@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""FreeRTOS on the unchanged core, in simulation (docs/freertos.md).
+
+  freertos.py quick             the kernel test once, in lockstep with Spike; a minute, part of CI
+  freertos.py lockstep [--save] the kernel test on FULL, in lockstep with Spike, with several tick lengths and memory
+                                timings
+  freertos.py fpga [--save]     the kernel test on the FPGA system at the clock of its final build
+  freertos.py faults [--save]   one fault at a time in the port, the timer or the core: which ones the kernel test
+                                notices on its own; the others have to be found by the lockstep checker
+  freertos.py all [--save]      all of them; --save writes results/freertos/
+
+The kernel is used as it is, at the commit in scripts/versions.env
+(scripts/setup.sh freertos). Run through scripts/freertos.sh.
+"""
+import argparse
+import concurrent.futures as cf
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+import provenance
+import sim
+from props import MUTANTS
+
+REPO, SRC = sim.REPO, pathlib.Path(os.environ["RVP_SRC"])
+WORK = pathlib.Path(os.environ["RVP_WORK"]) / "freertos"
+APP, RESULTS = REPO / "sw/freertos", REPO / "results/freertos"
+KERNEL = SRC / "freertos-kernel"
+PORT = "portable/GCC/RISC-V"
+FLAGS = "-O2"
+SOURCES = ("rtl", "sw/freertos", "sw/bench", "scripts/versions.env")
+SOURCES_FPGA = (*SOURCES, "fpga/rtl", "fpga/sw", "fpga/tb")
+sim.RUN_TIMEOUT = 7200
+
+# For each program: name of the run, tick in cycles, memory timing (docs/spec.md section 8.2) and seed. The ticks are
+# short, so that interrupts are frequent; with slow memories they have to be longer, because the kernel needs time too.
+KERNEL_RUNS = [
+    ("zero", 10000, ["+mode=0"], 1),
+    ("zero, short tick", 2000, ["+mode=0"], 1),
+    ("random 1", 10000, ["+mode=1"], 1),
+    ("random 2", 10000, ["+mode=1"], 2),
+    ("random 3", 7919, ["+mode=1"], 3),
+    ("fixed 1+2", 10007, ["+mode=3", "+rdy=1", "+rsp=2"], 1),
+    ("slow data", 20011, ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"], 1),
+    ("slow", 50000, ["+mode=2"], 1),
+]
+RUNS = {"kernel_test": KERNEL_RUNS}
+
+
+def head(what, sources):
+    kernel = re.search(r"tskKERNEL_VERSION_NUMBER\s+\"(\S+)\"", (KERNEL / "include/task.h").read_text()).group(1)
+    return (f"# Written by scripts/freertos.py. {what}\n# FreeRTOS {kernel}, commit {commit(KERNEL)[:12]}; GCC flags {FLAGS}. Simulated, not measured on a board.\n"
+            f"# git ids of the sources: " + ", ".join(f"{p} {provenance.tree(p)}" for p in sources))
+
+
+def commit(path):
+    return subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def save(name, before, what, sources, lines):
+    """Writes a result, unless a source has changed since the run began."""
+    if head(what, sources) != before:
+        raise SystemExit(f"freertos.py: a source changed during the run, {name} is not written")
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / name).write_text(before + "\n" + "\n".join(lines) + "\n", newline="\n")
+
+
+# --- Programs -------------------------------------------------------------------------------------
+def compile_program(name, cpu_hz, heap, board=False, change=None):
+    """Returns the ELF file. board: for the FPGA system. change: (file, old text, new text), a fault."""
+    out = WORK / "sw" / f"{name}_{cpu_hz}{'_board' if board else ''}{'_' + change[0] if change else ''}"
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "src").mkdir(parents=True)
+    # Everything is compiled from copies, so that a fault can be put into any file.
+    files = [*APP.glob("*.[chS]"), *(KERNEL / "include").glob("*.h"), *(KERNEL / PORT).glob("*.[chS]"), KERNEL / "portable/MemMang/heap_4.c",
+             KERNEL / PORT / "chip_specific_extensions/RISCV_MTIME_CLINT_no_extensions/freertos_risc_v_chip_specific_extensions.h",
+             *(KERNEL / f"{m}.c" for m in ("tasks", "queue", "list", "timers", "event_groups", "stream_buffer"))]
+    for f in files:
+        shutil.copy(f, out / "src" / f.name)
+    if change:
+        f = out / "src" / change[1]
+        text = f.read_text()
+        if text.count(change[2]) != 1:
+            raise SystemExit(f"freertos.py: fault {change[0]} does not fit {change[1]} any more")
+        f.write_text(text.replace(change[2], change[3]))
+    start, ld = (REPO / "fpga/sw/start.S", REPO / "fpga/sw/fpga.ld") if board else (REPO / "sw/bench/crt0.S", REPO / "sw/bench/bench.ld")
+    cc = [sim.PREFIX + "gcc", "-march=rv32im_zicsr_zifencei", "-mabi=ilp32", "-mcmodel=medany", "-mno-relax", *FLAGS.split(), "-fno-common",
+          "-ffunction-sections", "-fdata-sections", f"-DCPU_HZ={cpu_hz}", f"-DHEAP_BYTES={heap}", "-I", out / "src", "-I", REPO / "fpga/sw"]
+    c = ["-std=gnu17", "-Wall", "-Wextra", *(["-include", REPO / "fpga/sw/board.h"] if board else [])]
+    names = ["kernel_test.c", "helpers.S"]
+    units = [start, *(out / "src" / f for f in (*names, "platform.c", "heap_4.c", "tasks.c", "queue.c", "list.c", "timers.c", "event_groups.c",
+                                                 "stream_buffer.c", "port.c", "portASM.S"))]
+    objects = []
+    for f in units:
+        o = out / f"{f.stem}.o"
+        own = ["-Werror"] if f.suffix == ".c" and (APP / f.name).exists() else []
+        if not sim.sh([*cc, *(c if f.suffix == ".c" else []), *own, "-c", f, "-o", o], out / f"{f.stem}.log"):
+            raise SystemExit(f"freertos.py: compiling {f.name} failed, see {out}/{f.stem}.log")
+        objects.append(o)
+    elf = out / f"{name}.elf"
+    if not sim.sh([*cc, "-nostartfiles", "-static", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments", "-T", ld,
+                   "-Wl,--defsym=TEXT_ORIGIN=0x80000000", *objects, "-o", elf], out / "link.log"):
+        raise SystemExit(f"freertos.py: linking {name} failed, see {out}/link.log")
+    return elf
+
+
+def program(name, cpu_hz, change=None):
+    return sim.elf_to_hex(compile_program(name, cpu_hz, 16384, change=change))
+
+
+# --- Runs -----------------------------------------------------------------------------------------
+def simulate(exe, hexfile, log, plus, seed=1, timeout=400_000_000):
+    return sim.run("verilator", exe, hexfile, WORK / "log" / f"{log}.log", [*plus, f"+timeout={timeout}"], seed)
+
+
+def said(text):
+    """What the program printed."""
+    return [x for x in text.splitlines() if x.strip() and not re.match(r"^(TB |\$ |- |LOCKSTEP |irq_latency:|COV|ROW)", x)]
+
+
+def passed(r, message):
+    if r.ok and message not in r.text:
+        r.ok, r.note = False, "ended without the message of the program"
+    return r
+
+
+PROGRAMS = {"kernel_test": "kernel test passed"}
+
+
+def quick(args):
+    r = passed(simulate(sim.build_sim("verilator", "full"), program("kernel_test", 10_000_000), "quick", ["+mode=0"]), PROGRAMS["kernel_test"])
+    print("\n".join(said(r.text)))
+    if not r.ok:
+        print(f"FAIL kernel_test: {r.note}\n     log: {r.log}")
+    print(f"freertos: 1 run, {int(not r.ok)} failed, {r.number('records')} instructions compared with Spike, {r.number('interrupts')} interrupts")
+    return int(not r.ok)
+
+
+def lockstep(args):
+    what = "The kernel test on rvp_full_top, every instruction compared with Spike."
+    before = head(what, SOURCES)
+    exe = sim.build_sim("verilator", "full")
+    images = {(name, tick): program(name, tick * 1000) for name, runs in RUNS.items() for tick in {r[1] for r in runs}}
+    jobs = []
+    for name, runs in RUNS.items():
+        for label, tick, plus, seed in runs:
+            log = f"{name}.{re.sub(r'[^a-z0-9]+', '_', label)}"
+            jobs.append((f"{name}/{label}", lambda h=images[name, tick], n=name, a=log, p=plus, s=seed: passed(simulate(exe, h, a, p, s), PROGRAMS[n])))
+    results = {r.name: r for r in sim.run_all(jobs)}
+    lines = []
+    for name, runs in RUNS.items():
+        lines.append(f"{name}:")
+        for label, tick, _, _ in runs:
+            r = results[f"{name}/{label}"]
+            lines.append(f"  {label:18} {tick:6} cycles in a tick: {'passed' if r.ok else 'FAILED'}, {r.number('cycles')} cycles, {r.number('records')} instructions, "
+                         f"{r.number('interrupts')} interrupts, {r.number('traps')} exceptions")
+        lines += ["  what it printed in the first run:", *(f"    {x}" for x in said(results[f"{name}/{runs[0][0]}"].text))]
+    bad = sum(not r.ok for r in results.values())
+    lines.append(f"{len(results)} runs, {bad} failed, {sum(r.number('records') for r in results.values())} instructions compared with Spike, "
+                 f"{sum(r.number('interrupts') for r in results.values())} interrupts")
+    print("\n".join(lines))
+    if args.save and not bad:
+        save("lockstep.txt", before, what, SOURCES, lines)
+    return int(bad > 0)
+
+
+def fpga_image(mhz):
+    """The kernel test as a memory image of the FPGA system, for fpga.py."""
+    import fpga
+    return fpga.ram_image(compile_program("kernel_test", round(mhz * 1e6), 12288, board=True))
+
+
+def on_fpga(args):
+    import fpga
+    what = f"The kernel test on the FPGA system at {fpga.FINAL_MHZ:g} MHz, in Verilator, with a tick of 1 ms; read from the serial line."
+    before = head(what, SOURCES_FPGA)
+    r = fpga.simulate(fpga.build_sim(fpga.FINAL_MHZ), fpga_image(fpga.FINAL_MHZ), "freertos", ["+timeout=100000000"])
+    passed(r, PROGRAMS["kernel_test"])
+    lines = [*said(r.text), f"{'passed' if r.ok else 'FAILED'}, {r.number('cycles')} cycles, {r.number('cycles') / fpga.FINAL_MHZ / 1e6:.3f} s at this clock"]
+    print("\n".join(lines))
+    if not r.ok:
+        print(f"FAIL {r.note}\n     log: {r.log}")
+    elif args.save:
+        save("fpga.txt", before, what, SOURCES_FPGA, lines)
+    return int(not r.ok)
+
+
+# --- Faults ---------------------------------------------------------------------------------------
+# In the software: name, file, what it says, what it says with the fault. Spike would run the same wrong program,
+# so only the test itself can notice these.
+SOFTWARE_FAULTS = [
+    ("register_not_saved", "portContext.h", "    store_x x27, 25 * portWORD_SIZE( sp )\n", ""),
+    ("register_not_restored", "portContext.h", "load_x x7,  5  * portWORD_SIZE( sp )\nload_x x8,", "load_x x8,"),
+    ("nesting_not_restored", "portContext.h", "store_x t0, 0 ( t1 ) ", "nop "),
+    ("mstatus_not_restored", "portContext.h", "csrw mstatus, t3", "nop"),
+    ("ecall_returns_to_itself", "portASM.S", "addi a1, a1, 4 ", "addi a1, a1, 0 "),
+    ("interrupt_skips_one", "portASM.S", "    store_x a1, 0( sp )                 /* Asynchronous", "    addi a1, a1, 4\n    store_x a1, 0( sp )                 /* Asynchronous"),
+    ("tick_not_moved_on", "portASM.S", "        sw a2, 0(a0)  ", "        nop  "),
+    ("compare_high_word", "portASM.S", "        sw a3, 4(a0)  ", "        nop  "),
+    ("deadline_carry", "portASM.S", "add t2, a3, t1 ", "mv t2, a3 "),
+    ("no_interrupt_stack", "portASM.S", "    load_x sp, xISRStackTop             /* Switch to ISR stack. */\n    j handle_interrupt", "    j handle_interrupt"),
+    ("critical_section_open", "portmacro.h", '__asm volatile ( "csrc mstatus, 8" )', "do { } while( 0 )"),
+    ("tick_lost", "portASM.S", "        call xTaskIncrementTick\n        beqz a0, processed_source", "        lw a0, uxTimerIncrementsForOneTick\n        beqz a0, processed_source"),
+]
+# In the hardware: the faults of scripts/props.py in traps, interrupts, CSRs and the timer, and three more of the timer.
+# Two of that group are left out, fence_i_plain and flush_target: they change what FENCE.I does and FreeRTOS has none.
+HARDWARE_FAULTS = {
+    **{n: MUTANTS[n] for n in ("csr_no_hold", "csr_hold_short", "csr_new_value", "csr_clear", "trap_mpie", "mret_mie", "irq_mepc", "irq_cause_late",
+                               "irq_executes", "irq_no_flush", "irq_priority", "soft_lost")},
+    "timer_equal_only": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q == mtimecmp_q);"),
+    "timer_low_word_only": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q[15:0] >= mtimecmp_q[15:0]);"),
+    "soft_never_cleared": ("rvp_timer", "msip_d = req_wdata_i[0];", "msip_d = 1'b1;"),
+}
+
+
+def hardware(name):
+    """A simulator of the core with one fault. Every fault has directories of its own."""
+    module, old, new = HARDWARE_FAULTS[name][:3]
+    d = WORK / "faults" / name
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(REPO / "rtl", d / "rtl")
+    f = d / "rtl" / f"{module}.sv"
+    code = f.read_text(encoding="utf-8")
+    if code.count(old) != 1:
+        raise SystemExit(f"freertos.py: fault {name} does not fit {f.name} any more")
+    f.write_text(code.replace(old, new), encoding="utf-8")
+    r = subprocess.run(["bash", REPO / "scripts/sim.sh", "build", "full"], env={**os.environ, "RVP_RTL_DIR": str(d / "rtl"), "RVP_WORK": str(d)},
+                       capture_output=True, text=True)
+    exe = d / "sim/build/verilator_full/sim"
+    if r.returncode or not exe.exists():
+        raise SystemExit(f"freertos.py: building with the fault {name} failed\n{r.stdout}{r.stderr}")
+    return exe
+
+
+def how(r):
+    """What went wrong, in the words of the program or of the test bench. The first value says whether the program
+    noticed it: a message of its own, or no end at all."""
+    m = re.search(r"^.*FAILED.*$", r.text, re.M)
+    if m:
+        return True, m.group(0).strip()[:90]
+    if re.search(r"^TB FAIL timeout", r.text, re.M):
+        return True, "never ends"
+    m = re.search(r"LOCKSTEP MISMATCH.*|TB (?:ERROR|FAIL).*", r.text)
+    return False, re.sub(r" +", " ", m.group(0).strip())[:90] if m else r.note[:90]
+
+
+def faults(args):
+    what = "The kernel test with one fault at a time, first without the lockstep checker and the assertions, then with them."
+    before = head(what, SOURCES)
+    good = sim.build_sim("verilator", "full")
+    hexfile = program("kernel_test", 10_000_000)
+    alone_plus = ["+mode=0", "+nolockstep", "+verilator+noassert"]
+    clean = passed(simulate(good, hexfile, "no_fault", alone_plus), PROGRAMS["kernel_test"])
+    if not clean.ok:
+        raise SystemExit("freertos.py: the kernel test fails without a fault")
+    limit = 3 * clean.number("cycles")
+
+    def one(job):
+        name, fault = job
+        exe, image = (good, program("kernel_test", 10_000_000, fault)) if fault else (hardware(name), hexfile)
+        alone = passed(simulate(exe, image, f"fault_{name}", alone_plus, timeout=limit), PROGRAMS["kernel_test"])
+        by_program, text = how(alone) if not alone.ok else (False, "")
+        if by_program:
+            return name, fault, "program", text
+        if not fault:                               # the lockstep checker cannot see a fault of the software
+            spike = simulate(exe, image, f"fault_{name}_lockstep", ["+mode=0"], timeout=limit)
+            if not spike.ok:
+                return name, fault, "checkers", how(spike)[1]
+        return name, fault, None, "MISSED"
+    jobs = [(f[0], f) for f in SOFTWARE_FAULTS] + [(n, None) for n in HARDWARE_FAULTS]
+    with cf.ThreadPoolExecutor(max(1, sim.JOBS // 2)) as pool:
+        found = list(pool.map(one, jobs))
+    lines = [f"  {'software' if fault else 'hardware'}  {name:24} {f'noticed by the {by}: {text}' if by else text}" for name, fault, by, text in found]
+    count = {k: sum(by == k for _, _, by, _ in found) for k in ("program", "checkers", None)}
+    lines.append(f"{len(found)} faults: {count['program']} noticed by the program alone, {count['checkers']} only by the lockstep checker and the "
+                 f"assertions, {count[None]} missed")
+    print("\n".join(lines))
+    if args.save and not count[None]:
+        save("faults.txt", before, what, SOURCES, lines)
+    return int(count[None] > 0)
+
+
+def everything(args):
+    return max(f(args) for f in (lockstep, on_fpga, faults))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = {"quick": quick, "lockstep": lockstep, "fpga": on_fpga, "faults": faults, "all": everything}
+    ap.add_argument("what", choices=list(commands))
+    ap.add_argument("--save", action="store_true")
+    args = ap.parse_args()
+    return commands[args.what](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
