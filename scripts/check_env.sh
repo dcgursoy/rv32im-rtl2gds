@@ -83,6 +83,8 @@ src riscv-test-env   riscv-tests/env  "${RISCV_TEST_ENV_COMMIT:-unset}"
 src tt-support-tools tt-support-tools "${TT_TOOLS_COMMIT:-unset}"
 src tt-template      ttihp-verilog-template "${TT_TEMPLATE_COMMIT:-unset}"
 src coremark         coremark         "${COREMARK_COMMIT:-unset}"
+src freertos-kernel  freertos-kernel  "${FREERTOS_KERNEL_COMMIT:-unset}"
+src freertos-demo    freertos-demo    "${FREERTOS_DEMO_COMMIT:-unset}"
 # Dhrystone is not a git checkout: it is extracted from the netlib archive, checked by hash.
 row dhrystone-archive    "^${DHRYSTONE_SHA256:-unset}\$" bash -c 'sha256sum "$RVP_TOOLS/dl/dhry-c.shar" | cut -d" " -f1'
 row dhrystone-files      '^3$' bash -c 'ls "$RVP_SRC/dhrystone"/dhry.h "$RVP_SRC/dhrystone"/dhry_1.c "$RVP_SRC/dhrystone"/dhry_2.c 2>/dev/null | wc -l'

@@ -23,7 +23,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=versions.env
 . "$HERE/versions.env"
 
-STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources tests venv act tt check)
+STAGES=(apt nix librelane pdk verilator iverilog osscad gcc spike sail sources tests freertos venv act tt check)
 STAMPS="$RVP_TOOLS/.stamps"
 LOGS="$RVP_WORK/logs/setup"
 DL="$RVP_TOOLS/dl"
@@ -210,6 +210,21 @@ stage_tests() {
     || die "riscv-tests/env is not at $RISCV_TEST_ENV_COMMIT"
 }
 
+stage_freertos() {
+  # The kernel, and of the large distribution only the standard test tasks.
+  clone_at https://github.com/FreeRTOS/FreeRTOS-Kernel "$RVP_SRC/freertos-kernel" "$FREERTOS_KERNEL_COMMIT"
+  local demo="$RVP_SRC/freertos-demo"
+  if [[ ! -d "$demo/.git" ]]; then
+    git init -q "$demo"
+    git -C "$demo" remote add origin https://github.com/FreeRTOS/FreeRTOS
+    git -C "$demo" config remote.origin.promisor true
+    git -C "$demo" config remote.origin.partialclonefilter blob:none
+    git -C "$demo" sparse-checkout set --no-cone /FreeRTOS/Demo/Common/Minimal/ /FreeRTOS/Demo/Common/include/
+  fi
+  clone_at https://github.com/FreeRTOS/FreeRTOS "$demo" "$FREERTOS_DEMO_COMMIT"
+  ls "$demo/FreeRTOS/Demo/Common"
+}
+
 stage_venv() {
   python3 -m venv "$RVP_TOOLS/venv"
   "$RVP_TOOLS/venv/bin/pip" install --quiet --upgrade pip
@@ -266,6 +281,7 @@ stamp_name() {  # the stamp changes when the pinned version changes, so a new pi
     sail)       echo "sail-$SAIL_SHA256" ;;
     sources)    echo "sources-${RISCV_FORMAL_COMMIT:0:12}-${ARCH_TEST_COMMIT:0:12}-${ARCH_TEST_ACT3_COMMIT:0:12}-${COREMARK_COMMIT:0:12}-${DHRYSTONE_SHA256:0:12}" ;;
     tests)      echo "tests-${RISCV_TESTS_COMMIT:0:12}-${RISCV_TEST_ENV_COMMIT:0:12}" ;;
+    freertos)   echo "freertos-${FREERTOS_KERNEL_COMMIT:0:12}-${FREERTOS_DEMO_COMMIT:0:12}" ;;
     venv)       echo "venv-$(sha256sum "$HERE/requirements.txt" | cut -c1-16)" ;;
     act)        echo "act-${ARCH_TEST_COMMIT:0:12}-$UV_VERSION" ;;
     tt)         echo "tt-${TT_LIBRELANE_COMMIT:0:12}-${TT_TOOLS_COMMIT:0:12}-${TT_TEMPLATE_COMMIT:0:12}" ;;
