@@ -1,6 +1,6 @@
 # Interview notes
 
-The main design tradeoffs, then twenty-one questions a reviewer is likely to ask, with short answers and
+The main design tradeoffs, then twenty-two questions a reviewer is likely to ask, with short answers and
 the place where the detail or the evidence is. Section numbers without a file name are those of
 [spec.md](spec.md). Every number comes from `results/` or from the document named next to it.
 
@@ -333,6 +333,21 @@ Three things in it are worth telling:
   RAM. 60 to 84 % of the delay is wires. At 107.5 MHz the shifter, the multiplier and the branch are within 0.03 ns of each other, so one more
   register in one of them would not raise the clock much.
 
+### 22. Does it run an operating system?
+
+FreeRTOS, in simulation, with the kernel and its official RISC-V port as they are and no change to the RTL ([freertos.md](freertos.md)). It is a real test of the
+privileged part, because the kernel uses it all the time: a timer interrupt for the tick, `ECALL` when a task gives the processor away, `mstatus` for critical sections, `MRET` into
+another task than the one that was interrupted.
+
+- **How it is tested.** 24 modules of the standard test tasks of FreeRTOS run at the same time and check themselves, 77 tasks in all. A program of this project aims at what they do not ask for:
+  it moves the tick cycle by cycle over a task switch and over a semaphore, so that the interrupt comes in every cycle on the way through the kernel, and it lets two interrupts collide.
+  Both run in lockstep with Spike.
+- **How I know that it can fail.** 33 faults, one at a time, in the port, the core and the timer. The kernel test notices 23 alone, the checkers around it 6 more. 4 only the formal
+  properties find, for example a tick that is one cycle late. The test does not measure that finely. The standard tasks were not run with faults.
+- **What a switch costs.** 231 cycles from task to task, 62 of them for the 62 words that are saved and restored. The rest is the trap itself, the CSR instructions
+  and the work of the kernel. 56 of the 62 words are registers, so a second register set in hardware could save about a quarter of a switch. I have not built one.
+- **What it does not show.** No nested interrupts, because the port does not have them, no user mode or memory protection, because the core does not, and no board yet.
+
 ## Numbers to know
 
 | | |
@@ -344,8 +359,9 @@ Three things in it are worth telling:
 | Dhrystone | 1.21 and 1.23 DMIPS/MHz |
 | Timing changes | 22.28 to 17.70 ns in the 17 ns set, 19.23 to 15.94 in the 16 ns set (medians of five layouts), at the same number of cycles. After the multiplier alone it was 18.40 and 16.45 |
 | FPGA (Arty A7-35T), not run on a board | 107.5 MHz after place and route in Vivado, 110 MHz misses by 0.006 ns; 3,497 LUTs, 2,182 flops, 32 block RAMs with memory and serial port; CoreMark 254.7 iterations per second, simulated |
+| FreeRTOS V11.3.3, simulated | task switch 231 cycles, tick to the woken task 415 to 423, both with a one-cycle memory; 221.9 million instructions in lockstep |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
-| Lockstep with Spike | 34 million instructions over all configurations, no difference left |
+| Lockstep with Spike | 34 million instructions over all configurations, FreeRTOS not counted; no difference left |
 | riscv-formal | 191 bounded checks over three configurations, 69 of them on RV32IM, all pass |
 | Seeded faults | 65 for the properties, all found; 19 of them for each other layer on its own, none missed by all |
 

@@ -17,6 +17,7 @@ reading the conversation that produced the work so far.
 | M6 FULL GDS | **Done, except for one exit criterion.** Spec section 12 asks for at least three counted timing changes; two meet the rule of section 9.1. The reported layout is on the final RTL, asked for 16 ns, and clean at nine corners: no DRC, LVS, antenna, setup, hold, slew or capacitance violation. The slowest path needs 15.82 ns; five equivalent layouts need 15.81 to 16.28 ns, so there is no margin. The netlist is proven equivalent to the RTL and simulated, CoreMark included. Seven timing changes were made and measured with clusters at three clocks. Two meet the rule in full (M and I: separate ranges at 17 ns and a slowest path with fewer cells). F has separate ranges at 17 ns but no shorter path after routing, so it does not count. | `docs/physical.md`, `results/full/` |
 | M7 TINY GDS | **Done.** With the final RTL and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge found one major gap; it is fixed (`docs/bugs.md`, entry 12), and the results are recorded again on the new RTL (the comparison layouts of FULL, which does not contain the bridge, keep the older id). Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
 | After the end: the FPGA system | **Built and simulated, not run on a board** (there is none yet). 107.5 MHz on the Arty A7-35T; self-test, 13 seeded faults, CoreMark over the serial line, and the routed netlist with its delays. Next with a board: "On a board" in `fpga/README.md`. | `fpga/README.md`, `results/fpga/` |
+| After the end: FreeRTOS | **Done, in simulation.** V11.3.3 with its official port on the unchanged `rvp_full_top`: a kernel test of the project and 24 standard test modules in lockstep with Spike, 33 seeded faults, and the kernel test on the FPGA system at 107.5 MHz. | `docs/freertos.md`, `results/freertos/` |
 | M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
 
 **The project is finished (2026-12-27): every milestone of spec section 12 is done, with one exit criterion of M6 not met as it is worded** (two
@@ -77,6 +78,8 @@ project does not claim.
 | 2026-12-27 | Vivado is called from the script and is not part of `scripts/setup.sh` or of CI | It is not open source, takes tens of gigabytes, and was already installed here; the self-test in simulation needs only the open tools and runs in CI |
 | 2026-12-27 | The clock sweep has one layout for each clock | Vivado gives the same layout for the same input, so there is no scatter to measure without changing something; the table shows ten clocks side by side instead |
 | 2026-12-28 | The routed netlist is simulated with explicit elements for wires into bus pins and for carry chains | Vivado's simulator reads these delays and uses others or none, and it checks one bit of a bus only (`docs/bugs.md`, entry 19). Leaving out its messages would have been a waiver |
+| 2026-12-28 | FreeRTOS: the kernel, the port and the standard test tasks are fetched at pinned commits and never changed; faults go into copies | Then "runs FreeRTOS" means the original. A changed kernel would test itself |
+| 2026-12-28 | Three rounds of 3,000 ticks for the standard test tasks, and a longer tick with wait states | Measured: the slowest module needs up to 24 million cycles for its first pass, and some show an error only one or two questions later. With less time modules report no progress although nothing is wrong |
 
 ## What rev 0.2 changed in the design (see spec section 16 for the full list)
 
@@ -189,10 +192,10 @@ random programs through the models without finding an architectural error. What 
 4. `make test` takes a few hours. `make reproduce` also builds every comparison layout and takes days on one machine;
    the workflow `batch.yml` spreads the layouts over hosted runners. `make fpga` makes `results/fpga/` again; it is not part of `make reproduce`, needs Vivado and
    takes about ten hours.
-5. Results in `results/`, except `results/fpga/`, are made from a clean clone, so that no uncommitted file can be in them:
+5. Results in `results/`, except `results/fpga/` and `results/freertos/`, are made from a clean clone, so that no uncommitted file can be in them:
    `git clone . ~/work/rv32im-rtl2gds/clean`, then the scripts with `--save` and
    `RVP_WORK=~/work/rv32im-rtl2gds/cleanwork`, then the files are copied back.
-   The FPGA results are made in the working tree. Each file names the git ids of the design, test bench and program sources that it was built from, and these have to be those
+   The FPGA and FreeRTOS results are made in the working tree. Each file names the git ids of the design, test bench and program sources that it was built from, and these have to be those
    of the commit (`git rev-parse --short=12 COMMIT:fpga/rtl` and so on).
 
 ## Working rules (from the project brief)

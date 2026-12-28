@@ -35,6 +35,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | FULL, power | 14.9 mW on CoreMark at 16 ns, 1.80 V, 25 °C | [`full/final/power.txt`](results/full/final/power.txt) |
 | Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
+| FreeRTOS V11.3.3, simulated | runs on the unchanged core: 24 of its standard test modules at once and a kernel test of this project, in lockstep with Spike; a task switch takes 231 cycles | [`freertos/`](results/freertos) |
 | FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
 The benchmarks are simulated with a memory that answers in one cycle.
@@ -54,7 +55,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 ## What was checked, and what was not
 
 - **Lockstep.** The retired instructions are compared with Spike one by one: directed tests for each row of the hazard table, random programs with
-  several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 34 million instructions over all configurations, no difference left.
+  several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 34 million instructions over all configurations, no difference left (FreeRTOS, below, not counted).
   Nine tests of CSRs in which the specification differs from Spike by design run without it and check themselves.
 - **Proven, without a bound.** Forwarding, holds, flushes, traps, the CSRs, the bus protocol, the interrupt latency and that the core never
   stops, by induction, partly under stated assumptions on the memories; the bound on the latency also assumes that no multiply or divide is running. So is the effect of every
@@ -63,6 +64,8 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 - **Bounded.** 191 riscv-formal checks over three configurations, 69 of them on RV32IM, each with its depth.
 - **The checks themselves.** 65 faults put into the RTL are all found by the property group meant for them, by its own statements. 19 of them were also given to
   each other layer on its own: the directed tests and the random programs find all 19, riscv-formal 11.
+- **An operating system.** FreeRTOS with its official port, both unmodified: 221.9 million instructions compared with Spike in ten runs with different tick lengths and memory timings, no difference.
+  Of 33 faults put into the port, the core and the timer, the kernel test notices 23 on its own ([docs/freertos.md](docs/freertos.md)).
 - **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
   in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
 - **The netlist** of FULL is proven equivalent to the RTL and simulated, that of TINY simulated, both with the pins of the RTL in every cycle when
@@ -100,8 +103,9 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 | [results/full/final/](results/full/final) | The reports of the final layout, and its GDS |
 | [docs/tiny.md](docs/tiny.md), [docs/bridge.md](docs/bridge.md) | The TINY layout and its serial-memory bridge |
 | [fpga/](fpga) | The FULL macro on an Artix-7 board: system, self-test, builds, and what to do with a board |
+| [docs/freertos.md](docs/freertos.md) | FreeRTOS on the core: what the port needs, what is tested, what it costs, and the limits |
 | [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
-| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-one questions with answers |
+| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-two questions with answers |
 | [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |
 
 ## Running it

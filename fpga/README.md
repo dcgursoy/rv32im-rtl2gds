@@ -74,8 +74,8 @@ Vivado's own checks leave no error and these warnings, in the [reports of the bu
 
 ## Commands
 
-They run in Ubuntu 24.04, here under WSL. A build needs the RISC-V compiler and, for CoreMark, its sources; `make fpga` and `make fpga-sim` also need Verilator.
-`bash scripts/setup.sh apt gcc verilator sources` installs them. Loading the ready `selftest.bit` needs only Vivado.
+They run in Ubuntu 24.04, here under WSL. A build needs the RISC-V compiler and, for CoreMark and FreeRTOS, their sources; `make fpga` and `make fpga-sim` also need Verilator.
+`bash scripts/setup.sh apt gcc verilator sources freertos` installs them. Loading the ready `selftest.bit` needs only Vivado.
 
 | | |
 |---|---|
@@ -103,5 +103,8 @@ Nobody has done this yet. The steps follow from the design and from Digilent's d
    one means running, the second passed, the third failed, and only one is on at a time. If the first one stays on, the program hangs.
 4. `bash scripts/fpga.sh run arty_a7_35 coremark 107.5`, and load the `rvp.bit` that it names. CoreMark prints a line at once and the result after about
    eleven seconds. Here the second LED only means that the program has ended: a valid run prints "Correct operation validated".
+
+5. `bash scripts/fpga.sh run arty_a7_35 freertos 107.5` builds the FreeRTOS kernel test ([docs/freertos.md](../docs/freertos.md)). It takes about half a second and prints
+   what a task switch costs and `kernel test passed`. In simulation it has done that on this system. A build with an earlier version of the test met the timing; it has not run on a board, and its reports are not among the results.
 
 The reset button is the one marked RESET on the Arty and CPU RESET on the Nexys.
