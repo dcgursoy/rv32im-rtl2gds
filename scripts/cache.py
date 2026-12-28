@@ -372,11 +372,11 @@ def fpga_builds(args):
     head = header("rvp_cached_top placed and routed by Vivado, out of context, once at each clock.")
 
     def one(mhz):
-        out = fpga.vivado_work().parent / "rvp-cache" / f"{mhz:g}"
+        out = fpga.vivado_work().parent / "rvp-cache" / f"{WORK.parent.name}_{mhz:g}"
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
         ok = sim.sh(fpga.vivado("vivado", "-mode", "batch", "-nojournal", "-log", "vivado.log", "-source", fpga.place(REPO / "cache/fpga.tcl"),
-                                "-tclargs", "period", f"{1000 / mhz:.3f}", "out", fpga.place(out)), out / "console.log", timeout=7200, cwd=out)
+                                "-tclargs", "period", f"{1000 / mhz:.3f}", "out", fpga.place(out), "cache", fpga.place(RTL_DIR)), out / "console.log", timeout=7200, cwd=out)
         if not ok or "BUILD DONE" not in (out / "console.log").read_text(errors="replace"):
             raise SystemExit(f"cache.py: the build at {mhz:g} MHz failed, see {out}/console.log")
         s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
@@ -397,7 +397,7 @@ def fpga_builds(args):
         lines += ["", f"Size at {best[-1]['mhz']:g} MHz (LUTs, of them as memory, flops, 36 Kbit and 18 Kbit block RAMs):"]
         for row in best[-1]["table"].splitlines():
             c = [x.strip() for x in row.split("|")]
-            if len(c) > 9 and c[3].isdigit() and row.startswith("| ") and len(row) - len(row[1:].lstrip()) <= 7:
+            if len(c) > 9 and c[3].isdigit() and len(row[1:]) - len(row[1:].lstrip()) <= 5 and not c[1].startswith("("):
                 lines.append(f"  {row[2:].split('|')[0].rstrip():32} {c[3]:>6} {c[5]:>6} {c[7]:>6} {c[8]:>4} {c[9]:>4}")
     return save(args, "fpga.txt", head, lines, 0)
 

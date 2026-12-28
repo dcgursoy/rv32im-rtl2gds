@@ -1,14 +1,16 @@
 # Places and routes rvp_cached_top on its own ("out of context": no pins, no board) with Vivado, to see what the
 # caches cost on an FPGA and how fast the path through them is.
 #
-#   vivado -mode batch -source cache/fpga.tcl -tclargs period NS out DIR part PART
+#   vivado -mode batch -source cache/fpga.tcl -tclargs period NS out DIR part PART cache DIR
+#
+# cache is the directory with the RTL of the caches, cache/rtl unless a changed copy is to be tried.
 #
 # The directives are those of fpga/build.tcl. What is timed is every path from flop or memory to flop or memory;
 # the pins have no constraint. It ends with summary.txt in the output directory. A run that misses its clock is
 # a result like any other.
 
 set repo [file dirname [file dirname [file normalize [info script]]]]
-array set opt {part xc7a35ticsg324-1L threads 4}
+array set opt [list part xc7a35ticsg324-1L threads 4 cache $repo/cache/rtl]
 array set opt $argv
 set out [file normalize $opt(out)]
 file mkdir $out
@@ -19,7 +21,7 @@ proc fail {text} { puts "BUILD ERROR: $text"; exit 1 }
 # Copied first: Vivado takes a path with a space in it for two files.
 file mkdir src
 foreach m {pkg alu decode regfile fetch muldiv csr core timer rst_sync sync2 full_top} { lappend files $repo/rtl/rvp_$m.sv }
-foreach m {cache_ram icache dcache axi_rd axi_wr cache_sys cached_top} { lappend files $repo/cache/rtl/rvp_$m.sv }
+foreach m {cache_ram icache dcache axi_rd axi_wr cache_sys cached_top} { lappend files $opt(cache)/rvp_$m.sv }
 foreach f $files {
   file copy -force $f src/[file tail $f]
   read_verilog -sv src/[file tail $f]
