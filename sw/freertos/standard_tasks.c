@@ -32,9 +32,10 @@
 
 /* Ticks from one question to the next, and how many times all modules have to answer that they are fine. The longest
    pass through a module's tests takes about 2,100 ticks. MessageBufferDemo depends on processor time instead: its
-   first pass needs up to 24 million cycles with one-cycle memories. */
+   first pass needs up to 24 million cycles with one-cycle memories. Some modules show an error or a stall only at the
+   question after the next one, so there have to be three. */
 #define ROUND_TICKS 3000
-#define ROUNDS 2
+#define ROUNDS 3
 
 static void start_timers(void)          { vStartTimerDemoTask(50); }
 static BaseType_t timers_fine(void)     { return xAreTimerDemoTasksStillRunning(ROUND_TICKS); }
