@@ -18,8 +18,10 @@ Vivado is not among the tools that scripts/setup.sh installs. VIVADO names its p
 Windows one of the version in fpga/README.md, called from WSL. Run through scripts/fpga.sh.
 """
 import argparse
+import collections
 import concurrent.futures as cf
 import fractions
+import hashlib
 import os
 import pathlib
 import re
@@ -32,12 +34,17 @@ import time
 import provenance
 import sim
 
+sys.path.insert(0, str(sim.REPO / "fpga/tb"))
+import explicit_delays          # noqa: E402
+
 REPO, SRC = sim.REPO, pathlib.Path(os.environ["RVP_SRC"])
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "fpga"
 FPGA, RESULTS = REPO / "fpga", REPO / "results/fpga"
 VIVADO = os.environ.get("VIVADO", "/mnt/c/AMDDesignTools/2025.2.1/Vivado/bin/vivado.bat")
 BOARD = "arty_a7_35"
-SWEEPS = {"arty_a7_35": [75, 90, 92.5, 95, 97.5, 100], "nexys_a7_100": [90, 95, 100]}      # MHz
+SWEEPS = {"arty_a7_35": [75, 90, 92.5, 95, 97.5, 100, 102.5, 105, 107.5, 110], "nexys_a7_100": [90, 100, 105, 107.5]}      # MHz
+FINAL_MHZ = 107.5               # the highest clock of the sweep on BOARD that meets timing
+CONTROL_NS = 8.0                # period of the 10 ns oscillator in the run that has to fail
 VIVADO_JOBS = int(os.environ.get("RVP_VIVADO_JOBS", "1"))      # each takes about 2 GB
 RAM_WORDS = 32768
 # What the results in results/fpga/ are built from (and nothing else in fpga/: the README quotes them).
@@ -305,14 +312,30 @@ def vivado(tool, *args):
 image_lock = threading.Lock()
 
 
+def build_inputs(board, words, *settings):
+    """A hash of everything that a build reads. Vivado gives the same layout for the same input."""
+    names = [FPGA / "build.tcl", FPGA / "boards" / f"{board}.xdc", FPGA / "boards/timing.xdc", *RTL, *RTL_FPGA, FPGA / "rtl/rvp_fpga_top.sv"]
+    text = f"{VIVADO} {settings} " + "".join(hashlib.sha256(data).hexdigest() for data in [*(f.read_bytes() for f in names), words])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def implement(board, program, mhz, netlist=False, threads=4):
-    """One run from the sources to the bitstream. Returns its directory and its summary."""
+    """One run from the sources to the bitstream, or the finished run if there is one with the same inputs.
+    Returns its directory and its summary."""
     mult8, div8 = clock(mhz)
     out = vivado_work() / f"{board}_{program}_{mhz:g}"
+    with image_lock:                    # builds at two clocks can share an image
+        words = image(program, mhz).read_bytes()
+    inputs = build_inputs(board, words, mult8, div8, threads)
+    done = out / "inputs.txt"           # written last
+    if done.exists() and done.read_text() == inputs and (not netlist or (out / "netlist.v").exists()):
+        s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
+        print(f"{out.name}: the finished run with the same inputs, {'met' if s['met'] == '1' else 'MISSED'}, setup {s['setup_slack_ns']} ns", flush=True)
+        return out, s
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
-    with image_lock:                    # builds at two clocks can share an image
-        hexfile = shutil.copy(image(program, mhz), out / "image.hex")
+    hexfile = out / "image.hex"
+    hexfile.write_bytes(words)
     start = time.time()
     ok = sim.sh(vivado("vivado", "-mode", "batch", "-nojournal", "-log", "vivado.log", "-source", place(FPGA / "build.tcl"), "-tclargs", "board", board,
                  "hex", place(hexfile), "out", place(out), "mult8", mult8, "div8", div8, "netlist", int(netlist), "threads", threads),
@@ -324,6 +347,7 @@ def implement(board, program, mhz, netlist=False, threads=4):
     s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
     print(f"{out.name}: {'met' if s['met'] == '1' else 'MISSED'}, setup {s['setup_slack_ns']} ns, hold {s['hold_slack_ns']} ns, "
           f"{s['luts']} LUTs, {s['flops']} flops [{time.time() - start:.0f} s]", flush=True)
+    done.write_text(inputs)
     return out, s
 
 
@@ -332,16 +356,19 @@ def sweep(args):
     sources = source_ids()
     with cf.ThreadPoolExecutor(VIVADO_JOBS) as pool:
         runs = [s for _, s in pool.map(lambda f: implement(args.board, "coremark", f), sorted(args.mhz))]
-    lines = [f"{'MHz':>6} {'timing':7} {'setup':>7} {'hold':>7} {'pulse':>7} {'path':>7} {'logic':>7} levels  slowest path (setup, hold, pulse, path and its logic part in ns)"]
+    lines = [f"{'MHz':>6} {'timing':7} {'setup':>7} {'hold':>7} {'pulse':>7} {'LUTs':>5} {'flops':>5} {'path':>7} {'logic':>7} levels  slowest path (setup, hold, pulse, path and its logic part in ns)"]
     for s in runs:
         lines.append(f"{float(s['clock_mhz']):6g} {'met' if s['met'] == '1' else 'MISSED':7} {s['setup_slack_ns']:>7} {s['hold_slack_ns']:>7} {s['pulse_width_slack_ns']:>7} "
+                     f"{s['luts'].split()[0]:>5} {s['flops'].split()[0]:>5} "
                      f"{s['slowest_path_ns']:>7} {s['slowest_path_logic_ns']:>7} {s['slowest_path_levels']:>6}  {s['slowest_path_from']} to {s['slowest_path_to']}")
-    lines.append("size at " + "; ".join(f"{float(s['clock_mhz']):g} MHz: {s['luts']} LUTs, {s['flops']} flops, {s['bram36']} block RAMs, {s['dsp']} DSPs"
-                                       for s in (runs[0], runs[-1])))
-    met = [float(s["clock_mhz"]) for s in runs if s["met"] == "1"]
-    above = [float(s["clock_mhz"]) for s in runs if s["met"] != "1" and met and float(s["clock_mhz"]) > max(met)]
-    lines.append((f"highest of these clocks that meets timing: {max(met):g} MHz, " + (f"next one tried: {min(above):g} MHz, missed" if above else "no higher one was tried"))
-                 if met else "none of these clocks meets timing")
+    met = [s for s in runs if s["met"] == "1"]
+    if met:
+        best = met[-1]
+        above = [float(s["clock_mhz"]) for s in runs if float(s["clock_mhz"]) > float(best["clock_mhz"])]
+        lines += [f"highest of these clocks that meets timing: {float(best['clock_mhz']):g} MHz, " + (f"next one tried: {above[0]:g} MHz, missed" if above else "no higher one was tried"),
+                  f"its size: {best['luts']} LUTs, {best['flops']} flops, {best['bram36']} block RAMs, {best['dsp']} DSPs"]
+    else:
+        lines.append("none of these clocks meets timing")
     print("\n".join(lines))
     if args.save:
         write_result(RESULTS / f"{args.board}.txt",
@@ -351,43 +378,64 @@ def sweep(args):
     return 0
 
 
-def timing_simulation(out, corner):
-    """The routed netlist with its delays in Vivado's simulator, until the program ends."""
-    run = out / f"sim_{corner}"
+def timing_simulation(out, corner, half=5.0, limit_us=0):
+    """The routed netlist with its delays in Vivado's simulator, until the program ends or, if limit_us is given, until then.
+    half is half the period of the board's oscillator in ns.
+    Returns what is wrong (nothing if the program passed), the output, the timing violations at bus pins of block RAMs by pin,
+    those of all other checks (model, cell, time), and what the conversion of the netlist treated."""
+    run = out / (f"sim_{corner}" if half == 5.0 else f"sim_{corner}_half{half:g}")
     shutil.rmtree(run, ignore_errors=True)
     run.mkdir()
     glbl = pathlib.Path(VIVADO).parents[2] / "data/verilog/src/glbl.v"
-    for f in (glbl, FPGA / "tb/uart_monitor.sv", FPGA / "tb/tb_fpga_top.sv"):
+    benches = [f"{m}.sv" for m in ("rvp_bus_pins", "rvp_carry4", "uart_monitor", "tb_fpga_top")]
+    for f in (glbl, *(FPGA / "tb" / b for b in benches)):
         shutil.copy(f, run / f.name)
+    netlist, sdf, treated = explicit_delays.convert((out / "netlist.v").read_text(), (out / f"netlist_{corner}.sdf").read_text(), corner == "slow")
+    (run / "netlist.v").write_text(netlist)
+    (run / "netlist.sdf").write_text(sdf)
     delay = "max" if corner == "slow" else "min"
     # In a file, because a Windows .bat file takes the "=" on its command line for a space.
-    (run / "xelab.opt").write_text(f"-L simprims_ver -{delay}delay -sdf{delay} /tb_fpga_top/dut=../netlist_{corner}.sdf\n"
-                                   "-transport_int_delays -pulse_r 0 -pulse_int_r 0 -s routed\n")
-    steps = [("xvlog", "../netlist.v", "glbl.v"), ("xvlog", "-sv", "uart_monitor.sv", "tb_fpga_top.sv"),
-             ("xelab", "-f", "xelab.opt", "tb_fpga_top", "glbl"),
-             ("xsim", "routed", "-runall")]
+    # The pulse options are those of Vivado's own simulations with delays. Without the two "_e" ones the simulator
+    # turns short pulses into unknown values.
+    (run / "xelab.opt").write_text(f"-L simprims_ver -{delay}delay -sdf{delay} /tb_fpga_top/dut=netlist.sdf\n"
+                                   "-transport_int_delays -pulse_r 0 -pulse_int_r 0 -pulse_e 0 -pulse_int_e 0 -s routed\n")
+    (run / "xsim.opt").write_text(f"-runall -testplusarg half={half} -testplusarg limit_us={limit_us}\n")
+    steps = [("xvlog", "netlist.v", "glbl.v"), ("xvlog", "-sv", *benches), ("xelab", "-f", "xelab.opt", "tb_fpga_top", "glbl"),
+             ("xsim", "routed", "-file", "xsim.opt")]
     text, start = "", time.time()
     for i, (tool, *rest) in enumerate(steps):
         log = run / f"step{i}_{tool}.log"
-        ok = sim.sh(vivado(tool, *rest), log, timeout=5400, cwd=run)
+        ok = sim.sh(vivado(tool, *rest), log, timeout=36000, cwd=run)
         text = log.read_text(errors="replace")
         if not ok or re.search(r"^ERROR", text, re.M):
             raise SystemExit(f"fpga.py: {tool} failed, see {log}")
-        if tool == "xelab" and (text.count("SDF backannotation was successful") != 1 or re.search(r"^WARNING.*(SDF|sdf)", text, re.M)):
+        # A cell of the delay file that is not in the netlist gives a warning and nothing else.
+        if tool == "xelab" and (text.count("SDF backannotation was successful") != 1 or re.search(r"WARNING|FATAL", text)):
             raise SystemExit(f"fpga.py: the delays were not taken over completely, see {log}")
-    violations = len(re.findall(r"[Tt]iming violation", text))
-    verdict = re.search(r"^TB (PASS|FAIL).*", text, re.M)
-    ok = bool(verdict) and verdict.group(1) == "PASS" and "self-test passed" in text and not re.search(r"TB ERROR|FAILED", text) and not violations
-    note = f"{verdict.group(0) if verdict else 'no verdict line'}, {violations} timing violations"
-    print(f"{out.name}, {corner} corner: {note} [{time.time() - start:.0f} s]", flush=True)
-    return ok, note, text
+    pins = collections.Counter(re.findall(r"^TB: timing violation in \S+/(\w+)/pins", text, re.M))
+    # The simulator prints most of these twice.
+    others = set(re.findall(r'/(\w+)\.v" Line \d+: Timing violation in scope (.+?)/TChk\S* at time (\d+)', text))
+    wrong = []
+    if limit_us:
+        if f"TB: stopped after {limit_us} us" not in text:
+            wrong.append(f"it did not reach {limit_us} us")
+    else:
+        if not re.search(r"^TB PASS", text, re.M) or "self-test passed" not in text:
+            wrong.append("the program did not pass")
+        if pins or others or re.search("violation", text, re.I):
+            wrong.append(f"timing violations at {sum(pins.values())} block RAM pins and {len(others)} others")
+        if re.search(r"warning|error|fail|fatal|collision", text, re.I):
+            wrong.append("there are warnings or errors")
+    print(f"{out.name}, {run.name}: {'; '.join(wrong) or 'as it should be'}, violations at block RAM pins {dict(pins)}, others {len(others)} [{time.time() - start:.0f} s], {log}", flush=True)
+    return wrong, text, pins, others, treated
 
 
 REPORTS = ["summary.txt", "timing.rpt", "utilization_hier.rpt", "drc.rpt", "methodology.rpt"]
 
 
 def final(args):
-    """Both programs at one clock. The self-test netlist is simulated with the delays of both corners."""
+    """Both programs at one clock. The self-test netlist is simulated with the delays of both corners, and once with a clock
+    that is too fast: the checks have to notice that, at flops and at both ports of the block RAMs."""
     sources = source_ids()
     with cf.ThreadPoolExecutor(VIVADO_JOBS) as pool:
         test = pool.submit(implement, args.board, "selftest", args.mhz, True)
@@ -396,9 +444,29 @@ def final(args):
     if "0" in (test_sum["met"], mark_sum["met"]):
         print(f"fpga final: {args.mhz:g} MHz is not met")
         return 1
-    with cf.ThreadPoolExecutor(2) as pool:
-        sims = dict(zip(("slow", "fast"), pool.map(lambda c: timing_simulation(test_dir, c), ("slow", "fast"))))
+    with cf.ThreadPoolExecutor(3) as pool:
+        runs = {c: pool.submit(timing_simulation, test_dir, c) for c in ("slow", "fast")}
+        control = pool.submit(timing_simulation, test_dir, "slow", half=CONTROL_NS / 2, limit_us=300)
+        wrong, _, pins, others, treated = control.result()
+        sims = {c: r.result() for c, r in runs.items()}
+    flops = {(cell, when) for model, cell, when in others if model.startswith("FD")}
+    if wrong or not (flops and pins["ADDRARDADDR"] and pins["ADDRBWRADDR"]):
+        print("fpga final: the run with the clock that is too fast does not show that the checks work")
+        return 1
+    if any(run[0] for run in sims.values()):
+        print("fpga final: the routed netlist did not pass")
+        return 1
     if args.save:
+        lines = []
+        for corner, (_, text, *_) in sims.items():
+            lines += [f"{corner} corner: passed, no timing violation; {re.search(r'^TB PASS (.*)', text, re.M).group(1).strip()}"]
+            lines += [f"  {x}" for x in text.splitlines() if re.match(r"rvp self-test|check|self-test", x)]
+        lines.append(f"control, slow corner, clock {10 / CONTROL_NS - 1:.0%} too fast, first 300 us: violations as it should be, {len(flops)} at {len({cell for cell, _ in flops})} flops "
+                     f"and {sum(pins.values())} at the bus pins of block RAMs")
+        lines.append(f"moved from the delay file into the netlist (fpga/tb/explicit_delays.py): {treated['wires']} wires, {treated['paths']} paths of carry chains; "
+                     f"corrected: {treated['outputs']} outputs on buses, {treated['resets']} reset checks")
+        if source_ids() != sources:
+            raise SystemExit("fpga.py: a source changed during the run, nothing is written")
         out = RESULTS / args.board
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(parents=True)
@@ -407,14 +475,11 @@ def final(args):
             text = [x for x in (mark_dir / f).read_text().splitlines() if not re.match(r"\|\s*(Host|Command|User Name)\b", x)]
             (out / f).write_text("\n".join(x.rstrip() for x in text) + "\n", newline="\n")
         shutil.copy(test_dir / "rvp.bit", out / "selftest.bit")
-        lines = []
-        for corner, (_, note, text) in sims.items():
-            printed = [x for x in text.splitlines() if re.match(r"rvp self-test|check|self-test", x)]
-            lines += [f"{corner} corner: {note}"] + [f"  {x}" for x in printed]
         write_result(out / "routed_simulation.txt",
                      f"# Written by scripts/fpga.py. The routed self-test build ({args.board}, {args.mhz:g} MHz) in Vivado's simulator, with the delays\n"
-                     "# that Vivado extracted from the layout and with setup and hold checks in every flop. Not a measurement on a board.", "\n".join(lines), sources)
-    return 0 if all(ok for ok, _, _ in sims.values()) else 1
+                     "# that Vivado extracted from the layout, and with setup and hold checks at the flops and the block RAMs.\n"
+                     "# Not a measurement on a board.", "\n".join(lines), sources)
+    return 0
 
 
 def everything(args):

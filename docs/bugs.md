@@ -230,3 +230,39 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Caught by:** the first full test on a hosted runner after entry 15 was fixed.
 - **Why it escaped:** the test had run on one machine only.
 - **Recorded results:** not affected. A killed run counts as not run, whether it is one or two.
+
+## 18. The self-test of the FPGA system could pass with a reset button that does nothing (2026-12-27, after M8)
+
+- **Symptom:** none in a run. A reader found that 15 of the 25 runs with the button pressed in simulation would also have passed if the system had ignored it.
+- **Root cause:** `scripts/fpga.py` looked for the last line of the program after the button was released. A program that simply goes on prints
+  that line there as well. Only a press near the end of a run or after it showed the difference.
+- **Fix:** the first line of the program has to come after the release too. It has begun before the earliest of the presses, so a program
+  that goes on cannot print it again.
+- **Caught by:** the seeded fault `button_ignored` (`fpga.sh faults`), with the first press that it tries, in cycle 51,791 of 362,538. Before the change that press would have passed.
+- **Why it escaped:** no fault had been seeded into the FPGA system yet. There are 13 now, and all are noticed.
+- **Recorded results:** none existed yet, and the design was right: all 25 presses pass the stricter test.
+
+## 19. The delay simulation of the FPGA netlist used wrong delays and left out checks, and said that all was well (2026-12-28, after M8)
+
+- **Symptom:** the routed self-test did not start in Vivado's simulator. When it did, the simulator reported five hold violations at address pins of the
+  block RAMs, all in the picosecond of the clock edge, although the timing analysis has none.
+- **Root cause:** properties of the simulator (2025.2.1) that `scripts/fpga.py` did not allow for. It reads the delay file without a complaint and then:
+  1. turns short glitches of the logic into unknown values, which spread, unless a second option for short pulses is given;
+  2. does not use the delays of wires into the pins of a bus: 1,879 of 28,705 wires in the 90 MHz layout, where this was found, among them every address of
+     the block RAMs, where many of the slowest paths end;
+  3. checks only bit 0 of a bus for setup and hold. The five violations came from these checks. Two of them were followed up and are false: the recorded
+     address had not changed for 8.6 ns before the clock edge and did not for 2.1 ns after it. What sets them off is not known;
+  4. gives most paths in a carry chain cell the delay of another path of the cell: about four of five of the 4,073 paths in the 107.5 MHz layout, by up to 0.38 ns;
+  5. swaps the two limits of the check that a reset ends early enough before a clock edge, so a reset that ends too late is not reported;
+  6. can give two cells that drive bits of one bus the same delay if they switch in the same picosecond: up to 0.17 ns too early in this netlist;
+  7. uses the loosest limits together with the smallest delays, which left the enables of the block RAMs without a setup check in the fast corner.
+- **Fix:** all four pulse options, as in Vivado's own runs, and `fpga/tb/explicit_delays.py` for the rest. It moves the delays and limits of points 2 to 4 into the
+  netlist, as instances of `rvp_bus_pins.sv` and `rvp_carry4.sv`, swaps the limits of point 5, gives each cell of point 6 a net of its own, and writes the strictest limits
+  into the file. It stops if one wire, path or limit does not find its place. A further run with a clock that is too fast has to report violations at flops and
+  at both ports of the block RAMs.
+- **Caught by:** looking into the five messages instead of leaving them out (1 to 3), and independent readers who measured the cells of the netlist one by one (4 to 7).
+  They found every path of the 6,221 lookup tables, multiplexers, flops and buffers, both ports of the 32 RAMs, and the more than 22,000 wires that they could observe within 1 ps of
+  the delay file in both corners, with point 6 corrected. All 4,073 paths of the carry chains were measured the same way after the fix.
+- **Why it escaped:** the simulator prints "SDF backannotation was successful", and the script took that for the proof that all delays are there. The same line comes,
+  without a warning, when a wire in the file ends at a cell that does not exist. Entry 11 is the same mistake with another simulator.
+- **Recorded results:** none existed yet, and the timing analysis does not depend on the simulator.
