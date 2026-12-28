@@ -31,9 +31,12 @@ APP, RESULTS = REPO / "sw/freertos", REPO / "results/freertos"
 KERNEL, DEMO = SRC / "freertos-kernel", SRC / "freertos-demo/FreeRTOS/Demo/Common"
 PORT = "portable/GCC/RISC-V"
 FLAGS = "-O2"
-SOURCES = ("rtl", "sw/freertos", "sw/bench", "scripts/versions.env")
+PROOFS = "results/formal/props_mutants.txt"
+SOURCES = ("rtl", "tb", "sw/freertos", "sw/bench", "scripts/freertos.py", "scripts/versions.env")
 SOURCES_FPGA = (*SOURCES, "fpga/rtl", "fpga/sw", "fpga/tb")
+SOURCES_FAULTS = (*SOURCES, "scripts/props.py", PROOFS)
 sim.RUN_TIMEOUT = 7200
+QUICK_HZ = 5_000_000            # 5,000 cycles in a tick, for the single run in CI and for the faults
 
 # For each program: name of the run, tick in cycles, memory timing (docs/spec.md section 8.2) and seed. The ticks are
 # short, so that interrupts are frequent; with slow memories they have to be longer, because the kernel needs time too.
@@ -62,12 +65,19 @@ MODULES = ("AbortDelay", "BlockQ", "EventGroupsDemo", "GenQTest", "IntSemTest", 
 
 def head(what, sources):
     kernel = re.search(r"tskKERNEL_VERSION_NUMBER\s+\"(\S+)\"", (KERNEL / "include/task.h").read_text()).group(1)
-    return (f"# Written by scripts/freertos.py. {what}\n# FreeRTOS {kernel}, commit {commit(KERNEL)[:12]}; GCC flags {FLAGS}. Simulated, not measured on a board.\n"
+    return (f"# Written by scripts/freertos.py. {what}\n# FreeRTOS {kernel}, commit {pinned(KERNEL, 'KERNEL')}, test tasks of the distribution, commit "
+            f"{pinned(SRC / 'freertos-demo', 'DEMO')}; GCC flags {FLAGS}. Simulated, not measured on a board.\n"
             f"# git ids of the sources: " + ", ".join(f"{p} {provenance.tree(p)}" for p in sources))
 
 
-def commit(path):
-    return subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+def pinned(path, name):
+    """The commit of a checkout, which has to be the one in versions.env, without any change to its files."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, check=True).stdout.strip()
+    want = re.search(rf"^FREERTOS_{name}_COMMIT=(\w+)", (REPO / "scripts/versions.env").read_text(encoding="utf-8"), re.M).group(1)
+    if git("rev-parse", "HEAD") != want or git("status", "--porcelain"):
+        raise SystemExit(f"freertos.py: {path} is not the unchanged commit {want[:12]}: undo what git status shows there, then scripts/setup.sh --force freertos")
+    return want[:12]
 
 
 def save(name, before, what, sources, lines):
@@ -144,7 +154,7 @@ PROGRAMS = {"kernel_test": "kernel test passed", "standard_tasks": "standard tas
 
 
 def quick(args):
-    r = passed(simulate(sim.build_sim("verilator", "full"), program("kernel_test", 10_000_000), "quick", ["+mode=0"]), PROGRAMS["kernel_test"])
+    r = passed(simulate(sim.build_sim("verilator", "full"), program("kernel_test", QUICK_HZ), "quick", ["+mode=0"]), PROGRAMS["kernel_test"])
     print("\n".join(said(r.text)))
     if not r.ok:
         print(f"FAIL kernel_test: {r.note}\n     log: {r.log}")
@@ -257,30 +267,34 @@ def how(r):
         return True, m.group(0).strip()[:90]
     if re.search(r"^TB FAIL timeout", r.text, re.M):
         return True, "never ends"
-    m = re.search(r"LOCKSTEP MISMATCH.*|TB (?:ERROR|FAIL).*", r.text)
+    m = re.search(r"LOCKSTEP MISMATCH.*|irq_latency: .*|TB scoreboard: .*|TB (?:ERROR|FAIL).*", r.text)
     return False, re.sub(r" +", " ", m.group(0).strip())[:90] if m else r.note[:90]
 
 
 def faults(args):
-    what = "The kernel test with one fault at a time, first without the lockstep checker and the assertions, then with them."
-    before = head(what, SOURCES)
+    what = ("The kernel test with one fault at a time, first on its own, then with the lockstep checker, the assertions and the "
+            "test bench's check of the interrupt latency.")
+    before = head(what, SOURCES_FAULTS)
+    formal = (REPO / PROOFS).read_text(encoding="utf-8")
+    if re.search(r"^# git tree of rtl/: (\w+)", formal, re.M).group(1) != provenance.rtl_tree():
+        raise SystemExit(f"freertos.py: {PROOFS} does not belong to the RTL in rtl/")
     good = sim.build_sim("verilator", "full")
-    hexfile = program("kernel_test", 10_000_000)
-    alone_plus = ["+mode=0", "+nolockstep", "+verilator+noassert"]
+    hexfile = program("kernel_test", QUICK_HZ)
+    # The same one-cycle memories as mode 0, but the latency is not checked in this mode.
+    alone_plus = ["+mode=3", "+rdy=0", "+rsp=1", "+nolockstep", "+verilator+noassert"]
     clean = passed(simulate(good, hexfile, "no_fault", alone_plus), PROGRAMS["kernel_test"])
     if not clean.ok:
         raise SystemExit("freertos.py: the kernel test fails without a fault")
     limit = 3 * clean.number("cycles")
-    formal = (REPO / "results/formal/props_mutants.txt").read_text(encoding="utf-8")
 
     def one(job):
         name, fault = job
-        exe, image = (good, program("kernel_test", 10_000_000, fault)) if fault else (hardware(name), hexfile)
+        exe, image = (good, program("kernel_test", QUICK_HZ, fault)) if fault else (hardware(name), hexfile)
         alone = passed(simulate(exe, image, f"fault_{name}", alone_plus, timeout=limit), PROGRAMS["kernel_test"])
         by_program, text = how(alone) if not alone.ok else (False, "")
         if by_program:
             return name, fault, "program", text
-        if not fault:                               # the lockstep checker cannot see a fault of the software
+        if not fault:                               # Spike would run the same wrong software
             spike = simulate(exe, image, f"fault_{name}_lockstep", ["+mode=0"], timeout=limit)
             if not spike.ok:
                 return name, fault, "checkers", how(spike)[1]
@@ -293,11 +307,11 @@ def faults(args):
         found = list(pool.map(one, jobs))
     lines = [f"  {'software' if fault else 'hardware'}  {name:24} {f'noticed by the {by}: {text}' if by in ('program', 'checkers') else text}" for name, fault, by, text in found]
     count = {k: sum(by == k for _, _, by, _ in found) for k in ("program", "checkers", "properties", None)}
-    lines.append(f"{len(found)} faults: {count['program']} noticed by the program alone, {count['checkers']} only by the lockstep checker and the "
-                 f"assertions, {count['properties']} not here but by the formal properties, {count[None]} missed")
+    lines.append(f"{len(found)} faults: {count['program']} noticed by the program alone, {count['checkers']} only by the checkers around it, "
+                 f"{count['properties']} not here but by the formal properties, {count[None]} missed")
     print("\n".join(lines))
     if args.save and not count[None]:
-        save("faults.txt", before, what, SOURCES, lines)
+        save("faults.txt", before, what, SOURCES_FAULTS, lines)
     return int(count[None] > 0)
 
 

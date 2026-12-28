@@ -129,7 +129,7 @@ fpga-sim:
 	bash scripts/fpga.sh selftest
 
 # FreeRTOS on the unchanged core (docs/freertos.md). The quick one is a single run of the kernel test in lockstep
-# with Spike. Writes results/freertos/.
+# with Spike. The full one quotes results/formal/props_mutants.txt and writes results/freertos/.
 freertos-quick:
 	bash scripts/freertos.sh quick
 
@@ -178,7 +178,7 @@ ci: lint unit sim system fpga-sim freertos-quick
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression fpga-sim freertos coverage formal synth
+test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos synth
 
-reproduce: env selftest formal-smoke paths regression freertos formal synth bench coverage faults tt-template tt-rv32e gds layouts
+reproduce: env selftest formal-smoke paths regression formal freertos synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated, except results/fpga/ (make fpga)"
