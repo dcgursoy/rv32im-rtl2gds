@@ -1,5 +1,5 @@
-/* Configuration of the FreeRTOS kernel for this core (docs/freertos.md). CPU_HZ and HEAP_BYTES
-   come from the build (scripts/freertos.py). */
+/* Configuration of the FreeRTOS kernel for this core (docs/freertos.md). CPU_HZ, HEAP_BYTES and, for the
+   standard test tasks, STANDARD_TASKS come from the build (scripts/freertos.py). */
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
@@ -13,7 +13,11 @@
 #define configUSE_PREEMPTION                    1
 #define configUSE_TIME_SLICING                  1
 #define configMAX_PRIORITIES                    (7)
-#define configMINIMAL_STACK_SIZE                (128)          /* words; a context is 31 of them */
+#ifdef STANDARD_TASKS
+#define configMINIMAL_STACK_SIZE                (256)          /* words; a context is 31 of them */
+#else
+#define configMINIMAL_STACK_SIZE                (128)
+#endif
 #define configMAX_TASK_NAME_LEN                 (12)
 #define configTICK_TYPE_WIDTH_IN_BITS           TICK_TYPE_WIDTH_32_BITS
 #define configIDLE_SHOULD_YIELD                 1
@@ -26,7 +30,11 @@
 #define configUSE_TASK_NOTIFICATIONS            1
 #define configUSE_TIMERS                        1
 #define configTIMER_TASK_PRIORITY               (configMAX_PRIORITIES - 1)
+#ifdef STANDARD_TASKS
+#define configTIMER_QUEUE_LENGTH                5              /* the longer, the longer a pass of TimerDemo */
+#else
 #define configTIMER_QUEUE_LENGTH                20
+#endif
 #define configTIMER_TASK_STACK_DEPTH            (2 * configMINIMAL_STACK_SIZE)
 
 #define configSUPPORT_DYNAMIC_ALLOCATION        1
@@ -34,7 +42,24 @@
 #define configUSE_MALLOC_FAILED_HOOK            1
 #define configCHECK_FOR_STACK_OVERFLOW          2
 
+/* Only the standard test tasks need the rest of the kernel. */
+#ifdef STANDARD_TASKS
+#define configSUPPORT_STATIC_ALLOCATION         1
+#define configKERNEL_PROVIDED_STATIC_MEMORY     1
+#define configUSE_QUEUE_SETS                    1
+#define configUSE_EVENT_GROUPS                  1
+#define configUSE_STREAM_BUFFERS                1
+#define configTASK_NOTIFICATION_ARRAY_ENTRIES   3
+#define INCLUDE_vTaskPrioritySet                1
+#define INCLUDE_xTaskDelayUntil                 1
+#define INCLUDE_eTaskGetState                   1
+#define INCLUDE_xTaskAbortDelay                 1
+#define INCLUDE_xTaskGetHandle                  1
+#define INCLUDE_xSemaphoreGetMutexHolder        1
+#define INCLUDE_xTimerPendFunctionCall          1
+#else
 #define configSUPPORT_STATIC_ALLOCATION         0
+#endif
 
 #define INCLUDE_vTaskDelete                     1
 #define INCLUDE_vTaskDelay                      1

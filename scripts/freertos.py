@@ -2,14 +2,14 @@
 """FreeRTOS on the unchanged core, in simulation (docs/freertos.md).
 
   freertos.py quick             the kernel test once, in lockstep with Spike; a minute, part of CI
-  freertos.py lockstep [--save] the kernel test on FULL, in lockstep with Spike, with several tick lengths and memory
-                                timings
+  freertos.py lockstep [--save] the kernel test and the standard test tasks of the FreeRTOS distribution on FULL, in
+                                lockstep with Spike, with several tick lengths and memory timings
   freertos.py fpga [--save]     the kernel test on the FPGA system at the clock of its final build
   freertos.py faults [--save]   one fault at a time in the port, the timer or the core: which ones the kernel test
                                 notices on its own; the others have to be found by the lockstep checker
   freertos.py all [--save]      all of them; --save writes results/freertos/
 
-The kernel is used as it is, at the commit in scripts/versions.env
+The kernel and the standard tasks are used as they are, at the commits in scripts/versions.env
 (scripts/setup.sh freertos). Run through scripts/freertos.sh.
 """
 import argparse
@@ -28,7 +28,7 @@ from props import MUTANTS
 REPO, SRC = sim.REPO, pathlib.Path(os.environ["RVP_SRC"])
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "freertos"
 APP, RESULTS = REPO / "sw/freertos", REPO / "results/freertos"
-KERNEL = SRC / "freertos-kernel"
+KERNEL, DEMO = SRC / "freertos-kernel", SRC / "freertos-demo/FreeRTOS/Demo/Common"
 PORT = "portable/GCC/RISC-V"
 FLAGS = "-O2"
 SOURCES = ("rtl", "sw/freertos", "sw/bench", "scripts/versions.env")
@@ -47,7 +47,17 @@ KERNEL_RUNS = [
     ("slow data", 20011, ["+imode=0", "+dmode=3", "+drdy=3", "+drsp=4"], 1),
     ("slow", 50000, ["+mode=2"], 1),
 ]
-RUNS = {"kernel_test": KERNEL_RUNS}
+# One of the standard modules needs up to 24 million cycles for its first pass, and about twice that with random wait
+# states. A round is 3,000 ticks (docs/freertos.md).
+STANDARD_RUNS = [
+    ("zero", 10000, ["+mode=0"], 1),
+    ("random 1", 30011, ["+mode=1"], 1),
+]
+RUNS = {"kernel_test": KERNEL_RUNS, "standard_tasks": STANDARD_RUNS}
+# The standard test tasks, from Demo/Common/Minimal of the distribution.
+MODULES = ("AbortDelay", "BlockQ", "EventGroupsDemo", "GenQTest", "IntSemTest", "MessageBufferDemo", "PollQ", "QPeek", "QueueOverwrite", "QueueSet",
+           "QueueSetPolling", "StaticAllocation", "StreamBufferDemo", "StreamBufferInterrupt", "TaskNotify", "TaskNotifyArray", "TimerDemo", "blocktim",
+           "countsem", "death", "dynamic", "integer", "recmutex", "semtest")
 
 
 def head(what, sources):
@@ -74,10 +84,12 @@ def compile_program(name, cpu_hz, heap, board=False, change=None):
     out = WORK / "sw" / f"{name}_{cpu_hz}{'_board' if board else ''}{'_' + change[0] if change else ''}"
     shutil.rmtree(out, ignore_errors=True)
     (out / "src").mkdir(parents=True)
+    modules = MODULES if name == "standard_tasks" else ()
     # Everything is compiled from copies, so that a fault can be put into any file.
     files = [*APP.glob("*.[chS]"), *(KERNEL / "include").glob("*.h"), *(KERNEL / PORT).glob("*.[chS]"), KERNEL / "portable/MemMang/heap_4.c",
              KERNEL / PORT / "chip_specific_extensions/RISCV_MTIME_CLINT_no_extensions/freertos_risc_v_chip_specific_extensions.h",
-             *(KERNEL / f"{m}.c" for m in ("tasks", "queue", "list", "timers", "event_groups", "stream_buffer"))]
+             *(KERNEL / f"{m}.c" for m in ("tasks", "queue", "list", "timers", "event_groups", "stream_buffer")),
+             *(DEMO / "Minimal" / f"{m}.c" for m in modules)]
     for f in files:
         shutil.copy(f, out / "src" / f.name)
     if change:
@@ -90,7 +102,8 @@ def compile_program(name, cpu_hz, heap, board=False, change=None):
     cc = [sim.PREFIX + "gcc", "-march=rv32im_zicsr_zifencei", "-mabi=ilp32", "-mcmodel=medany", "-mno-relax", *FLAGS.split(), "-fno-common",
           "-ffunction-sections", "-fdata-sections", f"-DCPU_HZ={cpu_hz}", f"-DHEAP_BYTES={heap}", "-I", out / "src", "-I", REPO / "fpga/sw"]
     c = ["-std=gnu17", "-Wall", "-Wextra", *(["-include", REPO / "fpga/sw/board.h"] if board else [])]
-    names = ["kernel_test.c", "helpers.S"]
+    cc += ["-DSTANDARD_TASKS", "-I", DEMO / "include"] if modules else []
+    names = ["kernel_test.c", "helpers.S"] if name == "kernel_test" else ["standard_tasks.c", *(f"{m}.c" for m in modules)]
     units = [start, *(out / "src" / f for f in (*names, "platform.c", "heap_4.c", "tasks.c", "queue.c", "list.c", "timers.c", "event_groups.c",
                                                  "stream_buffer.c", "port.c", "portASM.S"))]
     objects = []
@@ -108,7 +121,7 @@ def compile_program(name, cpu_hz, heap, board=False, change=None):
 
 
 def program(name, cpu_hz, change=None):
-    return sim.elf_to_hex(compile_program(name, cpu_hz, 16384, change=change))
+    return sim.elf_to_hex(compile_program(name, cpu_hz, 16384 if name == "kernel_test" else 262144, change=change))
 
 
 # --- Runs -----------------------------------------------------------------------------------------
@@ -127,7 +140,7 @@ def passed(r, message):
     return r
 
 
-PROGRAMS = {"kernel_test": "kernel test passed"}
+PROGRAMS = {"kernel_test": "kernel test passed", "standard_tasks": "standard tasks passed"}
 
 
 def quick(args):
@@ -140,7 +153,7 @@ def quick(args):
 
 
 def lockstep(args):
-    what = "The kernel test on rvp_full_top, every instruction compared with Spike."
+    what = "The kernel test and FreeRTOS's standard test tasks on rvp_full_top, every instruction compared with Spike."
     before = head(what, SOURCES)
     exe = sim.build_sim("verilator", "full")
     images = {(name, tick): program(name, tick * 1000) for name, runs in RUNS.items() for tick in {r[1] for r in runs}}
@@ -205,11 +218,12 @@ SOFTWARE_FAULTS = [
     ("critical_section_open", "portmacro.h", '__asm volatile ( "csrc mstatus, 8" )', "do { } while( 0 )"),
     ("tick_lost", "portASM.S", "        call xTaskIncrementTick\n        beqz a0, processed_source", "        lw a0, uxTimerIncrementsForOneTick\n        beqz a0, processed_source"),
 ]
-# In the hardware: the faults of scripts/props.py in traps, interrupts, CSRs and the timer, and three more of the timer.
-# Two of that group are left out, fence_i_plain and flush_target: they change what FENCE.I does and FreeRTOS has none.
+# In the hardware: faults of scripts/props.py in what FreeRTOS uses of traps, interrupts, CSRs and the timer, two in
+# FENCE.I, which it does not use, and three more of the timer.
 HARDWARE_FAULTS = {
     **{n: MUTANTS[n] for n in ("csr_no_hold", "csr_hold_short", "csr_new_value", "csr_clear", "trap_mpie", "mret_mie", "irq_mepc", "irq_cause_late",
-                               "irq_executes", "irq_no_flush", "irq_priority", "soft_lost")},
+                               "irq_executes", "irq_no_flush", "irq_priority", "irq_slow", "soft_lost", "trap_mtval", "timer_one_late",
+                               "time_high_adds", "fence_i_plain", "flush_target")},
     "timer_equal_only": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q == mtimecmp_q);"),
     "timer_low_word_only": ("rvp_timer", "irq_timer_q <= (mtime_q >= mtimecmp_q);", "irq_timer_q <= (mtime_q[15:0] >= mtimecmp_q[15:0]);"),
     "soft_never_cleared": ("rvp_timer", "msip_d = req_wdata_i[0];", "msip_d = 1'b1;"),
@@ -257,6 +271,7 @@ def faults(args):
     if not clean.ok:
         raise SystemExit("freertos.py: the kernel test fails without a fault")
     limit = 3 * clean.number("cycles")
+    formal = (REPO / "results/formal/props_mutants.txt").read_text(encoding="utf-8")
 
     def one(job):
         name, fault = job
@@ -269,14 +284,17 @@ def faults(args):
             spike = simulate(exe, image, f"fault_{name}_lockstep", ["+mode=0"], timeout=limit)
             if not spike.ok:
                 return name, fault, "checkers", how(spike)[1]
+        proof = re.search(rf"^ +{name} +\w+ +FAIL +(\S+) at step \d+$", formal, re.M)
+        if proof:
+            return name, fault, "properties", f"not noticed here, only by a formal property, {proof.group(1)}"
         return name, fault, None, "MISSED"
     jobs = [(f[0], f) for f in SOFTWARE_FAULTS] + [(n, None) for n in HARDWARE_FAULTS]
     with cf.ThreadPoolExecutor(max(1, sim.JOBS // 2)) as pool:
         found = list(pool.map(one, jobs))
-    lines = [f"  {'software' if fault else 'hardware'}  {name:24} {f'noticed by the {by}: {text}' if by else text}" for name, fault, by, text in found]
-    count = {k: sum(by == k for _, _, by, _ in found) for k in ("program", "checkers", None)}
+    lines = [f"  {'software' if fault else 'hardware'}  {name:24} {f'noticed by the {by}: {text}' if by in ('program', 'checkers') else text}" for name, fault, by, text in found]
+    count = {k: sum(by == k for _, _, by, _ in found) for k in ("program", "checkers", "properties", None)}
     lines.append(f"{len(found)} faults: {count['program']} noticed by the program alone, {count['checkers']} only by the lockstep checker and the "
-                 f"assertions, {count[None]} missed")
+                 f"assertions, {count['properties']} not here but by the formal properties, {count[None]} missed")
     print("\n".join(lines))
     if args.save and not count[None]:
         save("faults.txt", before, what, SOURCES, lines)
