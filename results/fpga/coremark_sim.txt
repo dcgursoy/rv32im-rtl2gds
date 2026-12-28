@@ -1,0 +1,8 @@
+# Written by scripts/fpga.py. The memory image of the FPGA build, simulated with Verilator from the RTL (fpga/README.md).
+# Not measured on a board; not certified by EEMBC.
+# git ids of the sources: rtl daa8cb2881b1, fpga/rtl f3b4a607d387, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 268c988c5542, sw/bench cfa62710e71b
+CoreMark 1.0, 2800 iterations, 2000 bytes, -O2, clock 107.5 MHz
+  1181787284 cycles, 10.99 s at this clock, 422067 cycles per iteration
+  254.70 iterations per second, 2.37 CoreMark/MHz
+  the core alone with one-cycle memories: 422095 cycles per iteration (results/bench/scores.txt)
+  checksums right, validated by the benchmark itself, read from the serial line at 115,200 baud
