@@ -266,10 +266,14 @@ def hardware(name):
 
 def how(r):
     """What went wrong, in the words of the program or of the test bench. The first value says whether the program
-    noticed it: a message of its own, or no end at all."""
+    noticed it: a message of its own, an error code (that of the start-up code is 0x700 + the cause of a trap), or no
+    end at all."""
     m = re.search(r"^.*(?:FAILED|too short).*$", without_checker(r.text), re.M)
     if m:
         return True, m.group(0).strip()[:90]
+    m = re.search(r"^TB program reported failure, code (\d+)", r.text, re.M)
+    if m:
+        return True, f"ends with the error code {int(m.group(1)):#x}"
     if re.search(r"^TB FAIL timeout", r.text, re.M):
         return True, "never ends"
     m = re.search(r"LOCKSTEP MISMATCH.*|irq_latency: .*|TB scoreboard: .*|TB (?:ERROR|FAIL).*", r.text)
