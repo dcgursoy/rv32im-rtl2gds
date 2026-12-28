@@ -195,6 +195,9 @@ module cache_tb;
         kept = 1'b0;
         for (int v = 0; v < D_WAYS; v++)
           if (mon_ddir[v][aw_line[2+MON_OFF +: MON_DI]] && (mon_dtag[v][aw_line[2+MON_OFF +: MON_DI]] == aw_line)) kept = 1'b1;
+        // If the write was made for a clean, the data cache waits for it in state WAIT with evict_q set.
+        if (!kept && (int'(dut.u_dcache.state_q) == 5) && dut.u_dcache.s1_cln_q && dut.u_dcache.evict_q)
+          wrong("a cleaned line that memory refused is not in the cache any more", aw_line, 32'd0, 32'd1);
         if (!kept) begin
           lost++;
           for (int k = 0; k < LINE_WORDS; k++) begin

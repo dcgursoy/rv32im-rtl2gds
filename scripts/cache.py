@@ -282,18 +282,22 @@ def score_of(name, cycles):
     return {"coremark": f"{1e6 * n / cycles:.3f} CoreMark/MHz", "dhrystone": f"{1e6 * n / (1757 * cycles):.3f} DMIPS/MHz"}.get(name, "") if n else ""
 
 
+def trees(*paths):
+    return "# git ids of the sources: " + ", ".join(f"{p} {provenance.tree(p)}" for p in paths)
+
+
 def header(what):
-    """Written into every result file; to be called before the sources are read."""
+    """Written into the results of the simulations; to be called before the sources are read."""
     gcc = subprocess.run([sim.PREFIX + "gcc", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     return ["# Written by scripts/cache.py. " + what, "# Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.",
-            f"# Compiler: {gcc}, {bench.TUNED}", "# git trees: " + ", ".join(f"{p}/ {provenance.tree(p)}" for p in ("rtl", "cache/rtl", "cache/tb"))]
+            f"# Compiler: {gcc}, {bench.TUNED}", trees("rtl", "cache/rtl", "cache/tb")]
 
 
 def save(args, name, head, lines, bad):
     print("\n".join(lines))
     if bad:
         print(f"{bad} runs failed, nothing saved")
-    elif args.save and header("")[-1] != head[-1]:
+    elif args.save and trees(*re.findall(r"(\S+) [0-9a-f]{12}", head[-1])) != head[-1]:
         print("a source changed during the runs, nothing saved")
         return 1
     elif args.save:
@@ -372,7 +376,8 @@ def sweep(args):
 def fpga_builds(args):
     """rvp_cached_top on the part of the FPGA system (fpga/README.md), without pins and board."""
     import fpga
-    head = header("rvp_cached_top placed and routed by Vivado, out of context, once at each clock.")
+    head = ["# Written by scripts/cache.py. rvp_cached_top placed and routed by Vivado, out of context, once at each clock.",
+            trees("rtl", "cache/rtl", "cache/fpga.tcl")]
 
     def one(mhz):
         out = fpga.vivado_work().parent / "rvp-cache" / f"{WORK.parent.name}_{mhz:g}"
@@ -380,7 +385,11 @@ def fpga_builds(args):
         out.mkdir(parents=True)
         ok = sim.sh(fpga.vivado("vivado", "-mode", "batch", "-nojournal", "-log", "vivado.log", "-source", fpga.place(REPO / "cache/fpga.tcl"),
                                 "-tclargs", "period", f"{1000 / mhz:.3f}", "out", fpga.place(out), "cache", fpga.place(RTL_DIR)), out / "console.log", timeout=7200, cwd=out)
-        if not ok or "BUILD DONE" not in (out / "console.log").read_text(errors="replace"):
+        log = (out / "console.log").read_text(errors="replace")
+        if "Abnormal program termination" in log:                  # Vivado itself crashed, which says nothing about the design
+            print(f"{mhz:g} MHz: Vivado crashed, see {out}/console.log", flush=True)
+            return {"mhz": mhz, "crash": True}
+        if not ok or "BUILD DONE" not in log:
             raise SystemExit(f"cache.py: the build at {mhz:g} MHz failed, see {out}/console.log")
         s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
         s["mhz"], s["table"] = mhz, (out / "utilization_hier.rpt").read_text()
@@ -388,14 +397,20 @@ def fpga_builds(args):
         return s
     with cf.ThreadPoolExecutor(fpga.VIVADO_JOBS) as pool:
         runs = list(pool.map(one, args.mhz))
-    lines = [f"{runs[0]['part']}, Vivado {runs[0]['vivado']}. Timing analysis, not a measurement on a board; paths to and from the pins are not timed.", "",
+    good = [s for s in runs if "crash" not in s]
+    if not good:
+        raise SystemExit("cache.py: no build ended")
+    lines = [f"{good[0]['part']}, Vivado {good[0]['vivado']}. Timing analysis, not a measurement on a board; paths to and from the pins are not timed.", "",
              "   MHz timing    setup    hold    path   logic levels  slowest path (setup, hold, path and its logic part in ns)"]
     for s in runs:
+        if "crash" in s:
+            lines.append(f"{s['mhz']:6g} no result: Vivado crashed")
+            continue
         met = float(s["setup_slack_ns"]) >= 0 and float(s["hold_slack_ns"]) >= 0
         lines.append(f"{s['mhz']:6g} {'met' if met else 'MISSED':7} {s['setup_slack_ns']:>7} {s['hold_slack_ns']:>7} {s['path_ns']:>7} {s['logic_ns']:>7} "
                      f"{s['levels']:>6}  {s['from']} to {s['to']}")
         s["met"] = met
-    best = [s for s in runs if s["met"]]
+    best = [s for s in good if s["met"]]
     if best:
         lines += ["", f"Size at {best[-1]['mhz']:g} MHz (LUTs, of them as memory, flops, 36 Kbit and 18 Kbit block RAMs):"]
         for row in best[-1]["table"].splitlines():
@@ -423,7 +438,7 @@ def main():
     ap.add_argument("--seeds", help="A:B, up to but not including B")
     ap.add_argument("--shapes", nargs="+", choices=list(SHAPES))
     ap.add_argument("--save", action="store_true")
-    ap.add_argument("--mhz", nargs="+", type=float, default=[80, 85, 90, 95, 100])
+    ap.add_argument("--mhz", nargs="+", type=float, default=[90, 95, 100, 102.5, 105])
     args = ap.parse_args()
     return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "quick": quick,
             "speed": speed, "sweep": sweep, "fpga": fpga_builds}[args.what](args)
