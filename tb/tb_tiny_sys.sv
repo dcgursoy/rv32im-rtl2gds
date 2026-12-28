@@ -259,10 +259,10 @@ module tb_tiny_sys;
   // --- Checkers on the core interfaces and the pins ----------------------------------------------------
   logic [7:0] iout, dout;
   bus_checker #(.MAX_OUT(FETCH_DEPTH), .PAYLOAD_W(32)) u_ichk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(powered && dut.imem_req_valid), .req_ready_i(dut.imem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(powered && dut.imem_req_valid), .req_ready_i(powered && dut.imem_req_ready),
     .req_payload_i(dut.imem_req_addr), .rsp_valid_i(powered && dut.imem_rsp_valid), .outstanding_o(iout));
   bus_checker #(.MAX_OUT(1), .PAYLOAD_W(69)) u_dchk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(powered && dut.dmem_req_valid), .req_ready_i(dut.dmem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(powered && dut.dmem_req_valid), .req_ready_i(powered && dut.dmem_req_ready),
     .req_payload_i({dut.dmem_req_addr, dut.dmem_req_we, dut.dmem_req_strb, dut.dmem_req_wdata}),
     .rsp_valid_i(powered && dut.dmem_rsp_valid), .outstanding_o(dout));
   bridge_pin_props u_pins (.clk_i(clk), .rst_ni(rst_n), .uio_out_i(uio_out), .uio_oe_i(uio_oe));

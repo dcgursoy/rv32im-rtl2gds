@@ -515,13 +515,13 @@ module tb_top;
   logic [7:0] iout, dout;
 
   bus_checker #(.MAX_OUT(FETCH_DEPTH), .PAYLOAD_W(32)) u_ichk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(imem_req_valid && powered), .req_ready_i(imem_req_ready),
-    .req_payload_i(imem_req_addr), .rsp_valid_i(imem_rsp_valid), .outstanding_o(iout));
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(imem_req_valid && powered), .req_ready_i(imem_req_ready && powered),
+    .req_payload_i(imem_req_addr), .rsp_valid_i(imem_rsp_valid && powered), .outstanding_o(iout));
 
   bus_checker #(.MAX_OUT(1), .PAYLOAD_W(69)) u_dchk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dmem_req_valid && powered), .req_ready_i(dmem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dmem_req_valid && powered), .req_ready_i(dmem_req_ready && powered),
     .req_payload_i({dmem_req_addr, dmem_req_we, dmem_req_strb, dmem_req_wdata}),
-    .rsp_valid_i(dmem_rsp_valid), .outstanding_o(dout));
+    .rsp_valid_i(dmem_rsp_valid && powered), .outstanding_o(dout));
 
   // Shape of a data request (section 4.4): legal byte lanes that contain the byte address,
   // and zero on every write-data lane that is not used. After the first cycle out of reset

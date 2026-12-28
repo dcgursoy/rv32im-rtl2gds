@@ -301,3 +301,16 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Why it escaped:** no fault had been seeded into the caches yet. The same readers put in faults of their own and found six more that the tests did not see: a fetch that is
   never answered while loads go on, an uncached load that is too wide or done twice, a write that waits for a ready, `EXOKAY` taken for an error,
   and the wrong way replaced. The RTL was right in these points. Each has a check now that fails with the fault.
+
+## 23. The protocol checker never looked at the memory's half of the reset rule (2026-12-28, after M8)
+
+- **Symptom:** none in a run. A fault put into the data cache, `ready` high during reset, was found by no test, although `tb/bus_checker.sv` has an assertion for exactly that
+  (rule P8: a memory gives no response and no `ready` while it is in reset).
+- **Root cause:** the checker said `if (rst_ni) a: assert (...); else b: assert (...);`. The pinned Verilator 5.054 and Icarus Verilog take that `else` for the one of the assertion,
+  which runs when the assertion fails, and not for the one of the `if`. So `b` was never looked at in reset. Yosys and a newer Verilator take it for the one of the `if`.
+- **Fix:** `begin` and `end`. It was the only place of this form. The test benches also hide the first clock edge from this check, as they did for the signals of the core:
+  before it a simulated flop has not seen its reset yet.
+- **Caught by:** the seeded faults of the caches (`dc_ready_in_reset`), then confirmed on a small example, on which the tools disagree.
+- **Why it escaped:** the faults of [verification.md](verification.md) section 6 are faults of the core. None was in a memory.
+- **Recorded results:** the proofs are not affected, because Yosys read the checker as it was meant. The simulations of the core, of the TINY system, of the FPGA system and of the caches
+  pass with the check, so it had hidden nothing.

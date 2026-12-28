@@ -11,6 +11,7 @@
 //       (both follow from counting: a response needs a request transferred in an earlier
 //       cycle that has not been answered)
 //   P8  no request while in reset                                            core
+//       no response and no ready while in reset                              slave
 //   max at most MAX_OUT requests outstanding (sections 4.3 and 4.4)          core
 //
 // P1 and P6 are definitions, P3 and P9 are structural, and P7 is checked by driving random or
@@ -67,8 +68,12 @@ module bus_checker #(
     end
   end else begin : g_assert
     always @(posedge clk_i) begin
-      if (rst_ni) a_p4_p5: assert (!rsp_valid_i || (out_q != 8'd0));
-      else        a_p8_slave: assert (!rsp_valid_i && !req_ready_i);
+      // Without begin and end some simulators take the else for the one of the assertion.
+      if (rst_ni) begin
+        a_p4_p5:    assert (!rsp_valid_i || (out_q != 8'd0));
+      end else begin
+        a_p8_slave: assert (!rsp_valid_i && !req_ready_i);
+      end
     end
   end
 

@@ -298,12 +298,12 @@ module tb_cached;
   // --- Checkers -------------------------------------------------------------------------------------
   logic [7:0] iout, dout;
   bus_checker #(.MAX_OUT(FETCH_DEPTH), .PAYLOAD_W(32)) u_ichk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dut.imem_req_valid && powered), .req_ready_i(dut.imem_req_ready),
-    .req_payload_i(dut.imem_req_addr), .rsp_valid_i(dut.imem_rsp_valid), .outstanding_o(iout));
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dut.imem_req_valid && powered), .req_ready_i(dut.imem_req_ready && powered),
+    .req_payload_i(dut.imem_req_addr), .rsp_valid_i(dut.imem_rsp_valid && powered), .outstanding_o(iout));
   bus_checker #(.MAX_OUT(1), .PAYLOAD_W(69)) u_dchk (
-    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dut.dmem_req_valid && powered), .req_ready_i(dut.dmem_req_ready),
+    .clk_i(clk), .rst_ni(rst_n), .req_valid_i(dut.dmem_req_valid && powered), .req_ready_i(dut.dmem_req_ready && powered),
     .req_payload_i({dut.dmem_req_addr, dut.dmem_req_we, dut.dmem_req_strb, dut.dmem_req_wdata}),
-    .rsp_valid_i(dut.dmem_rsp_valid), .outstanding_o(dout));
+    .rsp_valid_i(dut.dmem_rsp_valid && powered), .outstanding_o(dout));
   once_checker u_once (
     .clk_i(clk), .rst_ni(rst_n),
     .i_take_i(dut.imem_req_valid && dut.imem_req_ready), .i_addr_i(dut.imem_req_addr), .i_rsp_i(dut.imem_rsp_valid),
