@@ -244,9 +244,15 @@ static void test_queue(void)
 static SemaphoreHandle_t mutex;
 static TaskHandle_t mid_task, high_task;
 static volatile uint32_t steps, inherited, returned;
-static char order[16];
+static volatile char order[16];
 
-static void step(char c) { if (steps < sizeof order - 1) order[steps++] = c; }
+static void step(char c)
+{
+  uint32_t n = steps;
+  if (n >= sizeof order - 1) return;
+  order[n] = c;
+  steps = n + 1;                                     /* last: the task that waits for it looks at order[] then */
+}
 
 static void low_code(void *p)
 {
@@ -382,25 +388,45 @@ static void test_yield_in_critical_section(void)
   vTaskDelete(t);
 }
 
+/* The time of the next tick that is at least `before` cycles and some more away. */
+static uint32_t next_tick(uint32_t before)
+{
+  extern uint64_t ullNextTime;                                         /* the port: the tick after the next */
+  for (;;) {
+    uint32_t due = (uint32_t)ullNextTime - TICK_CYCLES;
+    if ((int32_t)(due - MTIME) > (int32_t)(before + TICK_CYCLES / 8)) return due;
+    vTaskDelay(1);
+  }
+}
+
+/* How many ticks there have been since the one at `due`, by the hardware clock. Returns well between two ticks, so
+   that none is on its way and the kernel's count has to agree. */
+static uint32_t ticks_since(uint32_t due)
+{
+  uint32_t t;
+  do t = MTIME - due;
+  while (t >> 31 || t % TICK_CYCLES < TICK_CYCLES / 4 || t % TICK_CYCLES > TICK_CYCLES / 2);
+  return t / TICK_CYCLES;
+}
+
 /* The software interrupt is raised one cycle earlier each time, from some cycles behind the tick to some before
    it, so that each of the two arrives while the core is taking the other. */
 static void test_two_interrupts(void)
 {
-  extern uint64_t ullNextTime;                                         /* the port: the tick after the next */
   uint32_t soft = soft_seen, up = woken;
   int right = 1;
   for (uint32_t i = 0; i < 60; i++) {
-    vTaskDelay(1);
-    uint32_t due = (uint32_t)ullNextTime - TICK_CYCLES, tick = xTaskGetTickCount();
+    uint32_t due = next_tick(60), tick = xTaskGetTickCount();
     store_at(due + 10 - i, &MSIP, 1);
-    while ((int32_t)(MTIME - due) < (int32_t)TICK_CYCLES / 2) { }
-    right &= xTaskGetTickCount() == tick + 1 && woken == up + i + 1;
+    uint32_t more = ticks_since(due);
+    right &= xTaskGetTickCount() == tick + 1 + more && woken == up + i + 1;
   }
   check(14, right && soft_seen - soft == 60);
 }
 
 /* The tick arrives one cycle earlier each time, over the whole length of a yield and of a semaphore that wakes a
    task of higher priority: at every instruction on the way into the kernel, through it and out again. */
+#define SWEEP 700                                                      /* cycles, a multiple of the step below */
 static SemaphoreHandle_t signal;
 static volatile uint32_t passes, answers;
 
@@ -424,35 +450,29 @@ static void answer_code(void *p)
 
 static void test_tick_during_a_switch(void)
 {
-  extern uint64_t ullNextTime;
-  uint32_t dummy;
+  uint32_t dummy, once = 0;
   int right = 1;
   signal = xSemaphoreCreateBinary();
   configASSERT(signal);
   TaskHandle_t a = start(answer_code, 0, ISR_TASK), t = start(pass_code, 0, CONTROL);
   const uint32_t step = TICK_CYCLES > 20000 ? 7 : 1;                   /* a long tick makes this a long test */
-  for (uint32_t i = 0; i < 700; i += step) {
-    uint32_t due = (uint32_t)ullNextTime - TICK_CYCLES, tick = xTaskGetTickCount(), before = passes;
-    if (due - MTIME < i + 300) {                                       /* too late for this one: after the next tick */
-      vTaskDelay(1);
-      due = (uint32_t)ullNextTime - TICK_CYCLES;
-      tick = xTaskGetTickCount();
-      before = passes;
-    }
+  for (uint32_t n = 0; n < 2 * SWEEP / step; n++) {
+    uint32_t i = n / 2 * step, yields = n & 1;                         /* both ways at every distance i */
+    uint32_t due = next_tick(i), tick = xTaskGetTickCount(), before = passes;
     store_at(due - i, &dummy, 0);                                      /* only for the wait */
-    if (i & 1) {
+    if (yields) {
       taskYIELD();
     } else {
       xSemaphoreGive(signal);
     }
-    while ((int32_t)(MTIME - due) < 1000) { }
-    right &= xTaskGetTickCount() == tick + 1;
-    if (i & 1) {                                                       /* a tick on the way out of the kernel comes before */
-      taskYIELD();                                                     /* the other task's first instruction: give it a turn */
-      right &= passes != before;
-    }
+    uint32_t more = ticks_since(due);
+    right &= xTaskGetTickCount() == tick + 1 + more;
+    /* The yield and the tick each give the other task a turn. If the tick comes while the yield is in the kernel,
+       it is taken before the other task's first instruction and there is no turn. A single one is what happens
+       without the yield, so it has to be rare. */
+    if (yields) once += passes - before == 1;
   }
-  check(21, right && answers == 350 / step);
+  check(21, right && answers == SWEEP / step && once < SWEEP / step / 4);
   vTaskDelete(a);
   vTaskDelete(t);
   vSemaphoreDelete(signal);
@@ -479,7 +499,7 @@ static void test_exception(void)
 }
 
 /* --- What it costs ------------------------------------------------------------------------------------------ */
-static range_t yield_cost, tick_cost, tick_to_task;
+static range_t yield_cost, give_to_task, tick_cost, tick_to_task;
 static volatile uint32_t last;
 
 static void partner_code(void *p)
@@ -491,10 +511,25 @@ static void partner_code(void *p)
   }
 }
 
+static void taker_code(void *p)
+{
+  (void)p;
+  for (;;) {
+    xSemaphoreTake(signal, portMAX_DELAY);
+    note(&give_to_task, cycles() - stamp);
+  }
+}
+
 static void clock_code(void *p)
 {
   (void)p;
   for (;;) last = cycles();
+}
+
+static void quitter_code(void *p)
+{
+  (void)p;
+  vTaskDelete(NULL);
 }
 
 static void measure(void)
@@ -510,6 +545,17 @@ static void measure(void)
     taskYIELD();
   }
   vTaskDelete(t);
+
+  /* The same for a semaphore that a task of higher priority is waiting for. */
+  signal = xSemaphoreCreateBinary();
+  configASSERT(signal);
+  t = start(taker_code, 0, ISR_TASK);
+  for (int i = 0; i < 20; i++) {
+    stamp = cycles();
+    xSemaphoreGive(signal);
+  }
+  vTaskDelete(t);
+  vSemaphoreDelete(signal);
   __asm__ volatile("csrs mie, %0" :: "r"(0x80));
 
   /* The gap that a tick leaves in a loop that reads the cycle counter, with no other task to run. */
@@ -561,12 +607,15 @@ static void control(void *p)
 
   check(20, wrong_stack == 0 && MTIME_HIGH == 1);
 
-  /* The idle task gives the memory of deleted tasks back. */
-  for (int i = 0; i < 20; i++) vTaskDelete(start(clock_code, 0, LOW));
-  vTaskDelay(2);
+  /* The memory of a task that deletes itself comes back when the idle task runs. */
+  for (int i = 0; i < 20; i++) {
+    start(quitter_code, 0, LOW);
+    vTaskDelay(2);
+  }
   check(19, heap > heap_with_isr && xPortGetFreeHeapSize() == heap_with_isr);
 
   show("switch by a task itself, to the next task: ", &yield_cost);
+  show("semaphore, from the call to the task it wakes: ", &give_to_task);
   show("tick that wakes no task: ", &tick_cost);
   show("tick, from one task to the task it wakes: ", &tick_to_task);
   show("software interrupt, from the store to the woken task: ", &interrupt_to_task);

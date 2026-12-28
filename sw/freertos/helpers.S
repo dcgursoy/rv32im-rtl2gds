@@ -58,12 +58,14 @@
 //
 // A store a fixed number of cycles behind the moment when the low word of mtime is `time`, exact to the cycle with
 // one-cycle memories. The last stretch of the wait is a jump into a row of NOPs, one for each cycle that is left.
+// If the time is over already, the store comes at once.
   .globl store_at
 store_at:
   li   t0, 0x0200BFF8
   li   t3, 100
 1:lw   t1, 0(t0)
   sub  t1, a0, t1
+  bltz t1, 2f
   bgeu t1, t3, 1b
   la   t2, 2f
   slli t1, t1, 2

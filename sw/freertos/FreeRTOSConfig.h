@@ -3,7 +3,7 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
-/* The timer block of rvp_full_top (docs/spec.md section 4.7). mtime counts clock cycles. */
+/* The timer block of rvp_full_top (docs/spec.md section 5.13). mtime counts clock cycles. */
 #define configMTIME_BASE_ADDRESS                (0x0200BFF8UL)
 #define configMTIMECMP_BASE_ADDRESS             (0x02004000UL)
 #define configCPU_CLOCK_HZ                      (CPU_HZ)
