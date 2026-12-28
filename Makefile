@@ -15,7 +15,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick ci test quick reproduce
 
 help:
 	@sed -n '3,9p' Makefile | sed 's/^# //'
@@ -136,6 +136,17 @@ freertos-quick:
 freertos:
 	bash scripts/freertos.sh all --save
 
+# The caches and the AXI4 port around the unchanged core (docs/cache.md). The quick one is under two minutes: lint,
+# random traffic on the caches alone, random and directed programs in lockstep with Spike.
+cache-quick:
+	bash scripts/cache.sh quick
+
+cache:
+	bash scripts/cache.sh lint
+	bash scripts/cache.sh unit
+	bash scripts/cache.sh programs
+	bash scripts/cache.sh random
+
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
 # routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
 # them for that simulation.
@@ -174,11 +185,11 @@ faults:
 
 # The hosted runner has no sources of riscv-tests, so the TINY system runs its firmware there only.
 ci: SYSTEM_ARGS = --firmware-only
-ci: lint unit sim system fpga-sim freertos-quick
+ci: lint unit sim system fpga-sim freertos-quick cache-quick
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos synth
+test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache synth
 
 reproduce: env selftest formal-smoke paths regression formal freertos synth bench coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated, except results/fpga/ (make fpga)"
