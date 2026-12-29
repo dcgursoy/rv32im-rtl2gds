@@ -233,4 +233,5 @@ architecture tests and the random programs against Spike.
   checks it cycle by cycle in every zero-wait run, including the multiply and divide rows.
 - Combinational paths from inputs to outputs are a matter of structure: `scripts/comb_paths.py`
   takes them from a netlist (`results/synth/comb_paths.txt`).
+- The caches have proofs of their own, with their own assumptions and seeded faults: [cache.md](cache.md), section 8.
 - Metastability in the two synchronisers is outside any of these models.

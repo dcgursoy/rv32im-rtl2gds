@@ -1,0 +1,25 @@
+# Faults put into copies of the RTL of the caches. Each has to be found by the property that the script names with it, with a
+# counterexample from reset within 60 cycles. No other statement is looked at.
+# git trees: rtl/ daa8cb2881b1, tb/ 18d7ccfc1c61, cache/rtl/ 3e0b9447c74e, cache/tb/ 0026687e23cb, cache/formal/ 8168a00c5a1e
+# fault           group shape result   seconds  first counterexample
+  clean_races_wr  coh   w1l2  FAIL          13  p_c1 at step 21
+  no_inv_on_miss  coh   w1l2  FAIL           6  p_c1 at step 15
+  no_stale        coh   w1l2  FAIL           5  p_c1 at step 15
+  inv_last_beat   coh   w1l2  FAIL           6  p_c1 at step 16
+  inv_no_drop     coh   w2l2  FAIL           8  p_c1 at step 17
+  hit_one_way     coh   w2l2  FAIL           6  g_s[0].g_two.p_i_twice at step 20
+  clean_at_start  data  w1l2  FAIL          84  p_fencei at step 28
+  clean_err_lost  err   w1l2  FAIL           7  p_err_back at step 25
+  read_passes_wr  data  w1l2  FAIL          27  p_load at step 25
+  merge_twice     data  w1l2  FAIL           6  p_load at step 12
+  keep_bad_line   data  w1l2  FAIL           7  p_load at step 12
+  dev_err_lost    err   w1l2  FAIL           5  p_err_data at step 8
+  no_bypass       data  w1l2  FAIL           9  p_fencei at step 11
+  got_bad_beat    data  w1l2  FAIL           7  p_fencei at step 11
+  wlast_early     bus   w1l4  FAIL           7  u_axi.a_x4 at step 23
+  ready_early     bus   w1l2  FAIL           5  u_mchk.g_assert.a_p8_slave at step 1
+  dev_size        bus   w1l2  FAIL           5  p_dev_aw at step 6
+  w_after_aw      bus   w1l2  FAIL           5  p_x2_w at step 6
+  wait_awready    comb  w1l2  FAIL           0  an output depends on an input
+  inv_waits       live  w1l2  FAIL           9  p_live_data at step 48
+# 20 runs, 20 as required
