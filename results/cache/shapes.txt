@@ -1,7 +1,7 @@
 # Written by scripts/cache.py. The programs of speed.txt with other shapes of the caches, at a latency of 20.
 # Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.
 # Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
-# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 0d5bdb19db5a
+# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 9399b0aac3a8
 Each cache has the size given. Cycles, and misses per 1000 instructions of the instruction and of the data cache.
 
                                           coremark                 dhrystone                     qsort                     rsort                    memcpy

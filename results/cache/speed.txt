@@ -1,7 +1,7 @@
 # Written by scripts/cache.py. CoreMark, Dhrystone and small programs on FULL against slow memory, with and without the caches.
 # Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.
 # Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
-# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 0d5bdb19db5a
+# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 9399b0aac3a8
 Two caches of 4 KiB, 2 ways, lines of 32 bytes, one 32-bit AXI4 port.
 Latency: cycles from the address on the bus to the first beat; then one beat per cycle. Without caches each port of the
 core has a memory of its own with that latency, which takes a new request in every cycle and has no bus in front of it.
