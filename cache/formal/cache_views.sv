@@ -76,6 +76,7 @@
   (* hierconn *) wire [OFF_W:0] \dut.u_wr.loaded_q ;  wire [OFF_W:0] w_loaded = \dut.u_wr.loaded_q ;
   (* hierconn *) wire [OFF_W-1:0] \dut.u_wr.beat_q ;  wire [OFF_W-1:0] w_beat = \dut.u_wr.beat_q ;
   (* hierconn *) wire [1:0] \u_axi.rd_open_q ;  wire [1:0] k_rd_open = \u_axi.rd_open_q ;
+  (* hierconn *) wire \u_axi.r_held_q ;  wire k_r_held = \u_axi.r_held_q ;
   (* hierconn *) wire [7:0] \u_axi.rd_left_q[0] ;  wire [7:0] k_left0 = \u_axi.rd_left_q[0] ;
   (* hierconn *) wire [7:0] \u_axi.rd_left_q[1] ;  wire [7:0] k_left1 = \u_axi.rd_left_q[1] ;
   (* hierconn *) wire \u_axi.aw_open_q ;  wire k_aw_open = \u_axi.aw_open_q ;

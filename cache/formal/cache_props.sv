@@ -762,6 +762,7 @@ module cache_props (
   // --- Every request is answered ----------------------------------------------------------------
   // Assumed: the bus takes a valid after at most RW cycles of waiting, and offers each beat of a read, and the
   // response of a write, after at most RL cycles without it. Offers: whether the design takes it is not assumed.
+  // A beat that the design does not take stays on the channel (X1), and as long as it does the bus owes nothing to the other ID.
   // And at most ND data accesses are transferred while one fetch waits (m_fair). Without that a program that keeps storing into the line it fetches
   // from could hold up the fetch for ever; the core cannot, because the stores come out of fetches.
   //
@@ -790,8 +791,8 @@ module cache_props (
       m_l_ar: assume ((c_ar < cnt_t'(RW)) || !arvalid || arready);
       m_l_aw: assume ((c_aw < cnt_t'(RW)) || !awvalid || awready);
       m_l_w:  assume ((c_w < cnt_t'(RW)) || !wvalid || wready);
-      m_l_r0: assume ((c_r0 < cnt_t'(RL)) || !i_open || (rvalid && !rid));
-      m_l_r1: assume ((c_r1 < cnt_t'(RL)) || !d_open || (rvalid && rid));
+      m_l_r0: assume ((c_r0 < cnt_t'(RL)) || !i_open || (rvalid && (!rid || k_r_held)));
+      m_l_r1: assume ((c_r1 < cnt_t'(RL)) || !d_open || (rvalid && (rid || k_r_held)));
       m_l_b:  assume ((c_b < cnt_t'(RL)) || !(k_aw_open && k_wdone) || bvalid);
     end
   end
@@ -907,6 +908,7 @@ module cache_props (
 `endif
       i_l_wait:     assert ((c_ar <= cnt_t'(RW)) && (c_aw <= cnt_t'(RW)) && (c_w <= cnt_t'(RW)) &&
                             (c_r0 <= cnt_t'(RL)) && (c_r1 <= cnt_t'(RL)) && (c_b <= cnt_t'(RL)));
+      i_l_held:     assert (!k_r_held);                    // the caches take every beat at once
       i_l_idle:     assert ((r_arvalid || (c_ar == '0)) && (w_aw || (c_aw == '0)) && (w_w || (c_w == '0)) &&
                             (i_open || (c_r0 == '0)) && (d_open || (c_r1 == '0)) && ((k_aw_open && k_wdone) || (c_b == '0)));
       i_l_write:    assert (w_left <= cnt_t'(W_LINE));

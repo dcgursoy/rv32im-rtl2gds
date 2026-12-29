@@ -119,6 +119,9 @@ MUTANTS = {
                         ("b_q   <= busy_q && bvalid_i && bready_o;", "assign bready_o  = up_q && !(busy_q && (size_q == 3'd0));"), "p_live_data", "w1l2", []),
     "rready_low":      ("rvp_axi_rd", ("beat_q <= rvalid_i && up_q;", "assign rready_o = up_q;"),
                         ("beat_q <= rvalid_i && rready_o;", "assign rready_o = up_q && !(rid_i && rresp_i[1]);"), "p_live_data", "w1l2", []),
+    "both_half":       ("rvp_axi_rd", ("logic [31:0] data_q;", "assign rready_o = up_q;", "data_q <= '0;", "beat_q <= rvalid_i && up_q;", "data_q <= rdata_i;"),
+                        ("logic [31:0] data_q;\n  logic [1:0]  mid_q;", "assign rready_o = up_q && ((mid_q != 2'b11) || beat_q);", "data_q <= '0;\n      mid_q  <= '0;",
+                         "beat_q <= rvalid_i && rready_o;", "data_q <= rdata_i;\n      if (rvalid_i && rready_o) mid_q[rid_i] <= !rlast_i;"), "p_live_data", "w1l2", []),
     # no deadlock
     "inv_waits":      ("rvp_icache", "assign inv_rd    = inv_valid_i && !inv_cmp_q;", "assign inv_rd    = inv_valid_i && !inv_cmp_q && (state_q != CLEAN);",
                        "p_live_data", "w1l2", []),
@@ -234,7 +237,7 @@ def log_of(shape, group, mutant=None):
 FAILED = re.compile(r"failed assertion \S*?(?:cache_props|core_fair)\.(\S+) at \S+? step (\d+)")
 # How many statements the elaborated design holds: assertions, or covers in the group "cover". The first number is that of
 # shape w1l2; two ways and four words add as many in every group, but for four about the second way in "data".
-COUNTS = {"bus": 137, "coh": 143, "err": 149, "data": 169, "live": 146}
+COUNTS = {"bus": 137, "coh": 143, "err": 149, "data": 169, "live": 147}
 MORE = {"w1l2": 0, "w2l2": 9, "w1l4": 6, "w2l4": 15}
 ONCE = {"fair": 6, "comb": 31, "cover": 29, "new_load": 1, "new_fetch": 1, "retry": 1, "slow_data": 1, "slow_fetch": 1}
 
