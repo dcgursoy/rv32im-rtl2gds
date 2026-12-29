@@ -9,8 +9,10 @@ Every fault is one small change in a copy of cache/rtl. Each copy goes through
   alone      random traffic on the caches without the core (cache.py unit)
   random     random programs in lockstep with Spike on rvp_cached_top, until one fails
   programs   a few directed tests and riscv-tests on rvp_cached_top
+  rest       only for a fault that nothing else finds: the cycles of two programs in the default shape, the default
+             parameters, and the timer test with other addresses (cache.py pace and params)
 
-in one small shape with few seeds, so this is less than `make cache` does. What reported a fault is taken
+in one small shape (but for the last) with few seeds, so this is less than `make cache` does. What reported a fault is taken
 from the first message of each run that failed: the comparison of data, the checkers on the bus pins, the
 look into the stored lines, an assertion in the RTL, the comparison with Spike, or that the run did not end.
 If an assertion in the RTL was the most frequent one, the caches run once more without any assertion (row
@@ -45,6 +47,7 @@ PROGRAMS = r"fence_i$|directed/h(11|12|26)_|directed/h15_exc|rv32ui/(lb|lh|lw|sb
 MAX_CYCLES = 400_000                    # of one program
 MAX_SECONDS = 180                       # of one simulation; without a fault it takes a few
 LAYERS = ["alone", "random", "programs"]
+REST = "rest"                           # the last one, for what no other layer finds
 
 # name: (file, what is wrong, old text, new text, why these tests cannot find it or None)
 FAULTS = {
@@ -78,6 +81,14 @@ FAULTS = {
     "r_exokay": (
         "rvp_axi_rd", "EXOKAY on a read is an error",
         "err_q  <= rresp_i[1];", "err_q  <= |rresp_i;", None),
+    "ar_fetch_first": (
+        "rvp_axi_rd", "the read address of the instruction cache goes before that of the data cache",
+        ("assign d_req_ready_o = up_q && !arvalid_q;", "assign i_req_ready_o = up_q && !arvalid_q && !d_req_valid_i;", "id_q      <= d_req_valid_i;",
+         "line_q    <= d_req_valid_i ? d_req_line_i : i_req_line_i;", "addr_q    <= d_req_valid_i ? d_req_addr_i : i_req_addr_i;",
+         "size_q    <= d_req_valid_i ? d_req_size_i : 3'd2;"),
+        ("assign d_req_ready_o = up_q && !arvalid_q && !i_req_valid_i;", "assign i_req_ready_o = up_q && !arvalid_q;", "id_q      <= !i_req_valid_i;",
+         "line_q    <= i_req_valid_i ? i_req_line_i : d_req_line_i;", "addr_q    <= i_req_valid_i ? i_req_addr_i : d_req_addr_i;",
+         "size_q    <= i_req_valid_i ? 3'd2 : d_req_size_i;"), None),
     "ar_line_start": (
         "rvp_axi_rd", "a line is read from its start, not from the word asked for",
         "assign araddr_o  = addr_q;",
@@ -95,6 +106,18 @@ FAULTS = {
     "aw_id": (
         "rvp_axi_wr", "writes carry the ID of the instruction cache",
         "assign awid_o    = 1'b1;", "assign awid_o    = 1'b0;", None),
+    "aw_line_high": (
+        "rvp_axi_wr", "the address of a line that is written back has no bits 30 to 22",
+        "assign awaddr_o  = addr_q;", "assign awaddr_o  = line_q ? {addr_q[31], 9'd0, addr_q[21:0]} : addr_q;", None),
+    "aw_single_mid": (
+        "rvp_axi_wr", "the address of an uncached store has no bits 21 to 12",
+        "assign awaddr_o  = addr_q;", "assign awaddr_o  = line_q ? addr_q : {addr_q[31:22], 10'd0, addr_q[11:0]};", None),
+    "wr_line_high": (
+        "rvp_axi_wr", "the write unit names the line it holds without address bits 30 to 22",
+        "assign line_o    = addr_q[31:2+OFF_W];", "assign line_o    = {addr_q[31], 9'd0, addr_q[21:2+OFF_W]};", None),
+    "wr_sync_reset": (
+        "rvp_axi_wr", "the write unit has a synchronous reset",
+        "always_ff @(posedge clk_i or negedge rst_ni) begin", "always_ff @(posedge clk_i) begin", None),
     "w_too_early": (
         "rvp_axi_wr", "a line is sent when its first word has come, not its last",
         "if (loaded_q == (OFF_W+1)'(LINE_WORDS - 1)) begin", "if (loaded_q == '0) begin", None),
@@ -132,6 +155,10 @@ FAULTS = {
     "sys_clean_err": (
         "rvp_cache_sys", "the instruction cache is not told that a line could not be written back",
         ".cln_err_i   (cln_err),", ".cln_err_i   (1'b0),", None),
+    "sys_ar_after_aw": (
+        "rvp_cache_sys", "a read address of the data cache waits while a write address has not been taken",
+        (".rd_ready_i     (d_rd_ready),", ".d_req_valid_i (d_rd_valid),"),
+        (".rd_ready_i     (d_rd_ready && !axi_awvalid_o),", ".d_req_valid_i (d_rd_valid && !axi_awvalid_o),"), None),
     "sys_sticky_err": (
         "rvp_cache_sys", "the data cache sees wb_err_o in place of the error of this write",
         ".wr_err_i       (wr_err)", ".wr_err_i       (wb_err_o)", None),
@@ -148,6 +175,12 @@ FAULTS = {
     "top_fetch_err": (
         "rvp_cached_top", "the core sees the error of the data side on a fetch",
         ".imem_rsp_err_i(imem_rsp_err),", ".imem_rsp_err_i(dmem_rsp_err),", None),
+    "top_timer_base": (
+        "rvp_cached_top", "the upper four bits of TIMER_BASE do not arrive at the core",
+        ".TIMER_BASE (TIMER_BASE)", ".TIMER_BASE (TIMER_BASE & 32'h0FFF_FFFF)", None),
+    "top_default_sets": (
+        "rvp_cached_top", "without parameters the data cache has 32 sets",
+        "parameter int unsigned D_SETS      = 64,", "parameter int unsigned D_SETS      = 32,", None),
     "top_ways": (
         "rvp_cached_top", "the data cache has the ways of the instruction cache",
         ".D_WAYS    (D_WAYS),", ".D_WAYS    (I_WAYS),",
@@ -156,12 +189,28 @@ FAULTS = {
     "ic_short_tag": (
         "rvp_icache", "address bits 27 to 22 are not compared",
         "(tag == cmp_tag);", "(((tag ^ cmp_tag) & ~(TAG_W'(63) << (TAG_W - 10))) == '0);", None),
+    "ic_tag_mid": (
+        "rvp_icache", "address bits 21 to 16 are not compared",
+        "(tag == cmp_tag);", "(((tag ^ cmp_tag) & ~(TAG_W'(63) << (TAG_W - 16))) == '0);", None),
+    "ic_stored_tag_high": (
+        "rvp_icache", "the tag of a line is stored without address bits 30 to 22",
+        ".wdata_i(miss_line_q[31 -: TAG_W])", ".wdata_i(miss_line_q[31 -: TAG_W] & ~(TAG_W'(511) << (TAG_W - 10)))", None),
+    "ic_same_mid": (
+        "rvp_icache", "a fetch is served from the line that is coming in although address bits 21 to 16 differ",
+        "(s1_addr_q[31:LO] == miss_line_q) && !stale_q;",
+        "(((s1_addr_q[31:LO] ^ miss_line_q) & ~((32-LO)'(63) << (16 - LO))) == '0) && !stale_q;", None),
     "ic_half_rate": (
         "rvp_icache", "a fetch is not taken in the cycle of the answer to the one before",
         "&& (!s1_valid_q || rsp_valid_o) &&", "&& !s1_valid_q &&", None),
     "ic_forgets": (
         "rvp_icache", "a line is thrown away at its first hit",
         "if (inv_cmp_q && way_match[w]) ", "if ((inv_cmp_q || ((state_q == LOOKUP) && s1_valid_q)) && way_match[w]) ", None),
+    "ic_miss_drops_set": (
+        "rvp_icache", "a miss throws away both lines of its set",
+        "if (miss_start && s1_addr_q[31] && (victim == 1'(w))) valid_q", "if (miss_start && s1_addr_q[31]) valid_q", None),
+    "ic_way1_not_kept": (
+        "rvp_icache", "a line that has come into the second way is not kept",
+        "assign install     = fill_last && miss_line_q[31]", "assign install     = fill_last && !way_q && miss_line_q[31]", None),
     "ic_stale_served": (
         "rvp_icache", "a stale line is not kept, but still served from",
         "(s1_addr_q[31:LO] == miss_line_q) && !stale_q;", "(s1_addr_q[31:LO] == miss_line_q);", None),
@@ -206,16 +255,17 @@ FAULTS = {
         "rvp_icache", "a fetch taken with the beat of its word misses it and waits for the whole line",
         "s1_got_q   <= got_q[req_addr_i[2 +: OFF_W]] ||\n"
         "                      (beat && !beat_err_i && (word_q == req_addr_i[2 +: OFF_W]));",
-        "s1_got_q   <= got_q[req_addr_i[2 +: OFF_W]];",
-        "performance: REPLAY serves the fetch later"),
+        "s1_got_q   <= got_q[req_addr_i[2 +: OFF_W]];", None),
     "ic_stale_in_clean": (
         "rvp_icache", "inv also marks a read as stale that has not begun",
-        "if (inv_miss && (state_q == FILL)) stale_q", "if (inv_miss) stale_q",
-        "performance: the line is read a second time"),
+        "if (inv_miss && (state_q == FILL)) stale_q", "if (inv_miss) stale_q", None),
     # --- The data cache
     "dc_short_tag": (
         "rvp_dcache", "address bits 30 and 29 are not compared",
         "(way_tag[w] == s1_tag);", "(((way_tag[w] ^ s1_tag) & ~(TAG_W'(3) << (TAG_W - 3))) == '0);", None),
+    "dc_tag_mid": (
+        "rvp_dcache", "address bits 21 to 16 are not compared",
+        "(way_tag[w] == s1_tag);", "(((way_tag[w] ^ s1_tag) & ~(TAG_W'(63) << (TAG_W - 16))) == '0);", None),
     "dc_half_rate": (
         "rvp_dcache", "a request is not taken in the cycle of the answer to the one before",
         "&& !cln_valid_i && !(s1_valid_q && s1_cln_q);", "&& !cln_valid_i && !s1_valid_q;", None),
@@ -290,6 +340,41 @@ FAULTS = {
     "dc_clean_drops": (
         "rvp_dcache", "a cleaned line does not stay valid, and is lost if memory refuses it",
         "if (go && mine && s1_addr_q[31] && !s1_cln_q) begin ", "if (go && mine && s1_addr_q[31]) begin ", None),
+    "dc_miss_drops_clean": (
+        "rvp_dcache", "a miss throws away the other line of its set too if it is clean",
+        "if (go && mine && s1_addr_q[31] && !s1_cln_q) begin ", "if (go && (mine || !dirty_q[s1_set]) && s1_addr_q[31] && !s1_cln_q) begin ", None),
+    "dc_load_not_kept": (
+        "rvp_dcache", "a line that a load has read is not kept",
+        "assign install = beat && beat_last_i && s1_addr_q[31]", "assign install = beat && beat_last_i && s1_we_q && s1_addr_q[31]", None),
+    "dc_probe_slow": (
+        "rvp_dcache", "the first store to a clean line is answered one cycle after the answer to inv",
+        ("PROBE: s1_done = inv_ack_i;", "PROBE: if (inv_ack_i) state_q"), ("PROBE: s1_done = !inv_pend_q;", "PROBE: if (!inv_pend_q) state_q"), None),
+    "dc_load_late": (
+        "rvp_dcache", "a load that missed is answered with the last beat of its line, not with the first",
+        ("  logic              first_q; ", "rsp_rdata_o = beat_data_i;", "s1_done   = beat && s1_valid_q;", "          rsp_err_o = beat_err_i;",
+         "        first_q <= 1'b0;\n      end\n", "      first_q       <= 1'b0;\n"),
+        ("  logic [32:0]       late_q;\n  logic              first_q; ", "rsp_rdata_o = first_q ? beat_data_i : late_q[31:0];",
+         "s1_done   = beat && s1_valid_q && beat_last_i;", "          rsp_err_o = first_q ? beat_err_i : late_q[32];",
+         "        first_q <= 1'b0;\n        if (first_q) late_q <= {beat_err_i, beat_data_i};\n      end\n",
+         "      first_q       <= 1'b0;\n      late_q        <= '0;\n"), None),
+    "dc_inv_high": (
+        "rvp_dcache", "inv names the line without address bits 30 to 22",
+        "assign inv_line_o  = s1_addr_q[31:LO];", "assign inv_line_o  = {1'b1, 9'd0, s1_addr_q[21:LO]};", None),
+    "dc_inv_on_load": (
+        "rvp_dcache", "a load that misses sends inv too",
+        "inv_pend_q <= !s1_cln_q && s1_we_q && s1_addr_q[31];", "inv_pend_q <= !s1_cln_q && s1_addr_q[31];", None),
+    "dc_lost_error_other": (
+        "rvp_dcache", "a clean hears of the failed write of another line, if that differs only in address bits 30 to 22",
+        "cln_valid_i && (cln_line_i == wr_line_i)", "cln_valid_i && (((cln_line_i ^ wr_line_i) & ~((32-LO)'(511) << (22 - LO))) == '0)", None),
+    "dc_uncached_waits": (
+        "rvp_dcache", "an uncached load waits until the write unit is free",
+        "!(wr_busy_i && (to_wr || s1_line_out));", "!(wr_busy_i && (to_wr || s1_line_out || !s1_addr_q[31]));", None),
+    "dc_miss_waits": (
+        "rvp_dcache", "every miss waits until the write unit is free",
+        "!(wr_busy_i && (to_wr || s1_line_out));", "!wr_busy_i;", None),
+    "dc_wait_err_garbage": (
+        "rvp_dcache", "a clean looks at the error of the write unit also in a cycle without a response",
+        "rsp_err_o = wr_done_i && wr_err_i;", "rsp_err_o = wr_err_i;", None),
     "dc_lru": (
         "rvp_dcache", "a hit marks its own way as the one to replace",
         "lru_q[s1_set] <= !hit_way;", "lru_q[s1_set] <= hit_way;", None),
@@ -321,6 +406,8 @@ def layer(name, shapes, seeds, no_assert=False):
     args = argparse.Namespace(shapes=shapes, seeds=seeds)
     if name == "programs":
         return cache.programs(args, PROGRAMS)
+    if name == REST:
+        return cache.pace(args) | cache.params(args)
     return {"alone": cache.unit, "random": cache.random_programs}[name](args)
 
 
@@ -352,6 +439,8 @@ def run_layer(name, env, d, shapes, seeds=None, no_assert=False):
     pins = re.search(r"^wb_err_o: (\d+) runs", out, re.M)                # the random programs with a refused line
     total = int(runs[1]) + (int(pins[1]) if pins else 0)
     fails = sorted(re.findall(r"^FAIL (\S+): .*\n     log: (\S+)", out, re.M))
+    if fails and name == REST:
+        return True, "; ".join(f"{n}: {note}" for n, note in re.findall(r"^FAIL (\S+): (.*)", out, re.M))
     if fails:
         firsts = [(n, *first_message(log)) for n, log in fails]
         kinds = collections.Counter(k for _, k, _ in firsts).most_common()
@@ -447,6 +536,11 @@ def one(name, wide, keep):
                 hit, note = run_layer(x, env, d, list(cache.SHAPES), seeds)
                 found += hit
                 row(f"{x}, all", hit, note, t)
+    if not found and module:
+        t = time.time()
+        hit, note = run_layer(REST, env, d, ["default"])
+        found += hit
+        row(REST, hit, note if hit else "qsort and rsort take the recorded cycles; parameters", t)
     if warnings:
         rows.append(f"    lint        warns: {', '.join(warnings)}")
     if reason:
@@ -466,7 +560,8 @@ def save(blocks, last):
     out.write_text(
         "# Written by scripts/cache_faults.py. One fault at a time in a copy of cache/rtl, each layer on its own, shape\n"
         f"# {SHAPE}. alone: random traffic on the caches; random: random programs, seeds 1 to 8, in batches of 2 and 6 until\n"
-        "# one fails; programs: directed tests and riscv-tests. In brackets: what the first message of each failed run was.\n"
+        "# one fails; programs: directed tests and riscv-tests; rest, only if nothing else found it: the cycles of two programs in\n"
+        "# the default shape, and other parameters. In brackets: what the first message of each failed run was.\n"
         "# git ids of the sources: " + ", ".join(f"{p} {provenance.tree(p)}" for p in ("rtl", "tb", "cache/rtl", "cache/tb")) +
         "\n" + "\n".join(blocks) + f"\n{last}\n")
 
@@ -478,7 +573,7 @@ def main():
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--list", action="store_true")
-    ap.add_argument("--run-layer", choices=LAYERS, help=argparse.SUPPRESS)
+    ap.add_argument("--run-layer", choices=[*LAYERS, REST], help=argparse.SUPPRESS)
     ap.add_argument("--shapes", nargs="+", help=argparse.SUPPRESS)
     ap.add_argument("--seeds", help=argparse.SUPPRESS)
     ap.add_argument("--no-assert", action="store_true", help=argparse.SUPPRESS)
