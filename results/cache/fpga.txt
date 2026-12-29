@@ -1,0 +1,21 @@
+# Written by scripts/cache.py. rvp_cached_top placed and routed by Vivado, out of context, once at each clock.
+# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/fpga.tcl 0299f0fc0667
+xc7a35ticsg324-1L, Vivado 2025.2.1. Timing analysis, not a measurement on a board; paths to and from the pins are not timed.
+
+   MHz timing    setup    hold    path   logic levels  slowest path (setup, hold, path and its logic part in ns)
+    90 met       0.063   0.122  11.041   3.637     14  u_full/u_core/g_muldiv.u_muldiv/cnt_q_reg[4]/C to u_full/u_core/exmem_q_reg[result][26]/D
+    95 met       0.014   0.154  10.259   4.374     10  u_cache/u_dcache/g_way[0].u_tag/mem_reg/CLKARDCLK to u_full/u_core/u_fetch/fetch_pc_q_reg[10]/CE
+   100 met       0.029   0.150   9.355   4.137      9  u_cache/u_dcache/g_way[1].u_tag/mem_reg/CLKARDCLK to u_cache/u_dcache/g_way[1].u_data/mem_reg/WEBWE[2]
+ 102.5 met       0.047   0.126   9.657   3.271     12  u_full/u_core/fwd2_mem_q_reg/C to u_cache/u_icache/g_way[0].u_data/sel_q_reg[0]/D
+   105 no result: Vivado crashed
+
+Size at 102.5 MHz (LUTs, of them as memory, flops, 36 Kbit and 18 Kbit block RAMs):
+  rvp_cached_top                     4845     56   3348    0    6
+    u_cache                          1772     56   1256    0    6
+      u_dcache                        951     56    546    0    2
+      u_icache                        724      0    328    0    4
+      u_rd                              7      0     74    0    0
+      u_wr                             93      0    308    0    0
+    u_full                           3075      0   2092    0    0
+      u_timer                          35      0    164    0    0
+      u_core                         3038      0   1923    0    0

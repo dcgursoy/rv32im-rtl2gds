@@ -67,6 +67,8 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
   each other layer on its own: the directed tests and the random programs find all 19, riscv-formal 11.
 - **An operating system.** FreeRTOS with its official port, both unmodified: 221.9 million instructions compared with Spike in ten runs with different tick lengths and memory timings, no difference.
   Of 33 faults put into the port, the core and the timer, the kernel test notices 23 on its own ([docs/freertos.md](docs/freertos.md)).
+- **Caches.** The bus rules, the coherence of code and data, and the values of loads and fetches are proven by induction for small caches; the default size is simulated in lockstep
+  with Spike. 20 faults are all found by the proofs. Of 69 the simulations find 64, and the other five cannot change a result ([docs/cache.md](docs/cache.md), section 8).
 - **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
   in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
 - **The netlist** of FULL is proven equivalent to the RTL and simulated, that of TINY simulated, both with the pins of the RTL in every cycle when
@@ -90,7 +92,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
   statements are proven without a bound, and under which assumptions on the memories.
 - The flow does not check metal density or maximum wire length of a macro. IR drop is estimated without
   activity. There is no noise analysis and no scan chain. The netlist of TINY is simulated, not proven, against its RTL.
-- The caches exist in simulation and as an FPGA build for size and timing, not in a layout. No branch prediction, no compressed instructions, no user mode, no debug module.
+- The caches exist in simulation and as an FPGA build for size and timing, not in a layout, and the proofs do not cover their default size. No branch prediction, no compressed instructions, no user mode, no debug module.
 
 ## Where to look
 
@@ -107,7 +109,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 | [docs/freertos.md](docs/freertos.md) | FreeRTOS on the core: what the port needs, what is tested, what it costs, and the limits |
 | [docs/cache.md](docs/cache.md), [cache/](cache) | Instruction and data cache with one AXI4 port around the unchanged core: design, checks, and what it brings with slow memory |
 | [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
-| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-two questions with answers |
+| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-three questions with answers |
 | [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |
 
 ## Running it

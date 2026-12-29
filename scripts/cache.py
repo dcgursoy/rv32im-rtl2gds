@@ -238,16 +238,19 @@ def lint(args):
                               ("line", "LINE_WORDS=32", "LINE_WORDS must be"), ("dways", "D_WAYS=0", "WAYS must be"), ("dline", "LINE_WORDS=3", "LINE_WORDS must be")):
         jobs[f"bad-{name}"] = (base + ["-Wno-fatal", f"-G{param}"] + files, text)
 
+    for n in SHAPES:
+        jobs[f"{n}-iverilog"] = (["iverilog", "-g2012", "-Wall", "-DRVP_RVFI", "-DRVP_ASSERT", "-s", "rvp_cached_top", "-o", "/dev/null"] +
+                                 [f"-Prvp_cached_top.{k}={v}" for k, v in SHAPES[n].items()] + files, None)
+
     def one(name):
         cmd, reject = jobs[name]
         ok = sim.sh(cmd, out / f"{name}.log", cwd=out)
         text = (out / f"{name}.log").read_text()
+        if cmd[0] == "iverilog":
+            return ok and all("constant selects in always_* processes" in line for line in text.splitlines()[1:])
         return (not ok and reject in text) if reject else (ok and "%Warning" not in text)
     with cf.ThreadPoolExecutor(JOBS) as pool:
         results = dict(zip(jobs, pool.map(one, jobs)))
-    ice = out / "iverilog.log"
-    results["iverilog"] = sim.sh(["iverilog", "-g2012", "-Wall", "-DRVP_RVFI", "-DRVP_ASSERT", "-s", "rvp_cached_top", "-o", "/dev/null", *files], ice) and not [
-        line for line in ice.read_text().splitlines()[1:] if "constant selects in always_* processes" not in line]
     bad = [n for n, ok in results.items() if not ok]
     print(f"lint of the caches: {len(results)} runs, " + (f"FAILED: {' '.join(bad)} (logs in {out})" if bad else "all clean"))
     return 1 if bad else 0

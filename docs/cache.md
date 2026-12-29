@@ -197,10 +197,11 @@ with reset; tags and data are memories without.
 
 | Check | What it does |
 |---|---|
-| Lint | Verilator with all warnings and Icarus Verilog, in six shapes (sizes, one or two ways, lines of 2 to 16 words) and three builds; six illegal shapes that must be refused |
+| Lint | Verilator with all warnings in six shapes (sizes, one or two ways, lines of 2 to 16 words) and three builds, Icarus Verilog in the same shapes; six illegal shapes that must be refused |
 | Caches alone | Random fetches, loads and stores on `rvp_cache_sys` (`cache/tb/cache_tb.sv`), dense in a few addresses so that lines leave the caches all the time. Every load is compared with a model of memory, every fetch with the values that its word had between the request and the answer. |
 | Programs | riscv-tests, the directed tests and compiled programs on `rvp_cached_top` (`cache/tb/tb_cached.sv`), every instruction compared with Spike |
 | Random programs | The generator of [verification.md](verification.md) with interrupts and with programs that change their own code, in every shape and with three bus timings |
+| Proofs | `scripts/cache_props.py`: the properties below, by induction, on `rvp_cache_sys` in small shapes |
 
 Four checkers run with all of them:
 
@@ -224,6 +225,30 @@ path of the synthesised netlist from an input to an output: the caches have none
 
 In some runs on the caches alone the memory refuses one line in sixteen. What each fetch has to get then follows from
 the bus and from what the fetch waits for, not from the answer of the data cache.
+
+**What is proven.** The requests of the core and the answers of the bus are free, as long as they keep the rules of
+their protocols. Both caches have two sets, with one or two ways and lines of two or four words. In each of these
+four shapes the following holds without a limit on the depth ([props.txt](../results/cache/props.txt)):
+
+- The bus rules X1 and X3 to X6, and on the core side one answer for each request, never in the cycle of the request, none in
+  reset. Every uncached access reaches the bus exactly once and unchanged.
+- Rule C1 for any line, and no line in two ways.
+- For any word: a load without an error returns the last store, byte by byte. A fetch without an error returns a value that the word had
+  between request and answer, and the last stored one if no store came after the request. That is what FENCE.I needs.
+- The error of a load or store is exactly the one of its beat, line or response. A fetch that waits for the write of its line
+  gets the error if the write fails.
+- Every request is answered. If an address or write data wait for at most one cycle, and a read beat or a write response for at most two,
+  a load or store takes at most 56 cycles and a fetch at most 486. The bounds are not tight. The proof also needs
+  that the core makes at most three data accesses while one fetch waits, which is proven on the core.
+
+What the proofs do not show: the default shape, with its 64 sets and lines of 8 words, is only simulated. The proof of the values has one reset at the start,
+the others allow a reset at any time. About the words of a victim that memory refused nothing is claimed.
+
+**Can the checks fail?** 20 faults put into the RTL are all found by the property meant for them
+([props_mutants.txt](../results/cache/props_mutants.txt)). 69 faults were given to the simulations
+([faults.txt](../results/cache/faults.txt)): 64 are found, 60 of them already by the caches alone. Of the other five, three change nothing that
+the caches do, and two only cost time. In both campaigns the two real bugs of the data cache are among the faults
+([bugs.md](bugs.md), entries 20 and 21).
 
 ## 9. What it brings and what it costs
 
@@ -255,3 +280,19 @@ ones, 4 KiB each, and start empty.
 - **Shape.** Doubling both caches to 8 KiB takes 3.5 % off CoreMark. One way instead of two costs 3 % on CoreMark and
   49 % on `qsort`, where two streams fall on the same line numbers. Lines of 64 bytes are
   better than 32 for most programs, but `rsort`, which writes to many places in turn, gets 10 % slower.
+
+**Size and clock on an FPGA.** Vivado places and routes `rvp_cached_top` for the Artix-7 of the FPGA system, alone and without pins
+([fpga.txt](../results/cache/fpga.txt); `bash scripts/cache.sh fpga --save`, needs Vivado). It has not run on a board.
+
+| | LUTs | Flops | 18 Kbit block RAMs |
+|---|---|---|---|
+| Core and timer | 3,075 | 2,092 | 0 |
+| Caches and AXI4 port | 1,772 | 1,256 | 6 |
+| Together | 4,845 | 3,348 | 6 |
+
+It meets 102.5 MHz with 0.047 ns to spare. At 105 MHz Vivado 2025.2.1 crashed both times it was tried, so there is no result for that clock. The FPGA system without
+caches reaches 107.5 MHz, with block RAM next to the core and no bus. The slowest paths begin at the tags of the data cache at some clocks and in the
+core at others, so neither of them is the limit alone.
+
+One change came out of a trial build that missed 100 MHz by 0.3 ns: the tag comparison decided whether the next address for the memories of the data cache came from the core or from
+a clean. It need not, because while a clean waits no request of the core is taken anyway.
