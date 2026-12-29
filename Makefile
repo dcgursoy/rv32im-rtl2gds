@@ -16,7 +16,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench cache-faults ci test quick reproduce
 
 help:
 	@sed -n '3,10p' Makefile | sed 's/^# //'
@@ -147,6 +147,12 @@ cache:
 	bash scripts/cache.sh unit
 	bash scripts/cache.sh programs
 	bash scripts/cache.sh random
+	bash scripts/cache_props.sh --save
+	bash scripts/cache_props.sh --mutants --save
+
+# Seeded faults in the caches against each layer of their tests on its own, about an hour. Writes results/cache/faults.txt.
+cache-faults:
+	bash scripts/cache_faults.sh --wide --save
 
 # CoreMark, Dhrystone and small programs against slow memory with and without the caches, and with other shapes of
 # them. About ten minutes. Writes results/cache/.
@@ -198,5 +204,5 @@ quick: env selftest ci paths rvtests props
 
 test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache synth
 
-reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache-bench coverage faults tt-template tt-rv32e gds layouts
+reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache cache-bench cache-faults coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated, except results/fpga/ and results/cache/fpga.txt, which need Vivado"

@@ -1,0 +1,321 @@
+# Written by scripts/cache_faults.py. One fault at a time in a copy of cache/rtl, each layer on its own, shape
+# small. alone: random traffic on the caches; random: random programs, seeds 1 to 8, in batches of 2 and 6 until
+# one fails; programs: directed tests and riscv-tests. In brackets: what the first message of each failed run was.
+# git ids of the sources: rtl daa8cb2881b1, tb 18d7ccfc1c61, cache/rtl 3e0b9447c74e, cache/tb 0026687e23cb
+none: control, the RTL without a fault
+    alone       not found  7 runs  [14 s]
+    random      not found  8 programs, 3 bus timings  [23 s]
+    programs    not found  24 runs, 89575 cycles  [14 s]
+ram_no_bypass: rvp_cache_ram: a read of the word that is being written returns the old word
+    alone       found      7 of 7 runs (lines 3, data 3, assertion in the RTL 1); small/fast/1: MONITOR: C4 twice in the instruction cache, line 80000010, time 505  [44 s]
+    random      found      2 of 2 programs (lines 1, Spike 1); seed1: MONITOR: C4 twice in the instruction cache, line 80000100, time 3195  [56 s]
+    programs    found      24 of 24 runs (lines 13, Spike 9, data 2); small/directed/h11_back_to_back/random: MONITOR: C4 twice in the instruction cache, line 80000090, time 2035  [13 s]
+ram_no_bypass_tag: rvp_cache_ram: the same, but only in the tag memories
+    alone       found      7 of 7 runs (lines 6, assertion in the RTL 1); small/fast/1: MONITOR: C4 twice in the instruction cache, line 80000010, time 505  [40 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C4 twice in the instruction cache, line 80000100, time 3195  [55 s]
+    programs    found      22 of 24 runs (lines 22); small/directed/h11_back_to_back/random: MONITOR: C4 twice in the instruction cache, line 80000090, time 2035  [12 s]
+ram_bypass_lanes: rvp_cache_ram: the bypass returns the whole written word, also the lanes that are not written
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: data of a load, address 80000088, got d3fa0000, expected d3fa134a, time 47675  [28 s]
+    random      not found  8 programs, 3 bus timings  [37 s]
+    programs    found      3 of 24 runs (data 3); small/directed/h11_back_to_back/random: TB memory: load from 80000410 returned 0000a500, the program stored 1122a544  [12 s]
+ram_no_hold: rvp_cache_ram: the bypass data do not stay until the next read
+    alone       not found  7 runs  [28 s]
+    random      not found  8 programs, 3 bus timings  [36 s]
+    programs    not found  24 runs, 89575 cycles  [17 s]
+    alone, all  not found  84 runs  [310 s]
+    random, all not found  8 programs  [298 s]
+    expected    equivalent: both caches use what they read in the cycle after the read, and never later
+ar_pulse: rvp_axi_rd: ARVALID falls after one cycle, taken or not
+    alone       found      5 of 7 runs (bus checkers 5); small/random/1: assertion cache_tb.u_axi.a_x1_ar  [14 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x1_ar  [20 s]
+    programs    found      12 of 24 runs (bus checkers 12); small/directed/h11_back_to_back/random: assertion tb_cached.u_axi.a_x1_ar  [16 s]
+    lint        warns: UNUSEDSIGNAL
+ar_replaced: rvp_axi_rd: an address of the data cache replaces a waiting one of the instruction cache
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_x6_ar  [13 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x6_ar  [53 s]
+    programs    found      1 of 24 runs (bus checkers 1); small/directed/h15_exceptions/random: assertion tb_cached.u_axi.a_x6_ar  [11 s]
+ar_waits_for_ready: rvp_axi_rd: ARVALID waits for ARREADY (rule X2)
+    alone       found      5 of 7 runs (no end 5); small/random/1: CACHE FAIL: a load or store has not been answered for 2000 cycles  [36 s]
+    random      found      2 of 2 programs (no end 2); seed1: TB FAIL timeout cycles=400000 retired=75 interrupts=0  [57 s]
+    programs    found      11 of 24 runs (no end 11); small/directed/h11_back_to_back/random: TB FAIL timeout cycles=400000 retired=148 interrupts=0  [22 s]
+r_exokay: rvp_axi_rd: EXOKAY on a read is an error
+    alone       found      5 of 7 runs (data 5); small/random/1: CACHE FAIL: error of a load, address 80000006, got 00000001, expected 00000000, time 245  [13 s]
+    random      found      2 of 2 programs (Spike 2); seed1: LOCKSTEP MISMATCH at cycle 23, record 0, pc 80000000, insn 00000000  c.unimp  [33 s]
+    programs    found      12 of 24 runs (Spike 12); small/directed/h11_back_to_back/random: LOCKSTEP MISMATCH at cycle 12, record 0, pc 80000000, insn 00000000  c.unimp  [13 s]
+ar_line_start: rvp_axi_rd: a line is read from its start, not from the word asked for
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_once.a_load_addr  [44 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_once.a_load_addr  [54 s]
+    programs    found      20 of 24 runs (bus checkers 20); small/directed/h11_back_to_back/random: assertion tb_cached.u_once.a_load_addr  [11 s]
+ar_size: rvp_axi_rd: an uncached load always asks for a whole word
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_x5_ar  [38 s]
+    random      found      1 of 2 programs (bus checkers 1); seed2: assertion tb_cached.u_axi.a_x5_ar  [54 s]
+    programs    found      2 of 24 runs (bus checkers 2); small/directed/h15_exceptions/random: assertion tb_cached.u_axi.a_x5_ar  [12 s]
+    lint        warns: UNUSEDSIGNAL
+r_by_last_address: rvp_axi_rd: beats go to the cache whose address was sent last, not by RID
+    alone       found      7 of 7 runs (data 6, assertion in the RTL 1); small/fast/1: CACHE FAIL: data of a load, address 8000009d, got 00004100, expected 00005600, time 225  [17 s]
+    random      found      2 of 2 programs (data 1, assertion in the RTL 1); seed1: TB memory: load from 8000212c returned 40db5593, the program stored fffffff2  [28 s]
+    programs    found      12 of 24 runs (assertion in the RTL 7, Spike 3, data 2); small/directed/h12_suppressed_access/random: LOCKSTEP MISMATCH at cycle 905, record 101, pc 8000012c, insn 00012383  lw      t2, 0(sp)  [12 s]
+    lint        warns: UNUSEDSIGNAL
+r_only_decerr: rvp_axi_rd: SLVERR on a read is not an error
+    alone       found      7 of 7 runs (lines 4, data 3); small/fast/1: CACHE FAIL: error of a store, address 80000027, got 00000000, expected 00000001, time 665  [9 s]
+    random      found      1 of 2 programs (Spike 1); seed2: LOCKSTEP MISMATCH at cycle 14909, record 1649, pc 80001898, insn 00af9383  lh      t2, 10(t6)  [21 s]
+    programs    found      4 of 24 runs (Spike 4); small/directed/h12_suppressed_access/random: LOCKSTEP MISMATCH at cycle 1218, record 128, pc 80000164, insn 00012383  lw      t2, 0(sp)  [11 s]
+aw_id: rvp_axi_wr: writes carry the ID of the instruction cache
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_prot  [22 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_prot  [49 s]
+    programs    found      12 of 24 runs (bus checkers 12); small/directed/h11_back_to_back/random: assertion tb_cached.u_axi.a_prot  [10 s]
+w_too_early: rvp_axi_wr: a line is sent when its first word has come, not its last
+    alone       found      7 of 7 runs (assertion in the RTL 7); small/fast/1: assertion cache_tb.dut.u_wr.a_word_busy  [13 s]
+      without   found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: data of a fetch, address 80000080, got 0f29baac, expected 132367a0, time 2225  [1 s]
+    random      found      2 of 2 programs (assertion in the RTL 2); seed1: assertion tb_cached.dut.u_cache.u_wr.a_word_busy  [25 s]
+    programs    found      8 of 24 runs (assertion in the RTL 8); small/directed/h11_back_to_back/random: assertion tb_cached.dut.u_cache.u_wr.a_word_busy  [11 s]
+w_ignores_ready: rvp_axi_wr: the next write beat follows without WREADY
+    alone       found      5 of 7 runs (bus checkers 5); small/random/1: assertion cache_tb.u_axi.a_x1_w  [13 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x1_w  [22 s]
+    programs    found      4 of 24 runs (bus checkers 4); small/directed/h14_fence_i/random: assertion tb_cached.u_axi.a_x1_w  [14 s]
+    lint        warns: UNUSEDSIGNAL
+w_last: rvp_axi_wr: WLAST one beat early
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_x4  [13 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x4  [14 s]
+    programs    found      8 of 24 runs (bus checkers 8); small/directed/h11_back_to_back/random: assertion tb_cached.u_axi.a_x4  [13 s]
+w_after_aw: rvp_axi_wr: the data of a line wait until the address has been taken
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_x4  [33 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x4  [45 s]
+    programs    found      8 of 24 runs (bus checkers 8); small/directed/h11_back_to_back/random: assertion tb_cached.u_axi.a_x4  [10 s]
+w_strobes: rvp_axi_wr: an uncached store writes the whole word
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_strb  [36 s]
+    random      found      1 of 6 programs (bus checkers 1); seed8: assertion tb_cached.u_axi.a_strb  [55 s]
+    programs    found      2 of 24 runs (bus checkers 2); small/directed/h15_exceptions/random: assertion tb_cached.u_axi.a_strb  [14 s]
+    lint        warns: UNUSEDSIGNAL
+w_order: rvp_axi_wr: the words of a victim are kept in the order they come, not by their place in the line
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: data of a fetch, address 80000010, got 78091731, expected 770bacf4, time 2685  [39 s]
+    random      found      2 of 2 programs (data 2); seed1: TB memory: load from 8000212c returned 80000108, the program stored 22300108  [49 s]
+    programs    not found  24 runs, 89575 cycles  [19 s]
+    lint        warns: UNUSEDSIGNAL
+wr_done_with_data: rvp_axi_wr: an uncached store is answered when its data are taken, not with the response
+    alone       found      7 of 7 runs (data 6, bus checkers 1); small/fast/1: CACHE FAIL: error of a store, address 00000008, got 00000001, expected 00000000, time 2765  [33 s]
+    random      found      2 of 2 programs (Spike 2); seed1: LOCKSTEP MISMATCH at cycle 432, record 80, pc 80001888, insn 08402023  sw      tp, 128(zero)  (first after a trap)  [57 s]
+    programs    found      3 of 24 runs (Spike 2, bus checkers 1); small/directed/h12_suppressed_access/slow: LOCKSTEP MISMATCH at cycle 1556, record 88, pc 80000114, insn 00112023  sw      ra, 0(sp)  [22 s]
+wr_free_with_data: rvp_axi_wr: the write unit is free when the last beat is taken, not with the response
+    alone       found      7 of 7 runs (assertion in the RTL 6, lines 1); small/fast/1: assertion cache_tb.dut.u_wr.a_bid  [24 s]
+      without   found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C6 read while dirty in the data cache, line 80000030, time 1065  [1 s]
+    random      found      2 of 2 programs (lines 1, assertion in the RTL 1); seed1: MONITOR: C6 read while dirty in the data cache, line 80000150, time 3955  [53 s]
+    programs    found      12 of 24 runs (assertion in the RTL 4, lines 4, Spike 3, data 1); small/directed/h11_back_to_back/random: assertion tb_cached.dut.u_cache.u_wr.a_bid  [16 s]
+wb_err_pulse: rvp_axi_wr: wb_err_o does not stay 1
+    alone       found      1 of 7 runs (data 1); small/wberr/1: CACHE FAIL: wb_err_o, address 00000000, got 00000000, expected 00000135, time 2463645  [16 s]
+    random      not found  8 programs, 3 bus timings  [37 s]
+    programs    not found  24 runs, 89575 cycles  [16 s]
+sys_inv_line: rvp_cache_sys: inv arrives with the line of the clean
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 80000010, time 575  [39 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 800013f0, time 66885  [47 s]
+    programs    not found  24 runs, 89770 cycles  [17 s]
+    lint        warns: UNUSEDSIGNAL
+sys_clean_err: rvp_cache_sys: the instruction cache is not told that a line could not be written back
+    alone       found      1 of 7 runs (lines 1); small/wberr/1: MONITOR: C6 read while dirty in the data cache, line 80000030, time 6815  [30 s]
+    random      not found  8 programs, 3 bus timings  [62 s]
+    programs    not found  24 runs, 89575 cycles  [12 s]
+    lint        warns: UNUSEDSIGNAL
+sys_sticky_err: rvp_cache_sys: the data cache sees wb_err_o in place of the error of this write
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: error of a store, address 00000023, got 00000000, expected 00000001, time 5395  [19 s]
+    random      found      2 of 6 programs (Spike 2); seed4: LOCKSTEP MISMATCH at cycle 21333, record 2495, pc 80001e1c, insn 00a52423  sw      a0, 8(a0)  [55 s]
+    programs    found      4 of 24 runs (Spike 4); small/directed/h12_suppressed_access/random: LOCKSTEP MISMATCH at cycle 735, record 88, pc 80000114, insn 00112023  sw      ra, 0(sp)  [17 s]
+    lint        warns: UNUSEDSIGNAL
+top_reset: rvp_cached_top: the caches use the reset pad, not the synchronised reset
+    alone       not in it
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_ichk.g_assert.a_p8_slave  [7 s]
+    programs    found      24 of 24 runs (bus checkers 24); small/directed/h11_back_to_back/random: assertion tb_cached.u_ichk.g_assert.a_p8_slave  [7 s]
+top_strobes: rvp_cached_top: every store writes the whole word
+    alone       not in it
+    random      found      2 of 2 programs (data 2); seed1: TB memory: load from 8000212c returned 22300000, the program stored 22300108  [48 s]
+    programs    found      10 of 24 runs (data 6, bus checkers 2, Spike 2); small/directed/h11_back_to_back/random: TB memory: load from 80000410 returned 0000a500, the program stored 1122a544  [13 s]
+top_fetch_err: rvp_cached_top: the core sees the error of the data side on a fetch
+    alone       not in it
+    random      found      2 of 2 programs (Spike 2); seed1: LOCKSTEP MISMATCH at cycle 5929, record 841, pc 80000abc, insn 00000000  c.unimp  [45 s]
+    programs    found      2 of 24 runs (Spike 2); small/directed/h15_exceptions/random: LOCKSTEP MISMATCH at cycle 8321, record 801, pc 40000000, insn eddd08d1  c.addi  a7, 20  [13 s]
+    lint        warns: UNUSEDSIGNAL
+top_ways: rvp_cached_top: the data cache has the ways of the instruction cache
+    alone       not in it
+    random      not found  8 programs, 3 bus timings  [16 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+    random, all found      shape long: the testbench does not build, because a way that it looks into is missing  [30 s]
+    lint        warns: UNUSEDPARAM
+    expected    not in this shape, where both have two ways; a shape in which they differ shows it
+ic_stale_served: rvp_icache: a stale line is not kept, but still served from
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: data of a fetch, address 8000008c, got 17dfa957, expected 8239d5b3, time 4685  [16 s]
+    random      found      1 of 6 programs (Spike 1); seed4: LOCKSTEP MISMATCH at cycle 14060, record 1649, pc 80001414, insn 2a544413  xori    s0, s0, 677  [30 s]
+    programs    not found  24 runs, 89591 cycles  [12 s]
+ic_inv_last_beat: rvp_icache: inv in the cycle of the last beat does not keep the line out
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 80000060, time 26745  [19 s]
+    random      found      1 of 2 programs (lines 1); seed2: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 80001cc0, time 174355  [22 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+ic_no_clean: rvp_icache: a line is read without a clean
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C6 read while dirty in the data cache, line 80000090, time 375  [12 s]
+    random      found      2 of 2 programs (lines 1, assertion in the RTL 1); seed1: MONITOR: C6 read while dirty in the data cache, line 80000150, time 3135  [16 s]
+    programs    found      22 of 24 runs (assertion in the RTL 19, lines 3); small/directed/h11_back_to_back/random: assertion tb_cached.dut.u_cache.u_icache.a_req_short  [9 s]
+ic_victim_valid: rvp_icache: the victim stays valid while the new line comes in
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C2 an instruction line differs from memory, line 80000030, time 2035  [16 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C2 an instruction line differs from memory, line 80000020, time 1215  [17 s]
+    programs    found      24 of 24 runs (lines 24); small/directed/h11_back_to_back/random: MONITOR: C2 an instruction line differs from memory, line 80000000, time 665  [16 s]
+ic_got_with_error: rvp_icache: a beat with an error counts as a word that has come
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: error of a fetch, address 90000038, got 00000000, expected 00000001, time 46885  [18 s]
+    random      not found  8 programs, 3 bus timings  [27 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+ic_last_error: rvp_icache: only an error on the last beat keeps a line out
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C2 an instruction line differs from memory, line 80000020, time 605  [15 s]
+    random      not found  8 programs, 3 bus timings  [27 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+ic_replay_inv: rvp_icache: REPLAY goes on although inv has the tag memory
+    alone       found      7 of 7 runs (assertion in the RTL 7); small/fast/1: assertion cache_tb.dut.u_icache.a_one_compare  [8 s]
+      without   found      7 of 7 runs (lines 4, data 3); small/fast/1: MONITOR: C7 the instruction cache replaces the wrong way, line 800000b0, time 12035  [1 s]
+    random      found      2 of 2 programs (assertion in the RTL 2); seed1: assertion tb_cached.dut.u_cache.u_icache.a_one_compare  [16 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+ic_ready_inv: rvp_icache: a fetch is taken although inv has the tag memory
+    alone       found      7 of 7 runs (assertion in the RTL 7); small/fast/1: assertion cache_tb.dut.u_icache.a_one_compare  [16 s]
+      without   found      7 of 7 runs (lines 4, data 3); small/fast/1: MONITOR: C7 the instruction cache replaces the wrong way, line 8000000c, time 9475  [1 s]
+    random      found      2 of 2 programs (assertion in the RTL 2); seed1: assertion tb_cached.dut.u_cache.u_icache.a_one_compare  [19 s]
+    programs    found      2 of 24 runs (assertion in the RTL 2); small/rv32ui/sb/random: assertion tb_cached.dut.u_cache.u_icache.a_one_compare  [8 s]
+ic_uncached_kept: rvp_icache: the word of an uncached fetch is written into the data memory
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C2 an instruction line differs from memory, line 80000060, time 2785  [9 s]
+    random      found      2 of 6 programs (lines 2); seed3: MONITOR: C2 an instruction line differs from memory, line 80001800, time 111215  [52 s]
+    programs    found      6 of 24 runs (lines 6); small/directed/h12_suppressed_access/random: MONITOR: C2 an instruction line differs from memory, line 800000a0, time 2855  [13 s]
+ic_valid_no_reset: rvp_icache: the valid bits have no reset
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C2 an instruction line differs from memory, line c072e410, time 45  [18 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C7 the instruction cache replaces the wrong way, line 80000000, time 85  [20 s]
+    programs    found      24 of 24 runs (lines 24); small/directed/h11_back_to_back/random: MONITOR: C2 an instruction line differs from memory, line d2c8b1c0, time 65  [12 s]
+ic_lru: rvp_icache: a hit marks its own way as the one to replace
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C7 the instruction cache replaces the wrong way, line 80000010, time 2565  [11 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C7 the instruction cache replaces the wrong way, line 80000120, time 3105  [20 s]
+    programs    found      24 of 24 runs (lines 24); small/directed/h11_back_to_back/random: MONITOR: C7 the instruction cache replaces the wrong way, line 800000b0, time 2095  [11 s]
+ic_victim_choice: rvp_icache: a valid line is replaced although the other way is free
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C7 the instruction cache replaces the wrong way, line 80000030, time 775  [11 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C7 the instruction cache replaces the wrong way, line 800013f8, time 110435  [41 s]
+    programs    not found  24 runs, 89575 cycles  [14 s]
+ic_hang: rvp_icache: a line whose last beat comes together with its own inv is never finished
+    alone       found      7 of 7 runs (no end 7); small/fast/1: CACHE FAIL: a fetch has not been answered for 2000 cycles  [11 s]
+    random      found      1 of 2 programs (no end 1); seed2: TB FAIL timeout cycles=400000 retired=1924 interrupts=20  [18 s]
+    programs    not found  24 runs, 89575 cycles  [15 s]
+ic_got_same_cycle: rvp_icache: a fetch taken with the beat of its word misses it and waits for the whole line
+    alone       not found  7 runs  [19 s]
+    random      not found  8 programs, 3 bus timings  [29 s]
+    programs    not found  24 runs, 89492 cycles  [13 s]
+    alone, all  not found  84 runs  [159 s]
+    random, all not found  8 programs  [133 s]
+    expected    performance: REPLAY serves the fetch later
+ic_stale_in_clean: rvp_icache: inv also marks a read as stale that has not begun
+    alone       not found  7 runs  [11 s]
+    random      not found  8 programs, 3 bus timings  [28 s]
+    programs    not found  24 runs, 89630 cycles  [14 s]
+    alone, all  not found  84 runs  [152 s]
+    random, all not found  8 programs  [133 s]
+    expected    performance: the line is read a second time
+dc_no_probe: rvp_dcache: a store to a clean line is done at once, without inv
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 80000010, time 555  [9 s]
+    random      found      2 of 6 programs (lines 2); seed3: MONITOR: C6 read while dirty in the data cache, line 80000820, time 33585  [27 s]
+    programs    found      2 of 24 runs (lines 2); small/directed/h14_fence_i/random: MONITOR: C6 read while dirty in the data cache, line 80000120, time 4245  [10 s]
+dc_no_inv_on_miss: rvp_dcache: a store that misses sends no inv
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C1 dirty in the data cache and valid in the instruction cache, line 80000030, time 935  [9 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C6 read while dirty in the data cache, line 800002f0, time 15785  [24 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+dc_clean_wr_unit: rvp_dcache: a clean does not see that the line is still in the write unit
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C6 read while on its way to memory, line 80000010, time 27135  [16 s]
+    random      not found  8 programs, 3 bus timings  [27 s]
+    programs    not found  24 runs, 89575 cycles  [11 s]
+dc_miss_wr_unit: rvp_dcache: a miss does not see that its line is still in the write unit
+    alone       found      5 of 7 runs (lines 3, data 2); small/random/1: CACHE FAIL: data of a fetch, address 80000078, got a909c431, expected a909c409, time 1377355  [12 s]
+    random      not found  8 programs, 3 bus timings  [22 s]
+    programs    not found  24 runs, 89575 cycles  [8 s]
+dc_second_victim: rvp_dcache: a second dirty victim does not wait for the write unit
+    alone       found      7 of 7 runs (assertion in the RTL 7); small/fast/1: assertion cache_tb.dut.u_wr.a_start_idle  [14 s]
+      without   found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000040, time 11625  [1 s]
+    random      found      2 of 2 programs (assertion in the RTL 2); seed1: assertion tb_cached.dut.u_cache.u_wr.a_start_idle  [18 s]
+    programs    found      2 of 24 runs (assertion in the RTL 2); small/directed/h14_fence_i/random: assertion tb_cached.dut.u_cache.u_wr.a_start_idle  [10 s]
+dc_clean_dirty: rvp_dcache: a cleaned line stays dirty
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C6 read while dirty in the data cache, line 80000030, time 1075  [18 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C6 read while dirty in the data cache, line 80000150, time 4095  [35 s]
+    programs    found      4 of 24 runs (lines 4); small/directed/h14_fence_i/random: MONITOR: C6 read while dirty in the data cache, line 800000f0, time 3275  [11 s]
+dc_clean_at_send: rvp_dcache: a cleaned line counts as clean although memory has refused it (docs/bugs.md, entry 20)
+    alone       found      1 of 7 runs (lines 1); small/wberr/1: MONITOR: C3 a clean line differs from memory, line 80000030, time 6815  [8 s]
+    random      not found  8 programs, 3 bus timings  [19 s]
+    programs    not found  24 runs, 89575 cycles  [9 s]
+dc_lost_error: rvp_dcache: a clean does not hear of the failed write of a victim (docs/bugs.md, entry 21)
+    alone       found      1 of 7 runs (data 1); small/wberr/1: CACHE FAIL: error of a fetch, address 80000088, got 00000000, expected 00000001, time 625855  [16 s]
+    random      not found  8 programs, 3 bus timings  [18 s]
+    programs    not found  24 runs, 89575 cycles  [9 s]
+    lint        warns: UNUSEDSIGNAL
+dc_clean_other_line: rvp_dcache: a clean that misses takes the dirty bit of the way that would be replaced for its own
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000070, time 27155  [6 s]
+    random      not found  8 programs, 3 bus timings  [19 s]
+    programs    not found  24 runs, 89575 cycles  [9 s]
+dc_copy_order: rvp_dcache: the victim is copied from its first word, not from the word asked for
+    alone       found      6 of 7 runs (assertion in the RTL 6); small/fast/1: assertion cache_tb.dut.u_dcache.a_overwrite  [12 s]
+      without   found      6 of 7 runs (data 6); small/fast/1: CACHE FAIL: data of a fetch, address 8000008c, got 760a41b7, expected 17dfa957, time 5985  [2 s]
+    random      found      2 of 2 programs (assertion in the RTL 2); seed1: assertion tb_cached.dut.u_cache.u_dcache.a_overwrite  [16 s]
+    programs    not found  24 runs, 89575 cycles  [16 s]
+dc_victim_address: rvp_dcache: a victim is written to the address of the new line
+    alone       found      7 of 7 runs (lines 4, data 3); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000090, time 1225  [29 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C3 a clean line differs from memory, line 80001ec0, time 7925  [46 s]
+    programs    found      6 of 24 runs (data 6); small/directed/h11_back_to_back/random: TB memory: word 00100100 is 00000000 at the end, the program stored 00000001  [10 s]
+    lint        warns: UNUSEDSIGNAL
+dc_filled_clean: rvp_dcache: the line of a store that missed is not marked dirty
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000080, time 805  [13 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C3 a clean line differs from memory, line 80000150, time 3745  [39 s]
+    programs    found      24 of 24 runs (lines 16, data 8); small/directed/h11_back_to_back/random: MONITOR: C3 a clean line differs from memory, line 80000400, time 1765  [10 s]
+dc_merge_lanes: rvp_dcache: a store that missed replaces the whole word, not its bytes
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: data of a load, address 80000030, got 00000a00, expected 7f3f0adc, time 1085  [9 s]
+    random      found      2 of 2 programs (data 2); seed1: TB memory: load from 8000212c returned 22300000, the program stored 22300108  [12 s]
+    programs    found      2 of 24 runs (data 2); small/rv32ui/sb/random: TB memory: load from 80002002 returned 00a00000, the program stored efa00000  [12 s]
+dc_store_both_ways: rvp_dcache: a store is written into both ways
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000050, time 575  [16 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C3 a clean line differs from memory, line 800005b0, time 30915  [39 s]
+    programs    found      6 of 24 runs (data 4, lines 2); small/directed/h11_back_to_back/random: MONITOR: C3 a clean line differs from memory, line 80000430, time 9765  [10 s]
+dc_store_error: rvp_dcache: a store hears only of an error on the last beat of its line, and is lost silently after one on another
+    alone       found      7 of 7 runs (data 7); small/fast/1: CACHE FAIL: error of a store, address 80000027, got 00000000, expected 00000001, time 665  [16 s]
+    random      not found  8 programs, 3 bus timings  [46 s]
+    programs    not found  24 runs, 89575 cycles  [8 s]
+dc_error_kept: rvp_dcache: a line is kept if only its last beat has an error
+    alone       found      7 of 7 runs (lines 5, data 2); small/fast/1: MONITOR: C3 a clean line differs from memory, line 80000020, time 3605  [8 s]
+    random      not found  8 programs, 3 bus timings  [21 s]
+    programs    not found  24 runs, 89575 cycles  [10 s]
+dc_uncached_line: rvp_dcache: an uncached load reads a whole line
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_axi.a_x5_ar  [9 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_axi.a_x5_ar  [33 s]
+    programs    found      4 of 24 runs (bus checkers 4); small/directed/h12_suppressed_access/random: assertion tb_cached.u_axi.a_x5_ar  [10 s]
+dc_uncached_half: rvp_dcache: the size of an uncached access to the upper half of a word is a byte
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_once.a_load_size  [10 s]
+    random      found      1 of 2 programs (bus checkers 1); seed2: assertion tb_cached.u_once.a_load_size  [16 s]
+    programs    found      2 of 24 runs (bus checkers 2); small/directed/h15_exceptions/random: assertion tb_cached.u_once.a_load_size  [9 s]
+dc_clean_over_s1: rvp_dcache: a clean is taken over a request that has not been answered
+    alone       found      7 of 7 runs (no end 5, assertion in the RTL 2); small/fast/1: assertion cache_tb.dut.u_dcache.a_probe  [14 s]
+    random      found      2 of 2 programs (no end 2); seed1: TB FAIL timeout cycles=400000 retired=78 interrupts=0  [35 s]
+    programs    found      9 of 24 runs (no end 9); small/directed/h11_back_to_back/random: TB FAIL timeout cycles=400000 retired=170 interrupts=0  [17 s]
+dc_ready_with_clean: rvp_dcache: ready is 1 in the cycle in which a clean is taken
+    alone       found      7 of 7 runs (no end 7); small/fast/1: CACHE FAIL: a load or store has not been answered for 2000 cycles  [9 s]
+    random      found      2 of 2 programs (no end 2); seed1: TB FAIL timeout cycles=400000 retired=59 interrupts=0  [22 s]
+    programs    found      24 of 24 runs (no end 24); small/directed/h11_back_to_back/random: TB FAIL timeout cycles=400000 retired=53 interrupts=0  [26 s]
+dc_ready_in_reset: rvp_dcache: ready is 1 during reset
+    alone       found      7 of 7 runs (bus checkers 7); small/fast/1: assertion cache_tb.u_dchk.g_assert.a_p8_slave  [5 s]
+    random      found      2 of 2 programs (bus checkers 2); seed1: assertion tb_cached.u_dchk.g_assert.a_p8_slave  [10 s]
+    programs    found      24 of 24 runs (bus checkers 24); small/directed/h11_back_to_back/random: assertion tb_cached.u_dchk.g_assert.a_p8_slave  [8 s]
+dc_probe_way: rvp_dcache: a first store writes to the way of the comparison, not to the one kept from it
+    alone       not found  7 runs  [29 s]
+    random      not found  8 programs, 3 bus timings  [45 s]
+    programs    not found  24 runs, 89575 cycles  [8 s]
+    alone, all  not found  84 runs  [168 s]
+    random, all not found  8 programs  [206 s]
+    expected    equivalent: nothing changes the comparison during PROBE
+dc_clean_drops: rvp_dcache: a cleaned line does not stay valid, and is lost if memory refuses it
+    alone       found      1 of 7 runs (data 1); small/wberr/1: CACHE FAIL: a cleaned line that memory refused is not in the cache any more, address 80000030, got 00000000, expected 00000001, ti  [8 s]
+    random      not found  8 programs, 3 bus timings  [20 s]
+    programs    not found  24 runs, 89608 cycles  [13 s]
+dc_lru: rvp_dcache: a hit marks its own way as the one to replace
+    alone       found      7 of 7 runs (lines 7); small/fast/1: MONITOR: C7 the data cache replaces the wrong way, line 80000031, time 835  [8 s]
+    random      found      2 of 2 programs (lines 2); seed1: MONITOR: C7 the data cache replaces the wrong way, line 80001ae8, time 13275  [14 s]
+    programs    found      6 of 24 runs (lines 6); small/directed/h11_back_to_back/random: MONITOR: C7 the data cache replaces the wrong way, line 80000404, time 10225  [8 s]
+dc_victim_choice: rvp_dcache: a valid line is replaced although the other way is free
+    alone       not found  7 runs  [9 s]
+    random      not found  8 programs, 3 bus timings  [26 s]
+    programs    not found  24 runs, 89575 cycles  [7 s]
+    alone, all  not found  84 runs  [101 s]
+    random, all not found  8 programs  [175 s]
+    expected    equivalent: a line leaves this cache only as a victim, so the replacement bit already names the free way
+cache faults: 69 faults, 64 found, 5 not found for a known reason, 0 not found: none; 0 alarms without a fault
