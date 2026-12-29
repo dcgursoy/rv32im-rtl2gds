@@ -29,6 +29,8 @@ import time
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 RTL_DIR = pathlib.Path(os.environ.get("RVP_RTL_DIR") or REPO / "rtl")       # a faulty copy, see faults.py
+if "RVP_RTL_DIR" in os.environ and "--save" in sys.argv:       # in every script that uses this one: results name the RTL of the repository
+    raise SystemExit(f"{pathlib.Path(sys.argv[0]).name}: --save is for the RTL of the repository, and RVP_RTL_DIR is set")
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "sim"
 SPIKE = os.environ["RVP_SPIKE_PREFIX"]
 PREFIX = os.environ["RISCV_PREFIX"]
