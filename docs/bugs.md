@@ -315,3 +315,60 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Recorded results:** the proofs are not affected: Yosys makes the same logic from the old and the new checker, and the 49 property runs of the
   core pass again with the new one. The simulations of the core, of the TINY system, of the FPGA system and of the caches
   pass with the check, so it had hidden nothing.
+
+## 24. The proofs of the caches could not see four kinds of faults (2026-12-28, caches)
+
+- **Symptom:** all 31 runs of `scripts/cache_props.py` ended as required, and all 20 faults put into the RTL for them were found. A final review put in faults of its own, and four kinds passed: an answer that no request
+  asked for, a cache that stops for ever because it does not take a beat or a write response, an uncached fetch that is read from the bus twice, and the failure
+  of a victim's write that the write unit itself forgets.
+- **Root cause:** in the first two, an assumption that a wrong output of the design can make false. A solver drops every trace in which an assumption does not hold, so the trace that
+  shows the fault was dropped with it. The limit on outstanding requests in `tb/bus_checker.sv` was written as a difference in 8 bits: an answer without a request makes it 0 - 1 = 255, which is over the
+  limit, and in these proofs the limit is an assumption. The time limits assumed that the bus completes a handshake in time, and a handshake
+  also needs the ready of the cache. In the third nothing counted the reads of a fetch, only those of loads, although the document said "every uncached access".
+  In the fourth the expected error came from a register of the design and not from the bus.
+- **Fix:** the limit is written as a sum. The time limits assume only what the bus decides, that it offers the beat or the response. `p_dev_fetch` counts the reads of an uncached fetch, and
+  the failed write is taken from `BRESP`. The proof on the core behind the time limit of a fetch now allows a reset at any time, as the document already said of it.
+  A second look at the corrected properties found one hole of the same kind that was left: if the design refuses a beat while both caches read, the bus has to hold that beat (X1), and so could not keep the time
+  limit of the other read. The limits now allow for a beat that is held.
+- **Caught by:** the reviewers' faults, which are now seven more in `scripts/cache_props.py --mutants`. Each fails in the property meant for it. The design was right: all 31 runs
+  end as required with the corrected properties.
+- **Why it escaped:** the 20 faults had been chosen by the author of the properties, from what the properties were meant to see. The rule since then: an assumption may only speak of signals that the other side drives.
+- **Recorded results:** the proofs of the core and of the serial-memory bridge are not affected. There the same limit is asserted, or the rule against answers without a
+  request is itself an assumption about the memory.
+
+## 25. The simulations of the caches could not see a short address, a wrong error pin, or a cache that is slow or forgets lines (2026-12-28 and 29, caches)
+
+- **Symptom:** three rounds of reviewers put faults into the RTL that all simulations passed.
+  - First: a comparison of tags without some address bits, an instruction cache that takes a fetch only every second cycle, one that throws a line away at its first hit, a top module that never raises `wb_err_o`,
+    and a write unit that misses most of the failed writes.
+  - After the corrections for these: a cache that throws away both lines of a set at every miss, one that never keeps what comes into its second way, a load answered with the last beat of its line.
+  - After those: a write-back to an address without its upper bits, which destroys another line; `inv` and stored tags without them; needless waiting for the write unit; a synchronous reset in the write unit; and a top module that does not
+    pass on its `TIMER_BASE`.
+- **Root cause:** what the benches never did, and what nobody judged.
+  - The memory of the benches ended after 4 MiB in each half. Lines above that were asked for but answered with an error, so none was ever kept, dirty, or written back. In the default shape the random cached
+    addresses did not even differ in bits 14 to 21.
+  - There was one reset, at the start, and one set of parameters.
+  - `wb_err_o` was compared once, after the end of a run with a hundred or more refused writes, and the memory around the top module never refused one.
+  - A cache that forgets or is slow gives right results. Its cycles were measured, but nothing had a verdict on them.
+  - The 30 situations were counted over all six shapes together, which hid that the default shape never met one of them: the case of entry 21.
+- **Fix:**
+  - For the caches alone, memory behind the copies of the lines that differ in any one address bit from 2 to 30, used as often as the lines themselves; the reset at random moments, also between two clock edges; `wb_err_o` compared in every cycle with
+    what the bus said; all 30 situations in every shape, with requests aimed at the line that is being written.
+  - Four more rules in `cache/tb/cache_monitor.svh`: a line leaves a cache only when a miss takes its way or by an `inv` (C8), every answer comes in the cycle that the document promises and nothing waits without a reason (C9), a line that has
+    come in stays (C10), and the caches send each other messages only for a request that waits (C11).
+  - `cache.py pace` runs two programs and compares their cycles with the recorded ones, to the cycle. `cache.py params` checks the default shape of the top module and runs a test with other values of `RESET_PC` and `TIMER_BASE`.
+    A run on the top module has its first line refused.
+  - The memory model writes a burst beat by beat, and puts garbage on the write response as soon as it is taken, as its own comments had said.
+- **Caught by:** 30 faults in `scripts/cache_faults.py` that go back to the reviewers. The design passes all of it: its RTL has not changed. For the design itself the third group was less open than it looks: six of its faults, those in the upper address
+  bits of cached lines and the synchronous reset, were tried by hand on the proofs, and each breaks a proven property. But the proofs are about small shapes, and the default one is only simulated.
+- **Why it escaped:** the same as in entry 24: the first faults were the author's. What helped most in the end was to go through the document sentence by sentence and to ask of each which check would turn red.
+
+## 26. A test run could use the simulator of another RTL (2026-12-28, caches)
+
+- **Symptom:** a reviewer ran the caches with a faulty copy of the RTL (`RVP_CACHE_DIR`), and all tests passed.
+- **Root cause:** `scripts/cache.py` built the simulator again only if a source was newer than it. The copy was older, so the simulator of the good RTL ran. The other way round the good RTL would have been
+  tested with the simulator of a faulty copy, and `--save` would have written the result down. `scripts/sim.py` had the same rule for `RVP_RTL_DIR`.
+- **Fix:** both compare the contents of the sources with those of the last build, and `cache.py` the command as well. `cache.py` refuses `--save` with a copy, as `cache_props.py` already did, and
+  so does every script that takes the core from `RVP_RTL_DIR`.
+- **Caught by:** the reviewer's run: the same faulty copy now fails.
+- **Recorded results:** not affected. The campaigns with faults give each copy a folder of its own, and all results of the caches are recorded again but the FPGA build, which uses no simulator.
