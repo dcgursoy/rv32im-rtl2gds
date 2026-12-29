@@ -98,7 +98,7 @@ module axi_mem #(
   // The write
   logic        aw_on, w_done, wr_late, b_wait;
   logic [31:0] wr_addr;
-  int          w_n, b_due;
+  int          w_n, w_c, b_due;           // beats taken, beats in memory
   logic [31:0] w_buf [0:15];
   logic [3:0]  w_strb [0:15];
   logic        wr_err, refused;
@@ -146,7 +146,7 @@ module axi_mem #(
       rnd = seed_i; rnd2 = ~seed_i | 32'd1;
       cycle = 0;
       rd_on[0] = 1'b0; rd_on[1] = 1'b0; older = 1'b0;
-      aw_on = 1'b0; w_done = 1'b0; w_n = 0; b_wait = 1'b0; wr_err = 1'b0; wr_late = 1'b0;
+      aw_on = 1'b0; w_done = 1'b0; w_n = 0; w_c = 0; b_wait = 1'b0; wr_err = 1'b0; wr_late = 1'b0;
       refused = 1'b0; shy = 3'b000;
     end else begin
       cycle = cycle + 1;                  // the number of the cycle that starts now
@@ -211,10 +211,10 @@ module axi_mem #(
         w_n = w_n + 1;
         if (wlast_i) w_done = 1'b1;
       end
+      if (aw_on && !wr_late && !refused) while (w_c < w_n) begin commit(w_c); w_c = w_c + 1; end
       if (aw_on && w_done && !b_wait) begin
         b_wait = 1'b1;
         b_due  = cycle - 1 + ((mode_i == 0) ? lat_i : 1 + (rnd[12] ? int'(rnd[16:13]) : int'(rnd[14:13])));
-        if (!wr_late && !refused) for (int i = 0; i < w_n; i++) commit(i);
       end
       awready_o <= !aw_on && ((mode_i == 0) || ((rnd[18:17] != 2'b00) && (!shy[1] || (awvalid_i && (wvalid_i || (w_n != 0))))));
       wready_o  <= !w_done && ((mode_i == 0) || ((rnd[20:19] != 2'b00) && (!shy[2] || (wvalid_i && aw_on))));
@@ -229,7 +229,7 @@ module axi_mem #(
           bvalid_o <= 1'b1;
           bid_o    <= 1'b1;
           bresp_o  <= (wr_err || refused) ? {1'b1, rnd2[8]} : {1'b0, rnd2[8] && (mode_i == 1)};
-          aw_on = 1'b0; w_done = 1'b0; b_wait = 1'b0; w_n = 0;
+          aw_on = 1'b0; w_done = 1'b0; b_wait = 1'b0; w_n = 0; w_c = 0;
           if (rnd[31:28] == 4'd1) shy[2:1] = (mode_i == 1) ? rnd[27:26] : 2'b00;
         end
       end

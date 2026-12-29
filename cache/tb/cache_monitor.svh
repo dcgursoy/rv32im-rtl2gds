@@ -13,6 +13,8 @@
 //   C5  a line in the write unit is not valid in the instruction cache
 //   C6  a line that the instruction cache is reading, unless stale, is neither dirty nor in the write unit
 //   C7  a miss replaces an empty way, otherwise the one that was not used last
+//   C8  a line leaves a cache only as the victim of a miss, and the instruction cache also by an inv for it
+//   C9  a hit is answered in the cycle after the request, and the next request is taken in that cycle
 //
 // The situations that are easy to get wrong are counted, so that a run can show that it met them.
 
@@ -111,6 +113,56 @@ if (I_WAYS == 2) begin : g_mon_ilru
         mon_bad("C7 the instruction cache replaces the wrong way", {`CSYS.u_icache.s1_addr_q, 2'b00});
     end
     if (`CSYS.u_icache.install) last[`CSYS.u_icache.miss_line_q[2+MON_OFF +: MON_II]] <= `CSYS.u_icache.way_q;
+  end
+end
+
+// C8 and C9: nothing else notices a cache that forgets lines or takes more time than it says
+logic              mon_ievt, mon_inv, mon_devt;            // what happened in the last cycle: a miss, an inv, a miss
+logic [31:0]       mon_iby, mon_invl, mon_dby;             // and for which line
+always @(posedge clk) begin
+  mon_ievt <= rst_n && `CSYS.u_icache.miss_start && `CSYS.u_icache.s1_addr_q[31];
+  mon_iby  <= {`CSYS.u_icache.s1_addr_q[31:2+MON_OFF], {(2+MON_OFF){1'b0}}};
+  mon_inv  <= rst_n && `CSYS.u_icache.inv_ack_o;
+  mon_invl <= {`CSYS.u_icache.inv_line_i, {(2+MON_OFF){1'b0}}};
+  mon_devt <= rst_n && `CSYS.u_dcache.go && `CSYS.u_dcache.s1_addr_q[31] && !`CSYS.u_dcache.s1_cln_q;
+  mon_dby  <= {`CSYS.u_dcache.s1_addr_q[31:2+MON_OFF], {(2+MON_OFF){1'b0}}};
+end
+for (genvar w = 0; w < I_WAYS; w++) begin : g_mon_ikeep
+  logic [I_SETS-1:0] was;
+  logic [31:0]       line;
+  always @(posedge clk) begin
+    was <= rst_n ? `CSYS.u_icache.g_way[w].valid_q : '0;
+    if (rst_n && ((was & ~`CSYS.u_icache.g_way[w].valid_q) != '0))
+      for (int s = 0; s < I_SETS; s++) if (was[s] && !`CSYS.u_icache.g_way[w].valid_q[s]) begin
+        line = {`CSYS.u_icache.g_way[w].u_tag.mem[s], MON_II'(s), {(2+MON_OFF){1'b0}}};
+        if (!(mon_inv && (mon_invl == line)) && !(mon_ievt && (mon_iby != line) && (mon_iby[2+MON_OFF +: MON_II] == MON_II'(s))))
+          mon_bad("C8 has left the instruction cache without a reason", line);
+      end
+  end
+end
+for (genvar w = 0; w < D_WAYS; w++) begin : g_mon_dkeep
+  logic [D_SETS-1:0] was;
+  always @(posedge clk) begin
+    was <= rst_n ? mon_dval[w] : '0;
+    if (rst_n && ((was & ~mon_dval[w]) != '0))
+      for (int s = 0; s < D_SETS; s++) if (was[s] && !mon_dval[w][s] &&
+                                           !(mon_devt && (mon_dby != mon_dtag[w][s]) && (mon_dby[2+MON_OFF +: MON_DI] == MON_DI'(s))))
+        mon_bad("C8 has left the data cache without a reason", mon_dtag[w][s]);
+  end
+end
+always @(posedge clk) if (rst_n) begin
+  if ((int'(`CSYS.u_icache.state_q) == 0) && `CSYS.u_icache.up_q) begin
+    if (`CSYS.u_icache.s1_valid_q && `CSYS.u_icache.s1_addr_q[31] && (|`CSYS.u_icache.way_match) && !`CSYS.u_icache.rsp_valid_o)
+      mon_bad("C9 a fetch hits and is not answered", {`CSYS.u_icache.s1_addr_q, 2'b00});
+    if ((!`CSYS.u_icache.s1_valid_q || `CSYS.u_icache.rsp_valid_o) && !`CSYS.u_icache.inv_rd && !`CSYS.u_icache.req_ready_o)
+      mon_bad("C9 the instruction cache could take a fetch and is not ready", 32'd0);
+  end
+  if ((int'(`CSYS.u_dcache.state_q) == 0) && `CSYS.u_dcache.up_q) begin
+    if (`CSYS.u_dcache.s1_valid_q && !`CSYS.u_dcache.s1_cln_q && `CSYS.u_dcache.s1_addr_q[31] && !`CSYS.u_dcache.rsp_valid_o)
+      for (int v = 0; v < D_WAYS; v++) if (`CSYS.u_dcache.way_match[v] && (!`CSYS.u_dcache.s1_we_q || mon_ddir[v][`CSYS.u_dcache.s1_set]))
+        mon_bad("C9 a load or store hits and is not answered", `CSYS.u_dcache.s1_addr_q);
+    if (!`CSYS.u_dcache.cln_valid_i && !(`CSYS.u_dcache.s1_valid_q && `CSYS.u_dcache.s1_cln_q) && !`CSYS.u_dcache.req_ready_o)
+      mon_bad("C9 the data cache could take a request and is not ready", 32'd0);
   end
 end
 

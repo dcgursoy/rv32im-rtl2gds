@@ -18,6 +18,7 @@ Run through scripts/cache.sh. Everything is written below $RVP_WORK/cache.
 """
 import argparse
 import concurrent.futures as cf
+import hashlib
 import os
 import pathlib
 import re
@@ -50,20 +51,16 @@ SHAPES = {
     "short":   shape(4, 2, 2, 2, 2),
 }
 # Timings of the bus memory (cache/tb/axi_mem.sv)
+WBERR = ["+mode=1", "+wberr"]     # memory refuses lines
 BUS = {"random": ["+mode=1"], "fast": ["+mode=0", "+lat=1"], "slow": ["+mode=0", "+lat=20"]}
 
 
 def build(top, key, params, files, extra=(), lockstep=False):
-    """Returns the simulator of a testbench of cache/tb, building it if a source is newer."""
+    """Returns the simulator of a testbench of cache/tb. The one of an earlier run is used again if it was built from the same
+    texts with the same command. Times would not do: RVP_CACHE_DIR can name a faulty copy that is older than the last build."""
     out = WORK / "build" / f"{top}_{key}"
     exe = out / "sim"
-    deps = files + [REPO / "cache/tb/cache_monitor.svh", REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
-    if exe.exists() and exe.stat().st_mtime > sim.newest(deps):
-        return exe
-    shutil.rmtree(out, ignore_errors=True)
-    (out / "src").mkdir(parents=True)
-    for f in deps[:-1]:
-        shutil.copy(f, out / "src" / f.name)
+    deps = files + [REPO / "cache/tb/cache_monitor.svh", REPO / "tb/lockstep.cc"]
     cmd = ["verilator", "--binary", "--timing", "--assert", "-DRVP_ASSERT", "-Wno-fatal", "-Werror-USERERROR", "-O3", "--x-assign", "unique",
            "--x-initial", "unique", "-Isrc", "--top-module", top, "-Mdir", "obj", "-o", exe, "-j", "2", *extra]
     cmd += [f"-G{k}={v}" for k, v in params.items()] + [f"src/{f.name}" for f in files]
@@ -72,8 +69,18 @@ def build(top, key, params, files, extra=(), lockstep=False):
                                env={**os.environ, "PKG_CONFIG_PATH": f"{sim.SPIKE}/lib/pkgconfig"}, capture_output=True, text=True, check=True).stdout.split()
         cflags = [f for f in flags if f.startswith(("-I", "-D", "-std"))] + [f"-I{sim.SPIKE}/include/softfloat", "-std=c++20"]
         cmd += ["-CFLAGS", " ".join(cflags), "-LDFLAGS", " ".join(f for f in flags if f not in cflags), out / "src/lockstep.cc"]
+    made = "\n".join([str(c) for c in cmd] + [hashlib.sha256(f.read_bytes()).hexdigest() + " " + f.name for f in deps])
+    if exe.exists() and (out / "made_from.txt").exists() and (out / "made_from.txt").read_text() == made:
+        return exe
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "src").mkdir(parents=True)
+    for f in deps:
+        shutil.copy(f, out / "src" / f.name)
     if not sim.sh(cmd, out / "build.log", cwd=out) or not exe.exists():
         raise SystemExit(f"cache.py: building {top} {key} failed, see {out}/build.log")
+    if any((out / "src" / f.name).read_bytes() != f.read_bytes() for f in deps):
+        raise SystemExit(f"cache.py: a source of {top} {key} changed while it was built")
+    (out / "made_from.txt").write_text(made)
     return exe
 
 
@@ -107,26 +114,35 @@ def unit_run(exe, log, seed, plus, ops):
     return r
 
 
-def unit(args, ops=20000):
+def unit(args, ops=20000, together=False):
     seeds = sim.seed_range(args.seeds or "1:9")
     names = args.shapes or list(SHAPES)
     exes = build_all(build_unit, names)
     jobs = []
     for n in names:
-        for bus, plus in {**BUS, "wberr": ["+mode=1", "+wberr"]}.items():
+        for bus, plus in {**BUS, "wberr": WBERR}.items():
             for s in seeds if bus == "random" else seeds[:max(1, len(seeds) // 4)]:
                 jobs.append((f"{n}/{bus}/{s}", lambda n=n, b=bus, s=s, p=plus: unit_run(exes[n], WORK / "unit" / f"{n}.{b}.{s}.log", s, p, ops)))
     results = sim.run_all(jobs)
-    met = {}
-    for r in results:
-        for i, count, what in re.findall(r"^SITUATION (\d+) (\d+) (.*)", r.text, re.M):
-            met[int(i), what] = met.get((int(i), what), 0) + int(count)
-    never = [what for (i, what), n in sorted(met.items()) if n == 0]
-    for what in never:
-        print(f"SITUATION never met: {what}")
+    # Every shape has to meet every situation: a small one says nothing about the default one.
+    met, never = {}, set()
+    for n in names:
+        here = {}
+        for r in results:
+            for i, count, what in re.findall(r"^SITUATION (\d+) (\d+) (.*)", r.text, re.M) if r.name.startswith(n + "/") else ():
+                here[int(i), what] = here.get((int(i), what), 0) + int(count)
+        for (i, what), count in sorted(here.items()):
+            met[i, what] = met.get((i, what), 0) + count
+            if count == 0 and not together:
+                print(f"SITUATION never met: {what} (shape {n})")
+                never.add(i)
+    for (i, what), count in sorted(met.items()):
+        if count == 0 and together:
+            print(f"SITUATION never met: {what}")
+            never.add(i)
     failed = sum(not r.ok for r in results)
     line = (f"caches alone: {len(results)} runs in {len(names)} shapes, {failed} failed, {sum(r.accesses for r in results)} accesses, "
-            f"{len(met) - len(never)} of {len(met)} situations met")
+            f"{len(met) - len(never)} of {len(met)} situations met" + ("" if together else " in every shape"))
     print(line)
     args.lines = [line] + [f"  {n:9d}  {what}" for (i, what), n in sorted(met.items())]
     return 1 if failed or never or not met else 0
@@ -217,12 +233,20 @@ def random_programs(args):
         r.text = " ".join(f"{k}={v}" for k, v in total.items())
         r.note = f"{len(names) * len(BUS)} runs, {total['records']} instructions"
         return r
+
+    def refused(n):
+        """The first line that goes back to memory is refused: the pin wb_err_o has to say so, and the run ends there."""
+        return run(exes[n], first, WORK / "random" / f"wberr.{n}.log", WBERR + ["+mon=11"], seeds.start)
+
     print(f"random: seeds {seeds.start} to {seeds.stop - 1}, {len(BUS)} bus timings on {', '.join(names)}")
     results = sim.run_all([(f"seed{s}", lambda s=s: one(s)) for s in seeds])
+    first = sim.random_program(seeds.start, "full", WORK / "random")        # one file for all shapes
+    pins = sim.run_all([(f"wberr/{n}", lambda n=n: refused(n)) for n in names])
+    print(f"wb_err_o: {len(pins)} runs with a refused line, {sum(not r.ok for r in pins)} failed")
     args.lines = [f"random programs: {len(results)} programs, {len(names) * len(BUS)} runs each, {sum(not r.ok for r in results)} failed, "
                   f"{sum(r.number('records') for r in results)} instructions compared with Spike, {sum(r.number('traps') for r in results)} exceptions, "
                   f"{sum(r.number('interrupts') for r in results)} interrupts"]
-    return sim.summary("cached_random", results)
+    return sim.summary("cached_random", results) | any(not r.ok for r in pins)
 
 
 def lint(args):
@@ -425,7 +449,7 @@ def fpga_builds(args):
 
 def quick(args):
     args.shapes, args.seeds = ["small", "default"], "1:5"
-    status = lint(args) | unit(args, 8000)
+    status = lint(args) | unit(args, 8000, together=True)
     args.seeds = "1:9"
     status |= random_programs(args)
     args.shapes = ["default"]
@@ -443,6 +467,8 @@ def main():
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--mhz", nargs="+", type=float, default=[90, 95, 100, 102.5, 105])
     args = ap.parse_args()
+    if args.save and "RVP_CACHE_DIR" in os.environ:
+        raise SystemExit("cache.py: --save is for the RTL of the repository")
     return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "quick": quick,
             "speed": speed, "sweep": sweep, "fpga": fpga_builds}[args.what](args)
 

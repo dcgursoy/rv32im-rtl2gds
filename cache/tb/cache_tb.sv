@@ -109,12 +109,13 @@ module cache_tb;
 
   // --- The addresses ------------------------------------------------------------------------------
   // Cached: five lines for every set, one of them with a word that fails. Uncached: 16 words, one fails.
-  // And a line and a word with nothing behind them.
+  // And places with nothing behind them: a word, and copies of the cached ones that differ from them in one address
+  // bit from 22 to 30 only. A tag comparison that leaves out a bit takes the copy for the line.
   logic [31:0] gold [0:2*(1<<20)-1];
 
   function automatic logic [31:0] pick_addr(input logic [31:0] r);
     case (r[31:27])
-      5'd0:             pick_addr = 32'h9000_0000 + {25'd0, r[4:0], 2'b00};
+      5'd0:             pick_addr = (32'h8000_0000 | (32'h0040_0000 << (r[26:16] % 9))) + 4 * (r[15:0] % POOL_W);
       5'd1:             pick_addr = 32'h4000_0000 + {25'd0, r[4:0], 2'b00};
       5'd2, 5'd3, 5'd4: pick_addr = {26'd0, r[3:0], 2'b00};
       default:          pick_addr = 32'h8000_0000 + 4 * (r[15:0] % POOL_W);
@@ -169,6 +170,8 @@ module cache_tb;
   logic [31:0] aw_line = '0;               // the line being written, 0 for a store
   bit          kept, must_refuse = 1'b0;   // the oldest fetch waits for a line that was refused
   int          wb_errors = 0, refused = 0, lost = 0;
+  logic [31:0] bad_line = '0;              // the line whose write was refused at the last clock edge, or 0
+  bit          wb_due1 = 1'b0, wb_due2 = 1'b0;
 
   bit          found;
   logic [31:0] r2, a1, m1;
@@ -186,11 +189,20 @@ module cache_tb;
         fo_wr++;
       end
 
+      // The caches see a response one cycle later. From the moment a clean asks for the line the fetch
+      // behind it must not be answered with what memory holds.
+      if ((bad_line != 32'd0) && dut.cln_valid && ({dut.cln_line, {$clog2(LINE_B){1'b0}}} == bad_line)) must_refuse = 1'b1;
+      bad_line = 32'd0;
+      // wb_err_o rises two cycles after the first refusal, and stays
+      if (wb_err != wb_due2) wrong("wb_err_o", 32'd0, 32'(wb_err), 32'(wb_due2));
+      wb_due2 = wb_due1;
+
       // A line that memory has refused. If it is still dirty in the cache nothing is lost. A victim is, and
       // from now on its words have the values that memory has.
       if (awvalid && awready) aw_line = (awlen != 8'd0) ? awaddr : 32'd0;
       if (bvalid && bready && bresp[1] && (aw_line != 32'd0)) begin
         wb_errors++;
+        bad_line = aw_line;
         if (!wberr) wrong("a write-back got an error", aw_line, 32'(bresp), 32'd0);
         kept = 1'b0;
         for (int v = 0; v < D_WAYS; v++)
@@ -210,9 +222,7 @@ module cache_tb;
           end
         end
       end
-      // The caches see the response one cycle later. From the moment a clean asks for the line the fetch
-      // behind it must not be answered with what memory holds.
-      if (dut.wr_done && dut.wr_err && dut.cln_valid && (dut.cln_line == dut.wr_line_addr)) must_refuse = 1'b1;
+      wb_due1 = (wb_errors > 0);
 
       // The answer to a load or store
       if (d_rvalid) begin
@@ -278,6 +288,7 @@ module cache_tb;
           if (rnd[7:5] < 3'd3) a1 = d_near;                        // the same word again
           if (rnd[7:5] == 3'd3) a1 = {iq_addr[31:2], 2'b00};       // the code
           if ((rnd[7:5] == 3'd4) && u_mem.in_ram(d_near + 32'd4)) a1 = d_near + 32'd4;
+          if ((rnd[24:21] == 4'd1) && (aw_line != 32'd0)) a1 = aw_line;      // the line that was sent to memory last
           d_near = a1;
           dq_valid <= 1'b1;
           dq_we    <= rnd[8];
@@ -297,7 +308,8 @@ module cache_tb;
         if (i_gap > 0) i_gap--;
         else begin
           iq_valid <= 1'b1;
-          if (rnd[20:18] == 3'd0)      iq_addr <= pick_addr(next_rnd(r2 + 32'd77)) & ~32'd3;
+          if ((rnd[24:21] == 4'd0) && (aw_line != 32'd0)) iq_addr <= aw_line;
+          else if (rnd[20:18] == 3'd0) iq_addr <= pick_addr(next_rnd(r2 + 32'd77)) & ~32'd3;
           else if (rnd[20:18] == 3'd1) iq_addr <= {do_addr[31:2], 2'b00};      // what was stored to last
           else                         iq_addr <= iq_addr + 32'd4;
         end

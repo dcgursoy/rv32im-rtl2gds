@@ -37,6 +37,7 @@ module tb_cached;
   logic [31:0] tohost, iseed;
   int          mode = 0, lat = 1, seed = 1, timeout = 2000000, inject = -1, mon_every = 997;
   bit          use_lockstep, irq_random, stats, mon_fail = 1'b0, mon_last = 1'b0;
+  bit          wberr;                               // memory refuses the first line: wb_err_o has to rise, and the run ends there
   logic [31:0] gold [0:2*(1<<20)-1];               // what the program has stored, word by word
 
   initial begin
@@ -58,6 +59,7 @@ module tb_cached;
     irq_random   = ($test$plusargs("irqrand") != 0);
     use_lockstep = ($test$plusargs("nolockstep") == 0);
     stats        = ($test$plusargs("stats") != 0);
+    wberr        = ($test$plusargs("wberr") != 0);
   end
 
   // --- Device under test and its bus ----------------------------------------------------------------
@@ -83,7 +85,7 @@ module tb_cached;
   logic        dev_valid;
   logic [31:0] dev_addr, dev_data;
   axi_mem u_mem (
-    .clk_i(clk), .rst_ni(rst_n), .mode_i(mode), .lat_i(lat), .seed_i(iseed), .fail_write_i(1'b0),
+    .clk_i(clk), .rst_ni(rst_n), .mode_i(mode), .lat_i(lat), .seed_i(iseed), .fail_write_i(wberr),
     .arvalid_i(arvalid), .arid_i(arid), .arready_o(arready), .araddr_i(araddr), .arlen_i(arlen), .arsize_i(arsize), .arburst_i(arburst),
     .rvalid_o(rvalid), .rid_o(rid), .rlast_o(rlast), .rready_i(rready), .rdata_o(rdata), .rresp_o(rresp),
     .awvalid_i(awvalid), .awid_i(awid), .awready_o(awready), .awaddr_i(awaddr), .awlen_i(awlen),
@@ -320,7 +322,8 @@ module tb_cached;
 `include "cache_monitor.svh"
 
   // --- Memory as the program sees it, and the end of the test -----------------------------------------
-  bit          failed = 1'b0, done = 1'b0;
+  bit          failed = 1'b0, done = 1'b0, told = 1'b0, aw_isline = 1'b0;
+  int          wb_due = 0;                         // counts the cycles since the refusal; wb_err_o rises in the second
   logic [31:0] exit_code = 32'd0;
   int          drain = 0, interrupts = 0;
   longint      retired = 0;
@@ -349,7 +352,16 @@ module tb_cached;
     if (done) drain <= drain + 1;
     if (rvfi_valid) retired <= retired + 1;
     if (rvfi_ext_irq_valid) interrupts <= interrupts + 1;
-    if (wb_err) begin
+    if (wberr) begin
+      if (wb_err != (wb_due == 2)) begin
+        $display("TB wb_err_o is %b, %0d cycles after the refusal", wb_err, wb_due);
+        failed = 1'b1;
+      end
+      if (wb_due == 2) told = 1'b1;                // the program must not go on: it may have lost data
+      if (wb_due == 1) wb_due = 2;
+      if (awvalid && awready) aw_isline = (awlen != 8'd0);
+      if (bvalid && bready && bresp[1] && aw_isline && (wb_due == 0)) wb_due = 1;
+    end else if (wb_err) begin
       $display("TB a line could not be written back");
       failed = 1'b1;
     end
@@ -381,7 +393,9 @@ module tb_cached;
 
   always @(negedge clk) if (rst_n) begin
     if (failed || mon_fail) finish_run("TB FAIL checker");
+    else if (told) finish_run("TB PASS");
     else if (cycle >= timeout) finish_run("TB FAIL timeout");
+    else if (done && wberr) finish_run("TB FAIL no line was refused");
     // the store that ends the test has been answered, and no line is on its way to memory
     // and the lines have been looked at once more
     else if (done && (drain >= 8) && !mon_last) mon_last = 1'b1;

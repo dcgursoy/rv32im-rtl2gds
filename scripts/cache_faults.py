@@ -123,6 +123,9 @@ FAULTS = {
         "rvp_axi_wr", "wb_err_o does not stay 1",
         "if (b_q && err_q && line_q) line_err_q <= 1'b1;", "line_err_q <= b_q && err_q && line_q;", None),
     # --- The wiring
+    "wb_err_some": (
+        "rvp_axi_wr", "wb_err_o misses the failed write-backs of every second set",
+        "if (b_q && err_q && line_q) line_err_q <= 1'b1;", "if (b_q && err_q && line_q && addr_q[2+OFF_W]) line_err_q <= 1'b1;", None),
     "sys_inv_line": (
         "rvp_cache_sys", "inv arrives with the line of the clean",
         ".inv_line_i  (inv_line),", ".inv_line_i  (cln_line),", None),
@@ -136,6 +139,9 @@ FAULTS = {
         "rvp_cached_top", "the caches use the reset pad, not the synchronised reset",
         ".rst_ni(rst_sync_no),", ".rst_ni(rst_ni),",
         None),
+    "top_wb_err": (
+        "rvp_cached_top", "the pin wb_err_o is always 0",
+        ("    .wb_err_o,\n", "endmodule"), ("    .wb_err_o(),\n", "  assign wb_err_o = 1'b0;\nendmodule"), None),
     "top_strobes": (
         "rvp_cached_top", "every store writes the whole word",
         ".dmem_req_strb_i(dmem_req_strb),", ".dmem_req_strb_i(dmem_req_strb | {4{dmem_req_we}}),", None),
@@ -147,6 +153,15 @@ FAULTS = {
         ".D_WAYS    (D_WAYS),", ".D_WAYS    (I_WAYS),",
         "not in this shape, where both have two ways; a shape in which they differ shows it"),
     # --- The instruction cache
+    "ic_short_tag": (
+        "rvp_icache", "address bits 27 to 22 are not compared",
+        "(tag == cmp_tag);", "(((tag ^ cmp_tag) & ~(TAG_W'(63) << (TAG_W - 10))) == '0);", None),
+    "ic_half_rate": (
+        "rvp_icache", "a fetch is not taken in the cycle of the answer to the one before",
+        "&& (!s1_valid_q || rsp_valid_o) &&", "&& !s1_valid_q &&", None),
+    "ic_forgets": (
+        "rvp_icache", "a line is thrown away at its first hit",
+        "if (inv_cmp_q && way_match[w]) ", "if ((inv_cmp_q || ((state_q == LOOKUP) && s1_valid_q)) && way_match[w]) ", None),
     "ic_stale_served": (
         "rvp_icache", "a stale line is not kept, but still served from",
         "(s1_addr_q[31:LO] == miss_line_q) && !stale_q;", "(s1_addr_q[31:LO] == miss_line_q);", None),
@@ -198,6 +213,12 @@ FAULTS = {
         "if (inv_miss && (state_q == FILL)) stale_q", "if (inv_miss) stale_q",
         "performance: the line is read a second time"),
     # --- The data cache
+    "dc_short_tag": (
+        "rvp_dcache", "address bits 30 and 29 are not compared",
+        "(way_tag[w] == s1_tag);", "(((way_tag[w] ^ s1_tag) & ~(TAG_W'(3) << (TAG_W - 3))) == '0);", None),
+    "dc_half_rate": (
+        "rvp_dcache", "a request is not taken in the cycle of the answer to the one before",
+        "&& !cln_valid_i && !(s1_valid_q && s1_cln_q);", "&& !cln_valid_i && !s1_valid_q;", None),
     "dc_no_probe": (
         "rvp_dcache", "a store to a clean line is done at once, without inv",
         "hit && (!s1_we_q || hit_dirty);", "hit;", None),
@@ -281,7 +302,7 @@ FAULTS = {
 # What a first message says about who found the fault, in the order in which they are tried
 KINDS = [("assertion in the RTL", r"Assertion failed in \S+\.(u_icache|u_dcache|u_rd|u_wr)\."), ("bus checkers", r"Assertion failed"),
          ("lines", r"^MONITOR"), ("no end", r"has not been answered for|^TB FAIL timeout|^TIMEOUT"),
-         ("data", r"^CACHE FAIL|^TB memory"), ("error output", r"^TB a line could not"), ("Spike", r"MISMATCH"),
+         ("data", r"^CACHE FAIL|^TB memory"), ("error output", r"^TB a line could not|^TB wb_err_o|no line was refused"), ("Spike", r"MISMATCH"),
          ("program", r"^TB program reported")]
 MESSAGE = re.compile("|".join(f"(?:{p})" for _, p in KINDS), re.M)
 
@@ -328,18 +349,19 @@ def run_layer(name, env, d, shapes, seeds=None, no_assert=False):
         return True, f"shape {build[1]}: the testbench does not build, because a way that it looks into is missing"
     if not runs:
         raise SystemExit(f"cache_faults.py: {d.name}: no result of layer {name}, see {d}/{name}.txt")
-    unit = "programs" if name == "random" else "runs"
+    pins = re.search(r"^wb_err_o: (\d+) runs", out, re.M)                # the random programs with a refused line
+    total = int(runs[1]) + (int(pins[1]) if pins else 0)
     fails = sorted(re.findall(r"^FAIL (\S+): .*\n     log: (\S+)", out, re.M))
     if fails:
         firsts = [(n, *first_message(log)) for n, log in fails]
         kinds = collections.Counter(k for _, k, _ in firsts).most_common()
-        return True, f"{len(fails)} of {runs[1]} {unit} ({', '.join(f'{k} {n}' for k, n in kinds)}); {firsts[0][0]}: {firsts[0][2]}"
+        return True, f"{len(fails)} of {total} runs ({', '.join(f'{k} {n}' for k, n in kinds)}); {firsts[0][0]}: {firsts[0][2]}"
     never = re.findall(r"^SITUATION never met: (.*)", out, re.M)
     if never:
         return True, f"no run failed, but a situation was never met: {'; '.join(never)}"
     if r.returncode:
         raise SystemExit(f"cache_faults.py: {d.name}: layer {name} failed without a failed run, see {d}/{name}.txt")
-    return False, f"{runs[1]} {unit}"
+    return False, f"{total} runs"
 
 
 def lint(d):
@@ -385,9 +407,11 @@ def one(name, wide, keep):
     if module:
         f = d / "rtl" / f"{module}.sv"
         code = f.read_text(encoding="utf-8")
-        if code.count(old) != 1:
-            raise SystemExit(f"cache_faults.py: {name}: the text to replace occurs {code.count(old)} times")
-        f.write_text(code.replace(old, new), encoding="utf-8")
+        for a, b in [(old, new)] if isinstance(old, str) else zip(old, new):
+            if code.count(a) != 1:
+                raise SystemExit(f"cache_faults.py: {name}: the text to replace occurs {code.count(a)} times")
+            code = code.replace(a, b)
+        f.write_text(code, encoding="utf-8")
     warnings = lint(d)
     # Compiled files that a fault does not change come from ccache, if the machine has it.
     env = {**os.environ, "RVP_CACHE_DIR": str(d / "rtl"), "RVP_WORK": str(d), "RVP_FAULT_CYCLES": str(MAX_CYCLES), "JOBS": "2",
