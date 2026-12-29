@@ -9,6 +9,7 @@
 | `rtl-m3-findings.tsv` | RTL of milestone M3 | 3 | 5 minor findings, all in the text of the specification |
 | `rtl-m6-findings.tsv` | the first five timing changes of milestone M6, then the last two | 1 each | 5 and 5 minor findings, in the text, comments and assertions |
 | `rtl-m7-findings.tsv` | serial-memory bridge and TINY system, then the change of the bridge that followed | 1 | 1 major and 2 minor findings, all fixed; 1 minor one about the changed bridge, documented as a limit |
+| `caches-findings.tsv` | instruction and data cache: the design first, everything again at the end, then the corrected checks twice more | 2, 5, 2 and 2; the findings checked by another reviewer, those of the last two by running their faults | 12 findings (9 different ones), among them two bugs of the data cache; then 30 (25 different ones), 9 and 10 without a bug in the RTL: five holes in the proofs, the others in the tests and the text |
 
 The RTL reviewers got the specification and the RTL and nothing else: no testbench, no properties,
 no test results. Each wrote a model or properties of their own from the specification.
@@ -52,5 +53,16 @@ no test results. Each wrote a model or properties of their own from the specific
 |---|---|
 | Start-up | own flash model with every mode of the data sheet, among them two that this project's model does not have (continuous reads with double data rate): each mode without wrap and with all four wrap lengths, 40 cases each with up to three resets inside the start-up, then traffic; no line driven from two sides; the first byte of every frame decoded in both framings, none is a write, an erase or a change of a mode; the RTL before the change and five seeded faults fail the same scan |
 | After the start-up | old and new RTL side by side for 338,000 cycles, no difference on a pin or a response; 29,500 random requests with resets; the TINY system with both fetch depths |
+
+| Reviews of the caches | Own checks. These reviewers also saw the testbenches, the proofs and the results |
+|---|---|
+| Design, 2 readers | both from what the document promises, each with a directed bench and a memory that does not store what it refuses: both found the two bugs of the data cache; faults of their own in the RTL showed six gaps in the tests |
+| Final: caches and coherence, AXI4 | every state of both caches read against the document and simulated, the attributes and the timing measured on the pins; no bug found |
+| Final: proofs | the proofs repeated, the bounds computed again, more than 13 faults of their own; four kinds were not seen (findings D-7 to D-10) |
+| Final: simulations | faults of their own in the RTL; those that nothing noticed are findings D-14 to D-16 and D-19 |
+| Second round: proofs | every assumption read and the doubtful ones tried with a fault, 30 faults of its own; one was not seen by the property meant for it (finding E-1) |
+| Second round: simulations | 30 faults of its own; those that no simulation noticed are findings E-3 to E-7 |
+| Third round, 2 readers | cache.md sentence by sentence, for each promise the check that would turn red, by reading only; 14 faults that they expected to pass (findings F-1 to F-10). One was a double of another. The other 13 are all found by the corrected tests; the 11 of them that lie inside the caches also ran on the caches alone as these tests were before, and all passed there |
+| Final: documents | every number computed again from the result files, every git id compared, the claims of README and interview answer against the bug log |
 
 `cycle_model/` holds the cycle model of the largest specification review.
