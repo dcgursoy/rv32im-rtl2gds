@@ -16,10 +16,11 @@ module tb_cached;
   parameter int unsigned D_SETS      = 64;
   parameter int unsigned D_WAYS      = 2;
   parameter int unsigned LINE_WORDS  = 8;
+  parameter logic [31:0] RESET_PC    = 32'h8000_0000;
+  parameter logic [31:0] TIMER_BASE  = 32'h0200_0000;
   localparam bit          RV32E    = 1'b0;
   localparam bit          EXT_M    = 1'b1;
   localparam bit          TOP      = 1'b1;
-  localparam logic [31:0] RESET_PC = 32'h8000_0000;
   localparam int unsigned LINE_B   = 4 * LINE_WORDS;
 
   // --- Clock, reset and options -------------------------------------------------------------------
@@ -72,7 +73,7 @@ module tb_cached;
   logic [1:0]  arburst, awburst, rresp, bresp;
   logic [3:0]  arcache, awcache, wstrb;
 
-  rvp_cached_top #(.MUL_STEP(MUL_STEP), .FETCH_DEPTH(FETCH_DEPTH), .I_SETS(I_SETS), .I_WAYS(I_WAYS), .D_SETS(D_SETS), .D_WAYS(D_WAYS), .LINE_WORDS(LINE_WORDS)) dut (
+  rvp_cached_top #(.MUL_STEP(MUL_STEP), .FETCH_DEPTH(FETCH_DEPTH), .RESET_PC(RESET_PC), .TIMER_BASE(TIMER_BASE), .I_SETS(I_SETS), .I_WAYS(I_WAYS), .D_SETS(D_SETS), .D_WAYS(D_WAYS), .LINE_WORDS(LINE_WORDS)) dut (
     .clk_i(clk), .rst_ni(rst_pad_n), .rst_sync_no(rst_n), .irq_ext_i(irq_ext), .wb_err_o(wb_err),
     .axi_arvalid_o(arvalid), .axi_arready_i(arready), .axi_arid_o(arid), .axi_araddr_o(araddr), .axi_arlen_o(arlen),
     .axi_arsize_o(arsize), .axi_arburst_o(arburst), .axi_arcache_o(arcache), .axi_arprot_o(arprot),

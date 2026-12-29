@@ -6,6 +6,8 @@
   cache.py programs             riscv-tests, the directed tests, compiled programs and FreeRTOS on
                                 rvp_cached_top, in lockstep with Spike
   cache.py random [--seeds A:B] constrained-random programs in lockstep, every shape and bus timing
+  cache.py pace                 two programs take exactly the cycles that results/cache/speed.txt has for them
+  cache.py params               the default parameters, and another reset address and timer address
   cache.py quick                a short form of all of them; part of CI
   cache.py speed [--save]       benchmarks against slow memory, with and without the caches, and where the
                                 cycles go; writes results/cache/speed.txt
@@ -400,6 +402,56 @@ def sweep(args):
     return save(args, "shapes.txt", head, lines, sum(not r.ok for r in res.values()))
 
 
+def pace(args):
+    """Two programs that miss a lot have to take exactly the cycles that speed.txt has for them. Nothing else notices time that is lost
+    behind a miss. After a change that is meant to alter the pace, record it again: speed --save."""
+    text = (RESULTS / "speed.txt").read_text()
+    names, exe = ["qsort", "rsort"], build_system("default")
+    images = {n: bench.compile_program(n, "full", bench.TUNED, SPEED[n]) for n in names}
+
+    def one(n):
+        r = measure(exe, n, images[n], WORK / "pace" / f"{n}.log", ["+mode=0", f"+lat={FIXED}", "+mon=1000000"])
+        want = int(re.search(rf"^{n}: .*\n.*\n(?: .*\n)*? +{FIXED} +\d+ +(\d+) ", text, re.M)[1])
+        if r.ok and r.cycles != want:
+            r.ok, r.note = False, f"{r.cycles:.0f} cycles, {want} in results/cache/speed.txt"
+        return r
+    results = sim.run_all([(n, lambda n=n: one(n)) for n in names])
+    for r in results:
+        print(f"{r.name}: {r.cycles:.0f} cycles at a latency of {FIXED}, " + ("as recorded" if r.ok else "FAILED"))
+    print(f"cached_pace: {len(results)} runs, {sum(not r.ok for r in results)} failed")
+    return int(any(not r.ok for r in results))
+
+
+def params(args):
+    """What the other runs leave out about the parameters of rvp_cached_top: that the shape without any is the one called default here,
+    and that RESET_PC and TIMER_BASE arrive at the core. The timer test runs from the uncached half, with the timer at another address."""
+    out = WORK / "params"
+    out.mkdir(parents=True, exist_ok=True)
+    timer, name = 0x7DFF0000, "default_moved"               # every bit of the region but bit 31 is another one than usual
+
+    def defaults(module):
+        text = (RTL_DIR / f"{module}.sv").read_text()
+        got = {k: int(v) for k, v in re.findall(r"parameter int unsigned (\w+)\s*= (\d+)", text)}
+        wrong = [f"{k} is {got.get(k)}, not {v}" for k, v in SHAPES["default"].items() if got.get(k) != v]
+        (out / f"{module}.log").write_text("\n".join(wrong))
+        return sim.Result("", not wrong, "; ".join(wrong), out / f"{module}.log", "", 0)
+
+    def moved():
+        sim.CONFIGS["full_low"] = {**sim.CONFIGS["full"], "RESET_PC": 0}
+        common = (REPO / "sw/common/trap.h").read_text()
+        text = re.sub(r"(#define TIMER\s+)0x02000000", rf"\g<1>0x{timer:08x}", common)
+        assert text != common
+        (out / "include").mkdir(exist_ok=True)
+        (out / "include/trap.h").write_text(text)
+        hexfile = sim.build_program(REPO / "sw/directed/h16_irq_top.S", out, "full_low", ["-I", out / "include"])
+        exe = build_system(name, {**SHAPES["default"], "RESET_PC": "32'h0", "TIMER_BASE": f"32'h{timer:x}"})
+        return run(exe, hexfile, out / "moved.log", BUS["random"] + ["+nolockstep", "+mon=50"], 3)
+    results = sim.run_all([("defaults/rvp_cached_top", lambda: defaults("rvp_cached_top")), ("defaults/rvp_cache_sys", lambda: defaults("rvp_cache_sys")),
+                           ("moved/h16_irq_top", moved)])
+    print(f"cached_params: {len(results)} runs, {sum(not r.ok for r in results)} failed")
+    return int(any(not r.ok for r in results))
+
+
 def fpga_builds(args):
     """rvp_cached_top on the part of the FPGA system (fpga/README.md), without pins and board."""
     import fpga
@@ -456,12 +508,13 @@ def quick(args):
     sources = (pathlib.Path(os.environ["RVP_SRC"]) / "riscv-tests/isa").is_dir()
     if not sources:
         print("quick: no sources of riscv-tests here (a hosted runner), so only the directed tests")
-    return status | programs(args, r"fence_i|directed/|compiled/(dhrystone|qsort)" if sources else "directed/")
+        return status | programs(args, "directed/") | params(args)
+    return status | programs(args, r"fence_i|directed/|compiled/(dhrystone|qsort)") | params(args) | pace(args)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "quick", "speed", "sweep", "fpga"])
+    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "pace", "params", "quick", "speed", "sweep", "fpga"])
     ap.add_argument("--seeds", help="A:B, up to but not including B")
     ap.add_argument("--shapes", nargs="+", choices=list(SHAPES))
     ap.add_argument("--save", action="store_true")
@@ -469,7 +522,7 @@ def main():
     args = ap.parse_args()
     if args.save and "RVP_CACHE_DIR" in os.environ:
         raise SystemExit("cache.py: --save is for the RTL of the repository")
-    return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "quick": quick,
+    return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "pace": pace, "params": params, "quick": quick,
             "speed": speed, "sweep": sweep, "fpga": fpga_builds}[args.what](args)
 
 

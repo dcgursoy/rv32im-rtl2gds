@@ -147,6 +147,8 @@ cache:
 	bash scripts/cache.sh unit
 	bash scripts/cache.sh programs
 	bash scripts/cache.sh random
+	bash scripts/cache.sh pace
+	bash scripts/cache.sh params
 	bash scripts/cache_props.sh --save
 	bash scripts/cache_props.sh --mutants --save
 

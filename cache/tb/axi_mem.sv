@@ -1,6 +1,7 @@
 // axi_mem: AXI4 subordinate of the testbenches: two banks of RAM and a few write-only device words.
 //
 //   0x0000_0000 to 0x003F_FFFF and 0x8000_0000 to 0x803F_FFFF   RAM
+//   0x8000_0000 with one of the bits 30 to 22 set               RAM too, FAR_WORDS for each of them (default: none)
 //   dev_base to dev_base + 0x1F                                 devices: writes are reported on dev_*
 //   anything else, and every word marked in `bad`               SLVERR or DECERR
 //
@@ -10,12 +11,14 @@
 //           the moment its address was taken, or of the moment of each beat; a write reaches the
 //           memory beat by beat, or as a whole with its response. For stretches of time a ready rises only
 //           after its valid, that of AW only after WVALID too, and that of W only after the address has
-//           been taken; which of them do changes only after a transfer. A good response is OKAY or EXOKAY. AXI allows all of that.
+//           been taken; which of them do changes only after a transfer. Now and then a ready stays 0 for up to
+//           127 cycles. A good response is OKAY or EXOKAY. AXI allows all of that.
 //
 // While a valid is 0, and on byte lanes that were not asked for, the data are garbage.
 
 module axi_mem #(
-  parameter int DEV_WORDS = 8
+  parameter int DEV_WORDS = 8,
+  parameter int FAR_WORDS = 0
 ) (
   input  logic        clk_i, rst_ni,
   input  int          mode_i, lat_i,
@@ -49,15 +52,22 @@ module axi_mem #(
   localparam int          BANK_WORDS = 1 << 20;
   localparam logic [31:0] DEV_BASE   = 32'h1000_0000;
 
-  logic [31:0] mem [0:2*BANK_WORDS-1];
-  logic        bad [0:2*BANK_WORDS-1];    // set by a testbench; in a two-state simulation all 0
-  initial for (int i = 0; i < 2 * BANK_WORDS; i++) bad[i] = 1'b0;
+  localparam int          WORDS      = 2 * BANK_WORDS + 9 * FAR_WORDS;
 
-  function automatic logic in_ram(input logic [31:0] a);
-    in_ram = (a[30:22] == 9'd0);
+  logic [31:0] mem [0:WORDS-1];
+  logic        bad [0:WORDS-1];           // set by a testbench; in a two-state simulation all 0
+  initial for (int i = 0; i < WORDS; i++) bad[i] = 1'b0;
+
+  function automatic logic in_far(input logic [31:0] a);
+    in_far = (FAR_WORDS != 0) && a[31] && $onehot(a[30:22]) && (int'(a[21:2]) < FAR_WORDS);
   endfunction
-  function automatic logic [20:0] widx(input logic [31:0] a);
-    widx = {a[31], a[21:2]};
+  function automatic logic in_ram(input logic [31:0] a);
+    in_ram = (a[30:22] == 9'd0) || in_far(a);
+  endfunction
+  function automatic int widx(input logic [31:0] a);
+    widx = int'({a[31], a[21:2]});
+    if ((a[30:22] != 9'd0) && in_far(a))
+      for (int i = 0; i < 9; i++) if (a[22+i]) widx = 2 * BANK_WORDS + i * FAR_WORDS + int'(a[21:2]);
   endfunction
   function automatic logic in_dev(input logic [31:0] a);
     in_dev = (a >= DEV_BASE) && (a < DEV_BASE + 32'(4 * DEV_WORDS));
@@ -103,6 +113,7 @@ module axi_mem #(
   logic [3:0]  w_strb [0:15];
   logic        wr_err, refused;
   logic [2:0]  shy;                       // the ready of AR, AW, W waits as described above
+  int          hold [0:2];                // the ready of AR, AW, W stays 0 for so many more cycles
 
   // Scratch of the clocked block
   logic        pick, go;
@@ -148,11 +159,14 @@ module axi_mem #(
       rd_on[0] = 1'b0; rd_on[1] = 1'b0; older = 1'b0;
       aw_on = 1'b0; w_done = 1'b0; w_n = 0; w_c = 0; b_wait = 1'b0; wr_err = 1'b0; wr_late = 1'b0;
       refused = 1'b0; shy = 3'b000;
+      hold[0] = 0; hold[1] = 0; hold[2] = 0;
     end else begin
       cycle = cycle + 1;                  // the number of the cycle that starts now
       rnd   = next_rnd(rnd);
       rnd2  = next_rnd(rnd2 ^ 32'(cycle));
       dev_valid_o <= 1'b0;
+      for (int i = 0; i < 3; i++) if (hold[i] > 0) hold[i] = hold[i] - 1;
+      if ((mode_i == 1) && (rnd2[31:23] == 9'd5) && (rnd2[22:21] != 2'd3)) hold[rnd2[22:21]] = int'(rnd2[20:14]);
 
       // --- Read address
       if (arvalid_i && arready_o) begin
@@ -168,7 +182,7 @@ module axi_mem #(
         if (rnd[31:28] == 4'd0) shy[0] = rnd[27] && (mode_i == 1);     // never while a manager could wait for it
         for (int i = 0; i <= int'(arlen_i); i++) snap[{arid_i, 4'(i)}] = fetch(beat_addr(araddr_i, arlen_i, arburst_i, i));
       end
-      arready_o <= (mode_i == 0) || ((rnd[7:6] != 2'b00) && (!shy[0] || (arvalid_i && !arready_o)));
+      arready_o <= (mode_i == 0) || ((rnd[7:6] != 2'b00) && (hold[0] == 0) && (!shy[0] || (arvalid_i && !arready_o)));
 
       // --- Read data
       if (!rvalid_o || rready_i) begin
@@ -216,14 +230,16 @@ module axi_mem #(
         b_wait = 1'b1;
         b_due  = cycle - 1 + ((mode_i == 0) ? lat_i : 1 + (rnd[12] ? int'(rnd[16:13]) : int'(rnd[14:13])));
       end
-      awready_o <= !aw_on && ((mode_i == 0) || ((rnd[18:17] != 2'b00) && (!shy[1] || (awvalid_i && (wvalid_i || (w_n != 0))))));
-      wready_o  <= !w_done && ((mode_i == 0) || ((rnd[20:19] != 2'b00) && (!shy[2] || (wvalid_i && aw_on))));
+      awready_o <= !aw_on && ((mode_i == 0) || ((rnd[18:17] != 2'b00) && (hold[1] == 0) && (!shy[1] || (awvalid_i && (wvalid_i || (w_n != 0))))));
+      wready_o  <= !w_done && ((mode_i == 0) || ((rnd[20:19] != 2'b00) && (hold[2] == 0) && (!shy[2] || (wvalid_i && aw_on))));
 
       // --- Write response
-      if (bvalid_o && bready_i) bvalid_o <= 1'b0;
+      if (!bvalid_o || bready_i) begin                   // no response to hold: garbage, unless one comes now
+        bvalid_o <= 1'b0;
+        bid_o    <= rnd2[5];
+        bresp_o  <= rnd2[7:6];
+      end
       if (!bvalid_o) begin
-        bid_o   <= rnd2[5];
-        bresp_o <= rnd2[7:6];
         if (b_wait && (b_due <= cycle)) begin
           if (wr_late && !refused) for (int i = 0; i < w_n; i++) commit(i);
           bvalid_o <= 1'b1;

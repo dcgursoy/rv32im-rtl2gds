@@ -6,7 +6,8 @@
 // from the cycle it was taken to the cycle it is answered, which is what C1 promises; so a stale line
 // that is served to a fetch taken after the store's response is caught.
 //
-// Some lines have a word that answers with an error, and some addresses have nothing behind them.
+// Some lines have a word that answers with an error, and some addresses have nothing behind them. Now and then
+// the reset comes back in the middle of all this; what was dirty is lost then.
 //
 // Plusargs: +seed=N +ops=N +mode=0|1 +lat=N (cache/tb/axi_mem.sv) +names (print every situation)
 //           +wberr (one line in 16 is refused by the memory). wb_err_o has to rise. If a clean waits for the
@@ -68,7 +69,8 @@ module cache_tb;
 
   logic        fail_write = 1'b0, dev_valid;
   logic [31:0] dev_addr, dev_data;
-  axi_mem u_mem (
+  localparam int FAR_W = 4096;                               // more than the pool
+  axi_mem #(.FAR_WORDS(FAR_W)) u_mem (
     .clk_i(clk), .rst_ni(rst_n), .mode_i(mode), .lat_i(lat), .seed_i(32'(seed) * 32'h9E37_79B1 | 32'd1), .fail_write_i(fail_write),
     .arvalid_i(arvalid), .arid_i(arid), .arready_o(arready), .araddr_i(araddr), .arlen_i(arlen), .arsize_i(arsize), .arburst_i(arburst),
     .rvalid_o(rvalid), .rid_o(rid), .rlast_o(rlast), .rready_i(rready), .rdata_o(rdata), .rresp_o(rresp),
@@ -109,15 +111,20 @@ module cache_tb;
 
   // --- The addresses ------------------------------------------------------------------------------
   // Cached: five lines for every set, one of them with a word that fails. Uncached: 16 words, one fails.
-  // And places with nothing behind them: a word, and copies of the cached ones that differ from them in one address
-  // bit from 22 to 30 only. A tag comparison that leaves out a bit takes the copy for the line.
-  logic [31:0] gold [0:2*(1<<20)-1];
+  // And copies of both that differ from them in one address bit from 2 to 30. The cached ones all have memory of their own,
+  // so a cache that leaves out a bit anywhere takes one line for another. far is the bit from 22 to 30 whose copies are used
+  // as often as the lines themselves for a while. Of the uncached copies only those with a bit up to 21 have memory.
+  localparam int WORDS = 2 * (1 << 20) + 9 * FAR_W;
+  logic [31:0] gold [0:WORDS-1];
+  int          far = 0;
 
   function automatic logic [31:0] pick_addr(input logic [31:0] r);
     case (r[31:27])
-      5'd0:             pick_addr = (32'h8000_0000 | (32'h0040_0000 << (r[26:16] % 9))) + 4 * (r[15:0] % POOL_W);
+      5'd0:             pick_addr = (32'h8000_0000 + 4 * (r[15:0] % POOL_W)) ^ (32'd4 << (r[26:16] % 29));
       5'd1:             pick_addr = 32'h4000_0000 + {25'd0, r[4:0], 2'b00};
-      5'd2, 5'd3, 5'd4: pick_addr = {26'd0, r[3:0], 2'b00};
+      5'd2, 5'd3, 5'd4: pick_addr = {26'd0, r[3:0], 2'b00} ^ ((r[26:24] == 3'd0) ? 32'd4 << (r[23:16] % 29) : 32'd0);
+      5'd5, 5'd6, 5'd7, 5'd8, 5'd9, 5'd10:
+                        pick_addr = (32'h8000_0000 + 4 * (r[15:0] % POOL_W)) ^ (32'h0040_0000 << far);
       default:          pick_addr = 32'h8000_0000 + 4 * (r[15:0] % POOL_W);
     endcase
   endfunction
@@ -125,7 +132,7 @@ module cache_tb;
     word_fails = !u_mem.in_ram(a) || u_mem.bad[mon_widx(a)];
   endfunction
   function automatic logic line_fails(input logic [31:0] a);
-    line_fails = word_fails(a);
+    line_fails = word_fails(a) && !u_mem.in_dev(a);         // a device takes a store, and gives nothing back
     if (a[31]) for (int k = 0; k < LINE_WORDS; k++) if (word_fails((a & ~32'(LINE_B - 1)) + 32'(4 * k))) line_fails = 1'b1;
   endfunction
 
@@ -170,6 +177,9 @@ module cache_tb;
   logic [31:0] aw_line = '0;               // the line being written, 0 for a store
   bit          kept, must_refuse = 1'b0;   // the oldest fetch waits for a line that was refused
   int          wb_errors = 0, refused = 0, lost = 0;
+  int          wb_since = 0;               // refused since the last reset
+  int          resets = 0;
+  bit          cleared = 1'b0;
   logic [31:0] bad_line = '0;              // the line whose write was refused at the last clock edge, or 0
   bit          wb_due1 = 1'b0, wb_due2 = 1'b0;
 
@@ -202,6 +212,7 @@ module cache_tb;
       if (awvalid && awready) aw_line = (awlen != 8'd0) ? awaddr : 32'd0;
       if (bvalid && bready && bresp[1] && (aw_line != 32'd0)) begin
         wb_errors++;
+        wb_since++;
         bad_line = aw_line;
         if (!wberr) wrong("a write-back got an error", aw_line, 32'(bresp), 32'd0);
         kept = 1'b0;
@@ -222,7 +233,7 @@ module cache_tb;
           end
         end
       end
-      wb_due1 = (wb_errors > 0);
+      wb_due1 = (wb_since > 0);
 
       // The answer to a load or store
       if (d_rvalid) begin
@@ -232,7 +243,7 @@ module cache_tb;
         if (do_we) begin
           stores++;
           if (d_rerr != line_fails(a1)) wrong("error of a store", a1, 32'(d_rerr), 32'(line_fails(a1)));
-          if (!line_fails(a1)) begin
+          if (!line_fails(a1) && u_mem.in_ram(a1)) begin
             gold[mon_widx(a1)] = (gold[mon_widx(a1)] & ~m1) | (do_wdata & m1);
             for (int f = fo_rd; f < fo_wr; f++) if (fo_addr[f % 4][31:2] == a1[31:2]) begin
               if (fo_n[f % 4] < VERS) fo_ver[(f % 4) * VERS + fo_n[f % 4]] = gold[mon_widx(a1)];
@@ -308,11 +319,45 @@ module cache_tb;
         if (i_gap > 0) i_gap--;
         else begin
           iq_valid <= 1'b1;
-          if ((rnd[24:21] == 4'd0) && (aw_line != 32'd0)) iq_addr <= aw_line;
+          if ((rnd[24:21] == 4'd0) && (aw_line != 32'd0))              // that line, or the one that differs from it in one bit
+            iq_addr <= (rnd[27:26] == 2'd0) ? aw_line ^ (32'h0040_0000 << far) : aw_line;
           else if (rnd[20:18] == 3'd0) iq_addr <= pick_addr(next_rnd(r2 + 32'd77)) & ~32'd3;
           else if (rnd[20:18] == 3'd1) iq_addr <= {do_addr[31:2], 2'b00};      // what was stored to last
           else                         iq_addr <= iq_addr + 32'd4;
         end
+      end
+      if (rnd[31:23] == 9'd1) far = int'(rnd[22:16]) % 9;
+      cleared = 1'b0;
+    end else if (!cleared) begin
+      // In reset. Nothing is under way any more, and what was only in a cache is lost.
+      dq_valid <= 1'b0;
+      iq_valid <= 1'b0;
+      d_out       = 1'b0;
+      fo_rd       = fo_wr;
+      must_refuse = 1'b0;
+      bad_line    = 32'd0;
+      aw_line     = 32'd0;
+      wb_since    = 0;
+      wb_due1     = 1'b0;
+      wb_due2     = 1'b0;
+      for (int i = 0; i < WORDS; i++) gold[i] = u_mem.mem[i];
+      cleared     = 1'b1;
+    end
+  end
+
+  // The reset again, at any time between two clock edges, every few thousand cycles. The outputs have to fall without a clock.
+  initial begin
+    wait (!rst_n);
+    wait (rst_n);
+    while (!stop) begin
+      repeat (2000 + int'(rnd[12:0])) @(posedge clk);
+      #(1 + int'(rnd[15:13]));
+      if (!stop) begin
+        rst_n = 1'b0;
+        #1 if (arvalid || awvalid || wvalid || i_ready || d_ready || i_rvalid || d_rvalid || wb_err) wrong("an output is 1 in reset", 32'd0, 32'd1, 32'd0);
+        repeat (1 + int'(rnd[17:16])) @(posedge clk);
+        #(1 + int'(rnd[20:18])) rst_n = 1'b1;
+        resets++;
       end
     end
   end
@@ -334,7 +379,6 @@ module cache_tb;
     end
   end
 
-  logic [31:0] w, lineaddr;
   initial begin
     void'($value$plusargs("seed=%d", seed));
     void'($value$plusargs("ops=%d", ops));
@@ -342,7 +386,7 @@ module cache_tb;
     void'($value$plusargs("lat=%d", lat));
     wberr = ($test$plusargs("wberr") != 0);
     rnd = (32'(seed) * 32'h85EB_CA77) | 32'd1;
-    for (int i = 0; i < 2 * (1 << 20); i++) begin
+    for (int i = 0; i < WORDS; i++) begin
       u_mem.mem[i] = 32'(i) * 32'h0101_6B3D ^ 32'hC0DE_0000;
       gold[i]      = 32'(i) * 32'h0101_6B3D ^ 32'hC0DE_0000;
     end
@@ -356,20 +400,15 @@ module cache_tb;
     repeat (600) @(posedge clk);
     if ((iout != 8'd0) || (dout != 8'd0)) wrong("requests without an answer at the end", 32'd0, 32'(iout) + 32'(dout), 32'd0);
     // At the end every word is in the memory, or in a dirty line of the data cache.
-    for (int i = 0; i < int'(POOL_W); i++) begin
-      a1 = 32'h8000_0000 + 32'(4 * i);
-      lineaddr = a1 & ~32'(LINE_B - 1);
-      w = u_mem.mem[mon_widx(a1)];
-      for (int v = 0; v < D_WAYS; v++)
-        if (mon_ddir[v][a1[2+MON_OFF +: MON_DI]] && (mon_dtag[v][a1[2+MON_OFF +: MON_DI]] == lineaddr)) w = final_word(v, a1);
-      if (w !== gold[mon_widx(a1)]) wrong("the memory at the end", a1, w, gold[mon_widx(a1)]);
-    end
-    for (int i = 0; i < 16; i++) if (u_mem.mem[i] !== gold[i]) wrong("the uncached memory at the end", 32'(4 * i), u_mem.mem[i], gold[i]);
+    for (int v = 0; v < D_WAYS; v++) for (int s = 0; s < D_SETS; s++) if (mon_ddir[v][s])
+      for (int k = 0; k < LINE_WORDS; k++) u_mem.mem[mon_widx(mon_dtag[v][s] + 32'(4 * k))] = dc_word[v][s * LINE_WORDS + k];
+    for (int i = 0; i < WORDS; i++) if ((u_mem.mem[i] !== gold[i]) && (errors < 5)) wrong("the memory at the end, by the number of the word", 32'(i), u_mem.mem[i], gold[i]);
     if (wberr && ((refused == 0) || (lost == 0))) wrong("no fetch was refused, or no line lost", 32'd0, 32'(refused), 32'(lost));
-    if (wb_err != (wb_errors > 0)) wrong("wb_err_o", 32'd0, 32'(wb_err), 32'(wb_errors));
+    if (wb_err != (wb_since > 0)) wrong("wb_err_o", 32'd0, 32'(wb_err), 32'(wb_since));
+    if (resets == 0) wrong("no reset in the middle of the run", 32'd0, 32'd0, 32'd1);
     mon_report($test$plusargs("names") != 0);
-    if (errors == 0) $display("UNIT PASS %0d loads, %0d stores, %0d fetches (%0d with a choice), %0d lines refused, %0d of them lost, %0d fetches with an error for one",
-                               loads, stores, fetches, choices, wb_errors, lost, refused);
+    if (errors == 0) $display("UNIT PASS %0d loads, %0d stores, %0d fetches (%0d with a choice), %0d lines refused, %0d of them lost, %0d fetches with an error for one, %0d resets",
+                               loads, stores, fetches, choices, wb_errors, lost, refused, resets);
     $finish;
   end
 
@@ -378,8 +417,4 @@ module cache_tb;
   for (genvar v = 0; v < D_WAYS; v++) begin : g_word
     always_comb for (int i = 0; i < D_SETS * LINE_WORDS; i++) dc_word[v][i] = dut.u_dcache.g_way[v].u_data.mem[i];
   end
-  function automatic logic [31:0] final_word(input int v, input logic [31:0] a);
-    final_word = dc_word[v][int'(a[2 +: MON_OFF + MON_DI])];
-  endfunction
-
 endmodule
