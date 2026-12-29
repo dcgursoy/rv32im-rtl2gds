@@ -10,6 +10,8 @@
 //     proven on the core itself, docs/formal.md section 2, group rtl);
 //   - fetch addresses are aligned, and the lanes of a data access belong to its address (m_lanes);
 //   - the rules of the subordinate (cache/tb/axi_checker.sv with SUB_ASSUME = 1).
+// An assumption may only bind what the core and the subordinate decide. One that a wrong output of the design could
+// break would remove the very traces that show the fault (docs/bugs.md, entry 24).
 //
 // Names: p_ is a property; i_ is a statement about the registers that makes the induction close. Both are
 // asserted and proven together, nothing with these names is assumed.
@@ -138,6 +140,7 @@ module cache_props (
   logic        mq_we;
   logic [3:0]  mq_strb;
   logic [1:0]  n_ar, n_aw, n_w;                          // single transfers since then, up to 3
+  logic [1:0]  n_fr;                                     // single reads for the fetch since it was transferred, up to 3
 
   assign f_take = f_valid && f_ready;
   assign m_take = m_valid && m_ready;
@@ -158,11 +161,12 @@ module cache_props (
     if (!rst_ni) begin
       fq_addr <= '0;
       {mq_addr, mq_wdata, mq_we, mq_strb} <= '0;
-      {n_ar, n_aw, n_w} <= '0;
+      {n_ar, n_aw, n_w, n_fr} <= '0;
       e_waddr_q <= '0;
       e_wline_q <= 1'b0;
     end else begin
-      if (f_take) fq_addr <= f_addr;
+      if (ar_hs && !arid && (arlen == 8'd0) && (n_fr != 2'd3)) n_fr <= n_fr + 2'd1;
+      if (f_take) {fq_addr, n_fr} <= {f_addr, 2'd0};
       if (ar_hs && arid && (arlen == 8'd0) && (n_ar != 2'd3)) n_ar <= n_ar + 2'd1;
       if (aw_hs && (awlen == 8'd0) && (n_aw != 2'd3))         n_aw <= n_aw + 2'd1;
       if (w_hs && !wr_line && (n_w != 2'd3))                  n_w  <= n_w + 2'd1;
@@ -194,7 +198,7 @@ module cache_props (
 
   always @(posedge clk_i) begin
     if (rst_ni) begin
-      // One at a time. So the limit of three fetches is no assumption that matters.
+      // One at a time
       p_one_fetch: assert (f_out <= 8'd1);
       p_one_data:  assert (m_out <= 8'd1);
       // Rule X2, as far as a trace can show it: the write data are offered together with the address, not after its handshake.
@@ -212,6 +216,8 @@ module cache_props (
       // A line is read only for the request that waits, starting with its word; so is a word fetched.
       p_line_ar:   assert (!(arvalid && arid && (arlen != 8'd0)) || ((m_out == 8'd1) && (araddr[31:2] == mq_addr[31:2])));
       p_fetch_ar:  assert (!(arvalid && !arid) || ((f_out == 8'd1) && (araddr == {fq_addr, 2'b00})));
+      // An uncached fetch is read once, a cached one never word by word.
+      p_dev_fetch: assert (!f_rsp || (n_fr == {1'b0, !fq_addr[31]}));
     end
   end
 
@@ -318,6 +324,7 @@ module cache_props (
       // Instruction cache
       i_i_state:   assert (i_state <= I_REPLAY);
       i_i_way:     assert (|i_mine);
+      i_i_nread:   assert (!i_s1_valid || (n_fr == ((i_state == I_FILL) ? {1'b0, !i_line[31] && !i_ar} : 2'd0)));
       i_i_count:   assert (f_out == {7'd0, i_s1_valid});
       i_i_req:     assert (!i_s1_valid || (i_s1_addr == fq_addr));
       i_i_start:   assert (!((i_state == I_CLEAN) || (i_state == I_REQ)) ||
@@ -453,14 +460,18 @@ module cache_props (
   logic e_fetch_q;                                       // fetch: on a beat with its word
   logic e_told_q, e_told;                                // on the write of its line, while the instruction cache waits for that
   logic e_wb1_q, e_wb2_q;                                // on the write of some line
+  logic e_berr_q;                                        // in the last cycle, on the write of line e_bline_q
+  logic [31:LO] e_bline_q;
   logic f_isw;
   assign f_isw = (r_word == (f_take ? f_addr : fq_addr));
-  // It waits from the first cycle of its clean to the answer. The write unit knows the response one cycle after the bus.
-  assign e_told = e_told_q || (w_b && w_err && w_line && (i_state == I_CLEAN) && (i_line == w_addr[31:LO]));
+  // It waits from the first cycle of its clean to the answer. The caches know the response one cycle after the bus. It is
+  // taken from the pins here: a register of the design would be wrong together with the design.
+  assign e_told = e_told_q || (e_berr_q && (i_state == I_CLEAN) && (i_line == e_bline_q));
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      {e_first_q, e_any_q, e_resp_q, e_fetch_q, e_told_q, e_wb1_q, e_wb2_q} <= '0;
+      {e_first_q, e_any_q, e_resp_q, e_fetch_q, e_told_q, e_wb1_q, e_wb2_q, e_berr_q} <= '0;
+      e_bline_q <= '0;
     end else begin
       if (m_take) {e_first_q, e_any_q, e_resp_q} <= '0;
       if (r_hs && rid && rresp[1]) begin
@@ -472,6 +483,8 @@ module cache_props (
       e_told_q  <= e_told && !f_rsp;
       e_wb1_q   <= e_wb1_q || (b_hs && bresp[1] && wr_line);
       e_wb2_q   <= e_wb1_q;
+      e_berr_q  <= b_hs && bresp[1] && wr_line;
+      e_bline_q <= wr_addr[31:LO];
     end
   end
 
@@ -492,6 +505,8 @@ module cache_props (
       i_e_fetch:  assert (!(i_b && r_err && i_s1_valid && (i_s1_addr == {i_line, i_word})) || e_fetch_q);
       i_e_told:   assert ((e_told_q == d_lost) && (!d_lost || (i_state == I_CLEAN)));
       i_e_wb:     assert (e_wb1_q == (wb_err || (w_b && w_err && w_line)));
+      i_e_resp:   assert (e_berr_q == (w_b && w_err && w_line));
+      i_e_line:   assert (!e_berr_q || (e_bline_q == w_addr[31:LO]));
     end
   end
 `endif
@@ -745,9 +760,9 @@ module cache_props (
 
 `ifdef PROPS_LIVE
   // --- Every request is answered ----------------------------------------------------------------
-  // Assumed: the bus takes a valid after at most RW cycles of waiting, and each beat of a read, and the
-  // response of a write, comes after at most RL cycles without it. And at most ND data accesses are
-  // transferred while one fetch waits (m_fair). Without that a program that keeps storing into the line it fetches
+  // Assumed: the bus takes a valid after at most RW cycles of waiting, and offers each beat of a read, and the
+  // response of a write, after at most RL cycles without it. Offers: whether the design takes it is not assumed.
+  // And at most ND data accesses are transferred while one fetch waits (m_fair). Without that a program that keeps storing into the line it fetches
   // from could hold up the fetch for ever; the core cannot, because the stores come out of fetches.
   //
   // The proof has for each request a number of cycles that are left at most, computed from the state. It
@@ -775,9 +790,9 @@ module cache_props (
       m_l_ar: assume ((c_ar < cnt_t'(RW)) || !arvalid || arready);
       m_l_aw: assume ((c_aw < cnt_t'(RW)) || !awvalid || awready);
       m_l_w:  assume ((c_w < cnt_t'(RW)) || !wvalid || wready);
-      m_l_r0: assume ((c_r0 < cnt_t'(RL)) || !i_open || (r_hs && !rid));
-      m_l_r1: assume ((c_r1 < cnt_t'(RL)) || !d_open || (r_hs && rid));
-      m_l_b:  assume ((c_b < cnt_t'(RL)) || !(k_aw_open && k_wdone) || b_hs);
+      m_l_r0: assume ((c_r0 < cnt_t'(RL)) || !i_open || (rvalid && !rid));
+      m_l_r1: assume ((c_r1 < cnt_t'(RL)) || !d_open || (rvalid && rid));
+      m_l_b:  assume ((c_b < cnt_t'(RL)) || !(k_aw_open && k_wdone) || bvalid);
     end
   end
 

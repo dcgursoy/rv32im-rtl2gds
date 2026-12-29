@@ -17,7 +17,8 @@ module core_fair (
   (* anyseq *) logic        irq_ext, irq_soft, irq_timer;
 
   logic rst_ni;
-  assign rst_ni = !$initstate;
+  (* anyseq *) logic rst_again;                          // the reset may come back at any time
+  assign rst_ni = !$initstate && !rst_again;
 
   logic        f_valid, m_valid, m_we;
   logic [31:0] f_addr, m_addr, m_wdata;

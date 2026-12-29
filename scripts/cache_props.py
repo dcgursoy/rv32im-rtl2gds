@@ -82,7 +82,7 @@ EXTRA = {"PROPS_DATA": ["m_rword"], "PROPS_FEW": ["m_fast", "m_few"],
          "PROPS_LIVE": [f"m_l_{c}" for c in ("ar", "aw", "w", "r0", "r1", "b")] + ["m_fair"]}
 MUTANT_DEPTH = 60
 TIMEOUT = 900
-# name: (file, original text, faulty text, property that has to find it, shape, more macros)
+# name: (file, original text, faulty text, property that has to find it, shape, more macros). Two places in one file: two pairs of texts.
 MUTANTS = {
     # rule C1 and the messages between the caches
     "clean_races_wr": ("rvp_dcache", "s1_done = s1_valid_q && !(hit && hit_dirty) && !s1_line_out;", "s1_done = s1_valid_q && !(hit && hit_dirty);", "p_c1", "w1l2", []),
@@ -109,6 +109,16 @@ MUTANTS = {
     "dev_size":       ("rvp_dcache", "4'b0011, 4'b1100: s1_size = 3'd1;", "4'b0011, 4'b1100: s1_size = 3'd2;", "p_dev_aw", "w1l2", []),
     "w_after_aw":     ("rvp_axi_wr", "assign wvalid_o  = w_q;", "assign wvalid_o  = w_q && !aw_q;", "p_x2_w", "w1l2", []),
     "wait_awready":   ("rvp_axi_wr", "assign awvalid_o = aw_q;", "assign awvalid_o = aw_q && awready_i;", "comb", "w1l2", []),
+    # the holes of the first version of these proofs (docs/bugs.md, entry 24): a response without a request, a read twice, an
+    # error reported once only, and a beat or a response that is not taken
+    "extra_rsp_data":  ("rvp_dcache", "s1_done   = beat && s1_valid_q;", "s1_done   = beat && (s1_valid_q || beat_err_i);", "u_mchk.g_assert.a_p4_p5", "w1l2", []),
+    "extra_rsp_fetch": ("rvp_icache", "rsp_valid_o = s1_valid_q && hit;", "rsp_valid_o = (s1_valid_q || inv_rd) && hit;", "u_fchk.g_assert.a_p4_p5", "w1l2", []),
+    "fetch_twice":     ("rvp_icache", "(word_q == s1_addr_q[2 +: OFF_W])) : 1'b1);", "(word_q == s1_addr_q[2 +: OFF_W])) : !inv_cmp_q);", "p_dev_fetch", "w1l2", []),
+    "second_err_lost": ("rvp_axi_wr", "err_q <= bresp_i[1];", "err_q <= bresp_i[1] && !(line_q && line_err_q);", "p_err_back", "w1l2", []),
+    "bready_low":      ("rvp_axi_wr", ("b_q   <= busy_q && bvalid_i;", "assign bready_o  = up_q;"),
+                        ("b_q   <= busy_q && bvalid_i && bready_o;", "assign bready_o  = up_q && !(busy_q && (size_q == 3'd0));"), "p_live_data", "w1l2", []),
+    "rready_low":      ("rvp_axi_rd", ("beat_q <= rvalid_i && up_q;", "assign rready_o = up_q;"),
+                        ("beat_q <= rvalid_i && rready_o;", "assign rready_o = up_q && !(rid_i && rresp_i[1]);"), "p_live_data", "w1l2", []),
     # no deadlock
     "inv_waits":      ("rvp_icache", "assign inv_rd    = inv_valid_i && !inv_cmp_q;", "assign inv_rd    = inv_valid_i && !inv_cmp_q && (state_q != CLEAN);",
                        "p_live_data", "w1l2", []),
@@ -177,9 +187,11 @@ def run(shape, group, mutant=None):
     if mutant:
         module, old, new, _, _, more = MUTANTS[mutant]
         text = (d / f"src/{module}.sv").read_text()
-        if text.count(old) != 1:
-            raise SystemExit(f"cache_props.py: mutant {mutant}: the text to replace occurs {text.count(old)} times")
-        (d / f"src/{module}.sv").write_text(text.replace(old, new))
+        for a, b in [(old, new)] if isinstance(old, str) else zip(old, new):
+            if text.count(a) != 1:
+                raise SystemExit(f"cache_props.py: mutant {mutant}: the text to replace occurs {text.count(a)} times")
+            text = text.replace(a, b)
+        (d / f"src/{module}.sv").write_text(text)
         mode, k, engine = ("paths", 0, "") if mode == "paths" else ("bmc", MUTANT_DEPTH, BMC)
         macros += "".join(f" -D{m}" for m in ["PROPS_ONE_RESET", *more] if m not in macros)
     t = time.time()
@@ -222,7 +234,7 @@ def log_of(shape, group, mutant=None):
 FAILED = re.compile(r"failed assertion \S*?(?:cache_props|core_fair)\.(\S+) at \S+? step (\d+)")
 # How many statements the elaborated design holds: assertions, or covers in the group "cover". The first number is that of
 # shape w1l2; two ways and four words add as many in every group, but for four about the second way in "data".
-COUNTS = {"bus": 135, "coh": 141, "err": 145, "data": 167, "live": 144}
+COUNTS = {"bus": 137, "coh": 143, "err": 149, "data": 169, "live": 146}
 MORE = {"w1l2": 0, "w2l2": 9, "w1l4": 6, "w2l4": 15}
 ONCE = {"fair": 6, "comb": 31, "cover": 29, "new_load": 1, "new_fetch": 1, "retry": 1, "slow_data": 1, "slow_fetch": 1}
 

@@ -54,9 +54,9 @@ module bus_checker #(
       a_p2_valid:   assert (!held_q || req_valid_i);
       a_p2_payload: assert (!held_q || (req_payload_i == payload_q));
       // Counted after this cycle: a request may be transferred in the cycle the previous
-      // response arrives.
-      a_max_out:    assert ((out_q + {7'b0, req_valid_i && req_ready_i} - {7'b0, rsp_valid_i})
-                            <= 8'(MAX_OUT));
+      // response arrives. Written without a subtraction: 0 - 1 would break this rule of the core
+      // because of a response without a request, which is a fault of the slave (a_p4_p5).
+      a_max_out:    assert ((out_q + {7'b0, req_valid_i && req_ready_i}) <= (8'(MAX_OUT) + {7'b0, rsp_valid_i}));
     end else begin
       a_p8_reset:   assert (!req_valid_i);
     end
