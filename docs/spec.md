@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Revision | 1.21 (1.0 approved; section 16 lists what changed since) |
-| Date | 2026-12-28 |
+| Revision | 1.22 (1.0 approved; section 16 lists what changed since) |
+| Date | 2026-12-29 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
@@ -2284,7 +2284,7 @@ flow/       full/ (LibreLane configuration, SDC, pin order), tiny/ (exported as 
 fpga/       the FULL macro on an Artix-7 with block RAM and a serial port (fpga/README.md)
 scripts/    setup.sh, versions.env, environment wrappers, self-test, result collection
 results/    every number the README quotes, with the command that produced it
-PROGRESS.md where the work stands, for resuming in a new session
+PROGRESS.md where the work stands, for whoever continues it
 Makefile
 ```
 
@@ -2295,7 +2295,7 @@ Makefile
 | `make quick` | The subset of `make test` that finishes in a few minutes |
 | `make freertos` | Runs FreeRTOS on FULL and regenerates `results/freertos/` (`docs/freertos.md`) |
 | `make fpga` | Regenerates `results/fpga/`; needs Vivado (`fpga/README.md`) |
-| `make reproduce` | Regenerates every number in `results/` except `results/fpga/`, and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |
+| `make reproduce` | Regenerates every number in `results/` except those that need Vivado (`results/fpga/` and `results/cache/fpga.txt`), and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |
 
 Build output, formal work directories and place-and-route runs are written outside the
 repository (`scripts/paths.sh`), because the repository sits on a synchronised Windows folder.
@@ -2396,6 +2396,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.19 | 2026-12-27 | After the project was finished: `rvp_full_top` on an FPGA. No change to the design. Section 13 names the new folder `fpga/`; its README describes the system around the macro. |
 | 1.20 | 2026-12-28 | The table of commands in section 13 names `make fpga` and says that `make reproduce` leaves `results/fpga/` out. No change to the design. |
 | 1.21 | 2026-12-28 | FreeRTOS runs on `rvp_full_top` in simulation. Section 13 names its programs, its document and `make freertos`. No change to the design. |
+| 1.22 | 2026-12-29 | Section 13: `make reproduce` leaves out `results/cache/fpga.txt` as well, which needs Vivado; the line on `PROGRESS.md` is reworded. No change to the design. |
 
 ## 17. References
 

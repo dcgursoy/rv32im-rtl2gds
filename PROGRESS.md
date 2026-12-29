@@ -1,7 +1,6 @@
 # Progress
 
-This file is the hand-over note. A new session should be able to continue from it without
-reading the conversation that produced the work so far.
+This file is the hand-over note. Whoever continues the work should find here what they need.
 
 ## Where the work stands
 
@@ -18,7 +17,7 @@ reading the conversation that produced the work so far.
 | M7 TINY GDS | **Done.** With the final RTL and two fetch entries on 6x2 tiles the layout passes every build step of the shuttle and the project's stricter signoff at 25 MHz; RTL, netlist and netlist with the delays of wires and cells have the same outputs in every cycle of the firmware test. An independent review of the bridge found one major gap; it is fixed (`docs/bugs.md`, entry 12), and the results are recorded again on the new RTL (the comparison layouts of FULL, which does not contain the bridge, keep the older id). Nothing was submitted. | `docs/tiny.md`, `docs/bridge.md`, `results/tiny/` |
 | After the end: the FPGA system | **Built and simulated, not run on a board** (there is none yet). 107.5 MHz on the Arty A7-35T; self-test, 13 seeded faults, CoreMark over the serial line, and the routed netlist with its delays. Next with a board: "On a board" in `fpga/README.md`. | `fpga/README.md`, `results/fpga/` |
 | After the end: FreeRTOS | **Done, in simulation.** V11.3.3 with its official port on the unchanged `rvp_full_top`: a kernel test of the project and 24 standard test modules in lockstep with Spike, 33 seeded faults, and the kernel test on the FPGA system at 107.5 MHz. | `docs/freertos.md`, `results/freertos/` |
-| After the end: caches | **Done, in simulation and as an FPGA build out of context.** Two caches and one AXI4 port around the unchanged core, proven by induction in four small shapes, 69 seeded faults, CoreMark 7.4 times faster than without them when memory is 20 cycles away, 102.5 MHz on the Artix-7 (timing analysis). Not part of a layout or of the FPGA system. | `docs/cache.md`, `results/cache/` |
+| After the end: caches | **Done, in simulation and as an FPGA build out of context.** Two caches and one AXI4 port around the unchanged core, proven by induction in four small shapes, 100 seeded faults in simulation and 27 in the proofs, CoreMark 7.4 times faster than without them when memory is 20 cycles away, 102.5 MHz on the Artix-7 (timing analysis). Not part of a layout or of the FPGA system. | `docs/cache.md`, `results/cache/` |
 | M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
 
 **The project is finished (2026-12-27): every milestone of spec section 12 is done, with one exit criterion of M6 not met as it is worded** (two
@@ -206,7 +205,8 @@ random programs through the models without finding an architectural error. What 
 
 - Commit after each passing step. Keep this file current.
 - One command runs all tests (`make test`), one reproduces every reported number
-  (`make reproduce`), except those of the FPGA system, which need Vivado (`make fpga`).
+  (`make reproduce`), except those of the FPGA system (`make fpga`)
+  and `results/cache/fpga.txt` (`scripts/cache.sh fpga --save`), which need Vivado.
 - Never weaken, skip or delete a failing test, and never waive a violation, to get a pass.
   Report it instead.
 - Every real bug goes into `docs/bugs.md` with symptom, root cause, fix and the test that
@@ -261,3 +261,6 @@ random programs through the models without finding an architectural error. What 
 - 2026-12-28: instruction and data cache with one AXI4 port. Two independent reviewers found two bugs in the handling of failed write-backs (bugs 20 and 21), and why the
   tests had not (bug 22). The seeded faults of the caches then showed that the protocol checker of all test benches had never looked at the reset of the memories (bug 23). `tb/` changed for that, and
   every test bench that uses the checker ran again.
+- 2026-12-28 and 29: a final review of the caches by five readers, then two more rounds against the corrected checks. No bug in the RTL. The proofs could not see four kinds of faults, and a case of one of them after the first correction (bug 24), the simulations missed short addresses, a wrong error
+  pin, slow caches and forgetful ones (bug 25), and a test run could use the simulator of another RTL (bug 26). The benches have memory above the first 4 MiB now, resets in the middle of traffic, four more rules for the inside of the caches and an exact
+  comparison of cycles. Proofs, seeded faults and speed are recorded again; every cycle count is the same as before.

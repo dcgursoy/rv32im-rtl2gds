@@ -36,7 +36,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
 | FreeRTOS V11.3.3, simulated | runs on the unchanged core: 24 of its standard test modules at once and a kernel test of this project, in lockstep with Spike; a task switch takes 231 cycles | [`freertos/`](results/freertos) |
-| CoreMark with memory 20 cycles away, simulated | 2.38 per MHz with two 4 KiB caches and an AXI4 port around the unchanged core, 7.4 times faster than without them | [`cache/speed.txt`](results/cache/speed.txt) |
+| CoreMark with memory 20 cycles away, simulated | 2.38 per MHz with tuned options and two 4 KiB caches and an AXI4 port around the unchanged core, 7.4 times faster than without them | [`cache/speed.txt`](results/cache/speed.txt) |
 | FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
 The benchmarks are simulated, where nothing else is said with a memory that answers in one cycle.
@@ -68,7 +68,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 - **An operating system.** FreeRTOS with its official port, both unmodified: 221.9 million instructions compared with Spike in ten runs with different tick lengths and memory timings, no difference.
   Of 33 faults put into the port, the core and the timer, the kernel test notices 23 on its own ([docs/freertos.md](docs/freertos.md)).
 - **Caches.** The bus rules, the coherence of code and data, and the values of loads and fetches are proven by induction for small caches; the default size is simulated in lockstep
-  with Spike. 20 faults are all found by the proofs. Of 69 the simulations find 64, and the other five cannot change a result ([docs/cache.md](docs/cache.md), section 8).
+  with Spike. 27 faults are all found by the proofs. Of 100 the checks of the simulations find 97, one of them only because the test bench does not build with it, and the other three change nothing that the caches do ([docs/cache.md](docs/cache.md), section 8).
 - **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
   in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
 - **The netlist** of FULL is proven equivalent to the RTL and simulated, that of TINY simulated, both with the pins of the RTL in every cycle when
@@ -77,8 +77,8 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 - **Reviews.** Readers with the specification and the RTL only, for each step of the core and for the timing changes. They found no
   blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a mode of the flash that
   its start-up did not end; the bridge was changed and reviewed again.
-- **Bugs.** [docs/bugs.md](docs/bugs.md) lists twenty-three: six in the RTL (trace port, parameter checks, two in the serial-memory
-  bridge, two in the data cache), nine in the verification itself, eight in scripts and the layout flow.
+- **Bugs.** [docs/bugs.md](docs/bugs.md) lists twenty-six: six in the RTL (trace port, parameter checks, two in the serial-memory
+  bridge, two in the data cache), eleven in the verification itself, nine in scripts and the layout flow.
 
 **Limitations.**
 
@@ -114,17 +114,18 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 
 ## Running it
 
-Everything except `make fpga` runs on Ubuntu 24.04 (also under WSL2) with the versions pinned in
+Everything except `make fpga` and `scripts/cache.sh fpga` runs on Ubuntu 24.04 (also under WSL2) with the versions pinned in
 [scripts/versions.env](scripts/versions.env): Verilator, Icarus Verilog, SBY with Yosys, riscv-formal,
 Spike, Sail, the RISC-V architecture tests, GCC 15.2, LibreLane with OpenROAD, Magic, Netgen and KLayout.
-`make fpga` also needs Vivado 2025.2.1, which `setup.sh` does not install; it runs on Windows here.
+These two also need Vivado 2025.2.1, which `setup.sh` does not install; it runs on Windows here.
 
 ```sh
 bash scripts/setup.sh      # the tools, about an hour and 12 GB
 make quick                 # lint, unit, directed and random tests, properties
 make test                  # every test of the RTL, coverage, formal and a synthesis run; a few hours
-make reproduce             # every number under results/ but results/fpga/; takes days on one machine because of the layouts
+make reproduce             # every number under results/ but results/fpga/ and results/cache/fpga.txt; takes days on one machine because of the layouts
 make fpga                  # results/fpga/; needs Vivado (fpga/README.md) and takes about ten hours
+bash scripts/cache.sh fpga --save    # results/cache/fpga.txt; needs Vivado too
 ```
 
 Long runs that are independent of each other can also go to hosted runners, one each:

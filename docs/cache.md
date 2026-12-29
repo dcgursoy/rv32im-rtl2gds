@@ -29,7 +29,7 @@ new files are in `cache/`.
 | Organisation | separate instruction and data cache, each direct mapped or 2-way, least recently used | `I_WAYS`, `D_WAYS`: 1, 2 |
 | Size | sets x ways x line; the default is 64 x 2 x 32 bytes = 4 KiB each | `I_SETS`, `D_SETS`: a power of two from 2 |
 | Line | 4, 8 or 16 words (2 as well, for the proofs) | `LINE_WORDS` |
-| Hit | answers in the cycle after the request, one access per cycle, no wait state; only the first store to a clean line waits two cycles | |
+| Hit | answers in the cycle after the request, one access per cycle, no wait state; only the first store to a clean line is answered two cycles later, and an access directly behind it starts three cycles later | |
 | Writes | write-back, write-allocate, one dirty bit per line | |
 | Misses | one at a time per cache; the word the core waits for comes first (WRAP burst) | |
 | Bus | one AXI4 manager port, 32 bits of data, 32 of address, one ID bit | |
@@ -38,7 +38,8 @@ new files are in `cache/`.
 The address decides whether an access may be cached. Addresses with bit 31 set are cached. All
 others go to the bus one by one. Loads and stores there reach the bus in program order, each exactly
 once, with exactly the bytes the instruction asked for: that half is for devices, and for memory that
-software shares with a device.
+software shares with a device. The 64 KiB at `TIMER_BASE` (0x0200_0000 by default) are an exception: loads and stores there are answered by the timer inside
+`rvp_full_top` ([spec.md](spec.md) section 4.8) and reach neither a cache nor the bus. Fetches do.
 
 Two things for whoever connects the bus:
 
@@ -76,6 +77,9 @@ Transactions:
 
 AXI does not order reads against writes. Where the order matters, a cache waits for the write
 response before it sends the read address (section 5).
+
+One thing departs from the text of AXI4: a manager must not read ahead from Device memory, and an uncached fetch carries that attribute although it is speculative.
+The attribute keeps such a fetch from being merged or cached on the way. The limit in section 1 on code next to registers is there for this reason.
 
 ## 3. Errors
 
@@ -193,38 +197,41 @@ with reset; tags and data are memories without.
 
 ## 8. How it is checked
 
-`make cache` runs everything in this section, `make cache-quick` a short form of it on every push.
+`make cache` runs everything in this section but two things: the faults put into the RTL for the simulations (`make cache-faults`, about an hour) and the list of combinational paths
+(`make paths`). `make cache-quick` is a short form and runs on every push.
 
 | Check | What it does |
 |---|---|
 | Lint | Verilator with all warnings in six shapes (sizes, one or two ways, lines of 2 to 16 words) and three builds, Icarus Verilog in the same shapes; six illegal shapes that must be refused |
-| Caches alone | Random fetches, loads and stores on `rvp_cache_sys` (`cache/tb/cache_tb.sv`), dense in a few addresses so that lines leave the caches all the time. Every load is compared with a model of memory, every fetch with the values that its word had between the request and the answer. |
-| Programs | riscv-tests, the directed tests and compiled programs on `rvp_cached_top` (`cache/tb/tb_cached.sv`), every instruction compared with Spike |
-| Random programs | The generator of [verification.md](verification.md) with interrupts and with programs that change their own code, in every shape and with three bus timings |
+| Caches alone | Random fetches, loads and stores on `rvp_cache_sys` (`cache/tb/cache_tb.sv`), dense in a few addresses so that lines leave the caches all the time. Copies of these lines that differ in one address bit have memory of their own. Now and then the reset comes back at any moment. Every load is compared with a model of memory, every fetch with the values that its word had between the request and the answer. |
+| Programs | riscv-tests, the directed tests and compiled programs on `rvp_cached_top` (`cache/tb/tb_cached.sv`), every instruction compared with Spike. Three tests of CSRs in which the specification differs from Spike by design run without it and check themselves. |
+| Random programs | The generator of [verification.md](verification.md) with interrupts and with programs that change their own code, in every shape and with three bus timings. One more run in each shape has its first dirty line refused by memory, and the pin `wb_err_o` has to say so. |
+| Cycles and parameters | Two programs have to take exactly the cycles recorded in [speed.txt](../results/cache/speed.txt). The top module without parameters has the default shape, and the timer test runs with another `RESET_PC` and `TIMER_BASE`. |
 | Proofs | `scripts/cache_props.py`: the properties below, by induction, on `rvp_cache_sys` in small shapes |
 
-Four checkers run with all of them:
+Four checkers run with all the simulations; the first and the third are in the proofs as well:
 
 - `cache/tb/axi_checker.sv` has the bus rules X1 and X3 to X6 as assertions.
 - `cache/tb/once_checker.sv` compares the bus with what the core asked for: every uncached access exactly
   once, with its own address, size, lanes and data, and no single beat for a cached one.
 - `tb/bus_checker.sv` checks the core side, as in the tests of the core.
 - `cache/tb/cache_monitor.svh` looks into the caches: rule C1 for every line, clean lines equal to memory, no line
-  in two ways, and the right way replaced. It looks at all lines in every cycle when the caches run alone and in the
+  in two ways, and the right way replaced. A line may leave a cache only as the victim or by an inv, and one that has come in has to stay. Every answer has to come in the cycle that sections 1, 5 and 6 promise, nothing may
+  wait without a reason, and inv and clean may come only for a request that waits. It looks at all lines in every cycle when the caches run alone and in the
   programs on the small caches, in every 11th cycle of the random programs, every 50th of the other programs, every 997th of the
   long ones, and once at the end. It also counts 30 situations that are easy to miss, such as an inv in the
-  cycle of the last beat of the same line; the run on the caches alone fails if one of them never happened.
+  cycle of the last beat of the same line; the run on the caches alone fails if one of them never happened in one of the shapes.
 
 When a program ends, memory and the dirty lines together must hold exactly what the program stored.
 
 The model of the bus memory (`cache/tb/axi_mem.sv`) has a fixed latency or a random one. The random one
-mixes the beats of both IDs, stalls every channel on its own, samples read data late or early, and answers
+mixes the beats of both IDs, writes a burst beat by beat or as a whole with the response, stalls every channel on its own, samples read data late or early, and answers
 good accesses with `OKAY` or `EXOKAY` (X7). For stretches of time its readies wait for the valids, that of the write address
-also for the write data, so a cache that breaks X2 stops for ever. `scripts/comb_paths.py` lists every combinational
+also for the write data, so a cache whose valid waits for one of these readies stops for ever. That a read address does not wait for the write address, and write data not for theirs, is a rule of the monitor. `scripts/comb_paths.py` lists every combinational
 path of the synthesised netlist from an input to an output: the caches have none.
 
 In some runs on the caches alone the memory refuses one line in sixteen. What each fetch has to get then follows from
-the bus and from what the fetch waits for, not from the answer of the data cache.
+the bus and from what the fetch waits for, not from the answer of the data cache, and `wb_err_o` is compared with the bus in every cycle.
 
 **What is proven.** The requests of the core and the answers of the bus are free, as long as they keep the rules of
 their protocols. Both caches have two sets, with one or two ways and lines of two or four words. In each of these
@@ -234,7 +241,7 @@ four shapes the following holds without a limit on the depth ([props.txt](../res
   reset. Every uncached access reaches the bus exactly once and unchanged.
 - Rule C1 for any line, and no line in two ways.
 - For any word: a load without an error returns the last store, byte by byte. A fetch without an error returns a value that the word had
-  between request and answer, and the last stored one if no store came after the request. That is what FENCE.I needs.
+  between request and answer, and the last stored one if no store to the word was waiting for its answer at the request or came after it. That is what FENCE.I needs.
 - The error of a load or store is exactly the one of its beat, line or response. A fetch that waits for the write of its line
   gets the error if the write fails.
 - Every request is answered. If an address or write data wait for at most one cycle, and a read beat or a write response for at most two,
@@ -244,11 +251,11 @@ four shapes the following holds without a limit on the depth ([props.txt](../res
 What the proofs do not show: the default shape, with its 64 sets and lines of 8 words, is only simulated. The proof of the values has one reset at the start,
 the others allow a reset at any time. About the words of a victim that memory refused nothing is claimed.
 
-**Can the checks fail?** 20 faults put into the RTL are all found by the property meant for them
-([props_mutants.txt](../results/cache/props_mutants.txt)). 69 faults were given to the simulations
-([faults.txt](../results/cache/faults.txt)): 64 are found, 60 of them already by the caches alone. Of the other five, three change nothing that
-the caches do, and two only cost time. In both campaigns the two real bugs of the data cache are among the faults
-([bugs.md](bugs.md), entries 20 and 21).
+**Can the checks fail?** 27 faults put into the RTL are all found by the property meant for them
+([props_mutants.txt](../results/cache/props_mutants.txt)). 100 faults were given to the simulations
+([faults.txt](../results/cache/faults.txt)): 97 are found, 90 of them already by the caches alone and 2 only by the runs for cycles and parameters. One of them, a data cache with the wrong number of ways, is found only because the testbench does not build with it.
+The other three change nothing that the caches do. In both campaigns the two real bugs of the data cache are among the faults ([bugs.md](bugs.md), entries 20 and 21).
+37 of the faults go back to reviewers who looked for what the checks do not see (entries 24 and 25).
 
 ## 9. What it brings and what it costs
 

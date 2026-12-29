@@ -351,7 +351,7 @@ another task than the one that was interrupted.
 ### 23. What happens with a memory that is not as fast as the core?
 
 Without caches the core stands still: at a latency of 20 cycles CoreMark takes 7.8 times as long as with a one-cycle memory. So there is a version with an instruction and a data cache of
-4 KiB each and one AXI4 port ([cache.md](cache.md)). The core itself is unchanged. With the caches the same run is 7.4 times faster than without, and 5.5 % slower than with the one-cycle memory.
+4 KiB each and one AXI4 port ([cache.md](cache.md)). The core itself is unchanged. With the caches the same run is 7.4 times faster than without, and 5.5 % slower than with the one-cycle memory. All of these are simulated.
 
 - **Coherence without a signal.** The core has no output that says "FENCE.I". So the caches keep one rule by themselves: a line that is valid in the instruction cache is
   never dirty in the data cache. Two messages are enough. Before a store makes a line dirty the instruction cache drops it, and before the instruction cache reads a line from memory the data cache
@@ -361,11 +361,13 @@ Without caches the core stands still: at a latency of 20 cycles CoreMark takes 7
 - **Order of the words.** A miss reads the word that was asked for first, as a wrapping burst, and the core goes on with it while the rest of the line arrives.
 - **The bug I would tell.** The data cache marked a line as clean when it sent it, not when memory had confirmed it. If memory refused the write, the next fetch got the old code
   without an error. My own test had a case for refused writes and passed, because the simulated memory reported an error and stored the data all the same, and
-  because the expected error was read from the design. A reader who had only the document found it. Now the memory really refuses, and what has to happen is derived from the bus.
+  because the expected error was read from the design. Two independent reviewers found it. They started from what the document promises, each with a program of their own. Now the memory really refuses, and what has to happen is derived from the bus.
 - **How I know.** The rules of the bus, the coherence rule and the values of loads and fetches are proven by induction for small caches, two sets and lines of two or four words. The
-  default size is only simulated. 69 faults were put into the caches: the tests find 64, and the other five cannot change a result.
-- **What it costs.** On the Artix-7 the caches take 1,772 lookup tables, more than half of what the core takes, and six small block RAMs. The clock is 102.5 MHz, against 107.5 for the system
-  without them. With one-cycle memory they only cost.
+  default size is only simulated. 100 faults were put into the caches: the checks find 97, one of them only because the test bench does not build with it, and the other three change nothing that the caches do.
+- **What the last review found.** No bug in the design, but four holes in my proofs. Two were assumptions that a wrong output of the cache could make false. A solver drops the traces in which
+  an assumption does not hold, so the trace that showed the fault was dropped too. An assumption may only speak of what the other side drives ([bugs.md](bugs.md), entry 24).
+- **What it costs.** On the Artix-7 the caches take 1,772 lookup tables, more than half of what the core takes, and six small block RAMs. Vivado's timing analysis gives 102.5 MHz for the macro with the caches alone, not on a board and not as part of a system. The complete FPGA system
+  without them reaches 107.5 in the same analysis. With one-cycle memory they only cost.
 
 ## Numbers to know
 
@@ -378,13 +380,13 @@ Without caches the core stands still: at a latency of 20 cycles CoreMark takes 7
 | Dhrystone | 1.21 and 1.23 DMIPS/MHz |
 | Timing changes | 22.28 to 17.70 ns in the 17 ns set, 19.23 to 15.94 in the 16 ns set (medians of five layouts), at the same number of cycles. After the multiplier alone it was 18.40 and 16.45 |
 | FPGA (Arty A7-35T), not run on a board | 107.5 MHz after place and route in Vivado, 110 MHz misses by 0.006 ns; 3,497 LUTs, 2,182 flops, 32 block RAMs with memory and serial port; CoreMark 254.7 iterations per second, simulated |
-| Caches, 4 KiB each, simulated | CoreMark at a latency of 20: 2.38 per MHz, 7.4 times faster than without; 0.98 times with one-cycle memory. 102.5 MHz on the Artix-7, out of context |
+| Caches, 4 KiB each, simulated | CoreMark at a latency of 20: 2.38 per MHz with tuned options (2.51 without caches on a one-cycle memory), 7.4 times faster than without; 0.98 times with one-cycle memory. 102.5 MHz on the Artix-7, out of context |
 | FreeRTOS V11.3.3, simulated | task switch 231 cycles, tick to the woken task 415 to 423, both with a one-cycle memory; 221.9 million instructions in lockstep |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
 | Lockstep with Spike | 34 million instructions over all configurations, FreeRTOS not counted; no difference left |
 | riscv-formal | 191 bounded checks over three configurations, 69 of them on RV32IM, all pass |
 | Seeded faults | 65 for the properties, all found; 19 of them for each other layer on its own, none missed by all |
 
-The benchmark figures are from simulation with a one-cycle memory. They are not certified by EEMBC and not
+The benchmark figures are from simulation with a one-cycle memory, except in the row of the caches. They are not certified by EEMBC and not
 measured on silicon. CoreMark at a clock frequency is a simulated number times one from timing analysis, and
 has to be quoted as that.
