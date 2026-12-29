@@ -1,6 +1,6 @@
 # Written by scripts/freertos.py. The kernel test and FreeRTOS's standard test tasks on rvp_full_top, every instruction compared with Spike.
 # FreeRTOS V11.3.3, commit 89592801dd8b, test tasks of the distribution, commit 152cf36d6775; GCC flags -O2. Simulated, not measured on a board.
-# git ids of the sources: rtl daa8cb2881b1, tb 18d7ccfc1c61, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9
+# git ids of the sources: rtl daa8cb2881b1, tb 835694abaab1, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9
 kernel_test:
   zero                10000 cycles in a tick: passed, 19056510 cycles, 11509254 instructions, 2081 interrupts, 7944 exceptions
   zero, short tick     2000 cycles in a tick: passed, 7478937 cycles, 5194593 instructions, 4063 interrupts, 8668 exceptions

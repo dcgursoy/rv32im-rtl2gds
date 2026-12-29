@@ -1,6 +1,6 @@
 # Written by scripts/freertos.py. The kernel test with one fault at a time, first on its own, then with the lockstep checker, the assertions and the test bench's check of the interrupt latency.
 # FreeRTOS V11.3.3, commit 89592801dd8b, test tasks of the distribution, commit 152cf36d6775; GCC flags -O2. Simulated, not measured on a board.
-# git ids of the sources: rtl daa8cb2881b1, tb 18d7ccfc1c61, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9, scripts/props.py b984a94c5437, results/formal/props_mutants.txt 6842d61b2b59
+# git ids of the sources: rtl daa8cb2881b1, tb 835694abaab1, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9, scripts/props.py b984a94c5437, results/formal/props_mutants.txt 6842d61b2b59
   software  register_not_saved       noticed by the program: check 3 FAILED
   software  register_not_restored    noticed by the program: check 3 FAILED
   software  nesting_not_restored     noticed by the program: check 13 FAILED

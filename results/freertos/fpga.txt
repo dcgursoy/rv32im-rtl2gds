@@ -1,6 +1,6 @@
 # Written by scripts/freertos.py. The kernel test on the FPGA system at 107.5 MHz, in Verilator, with a tick of 1 ms; read from the serial line.
 # FreeRTOS V11.3.3, commit 89592801dd8b, test tasks of the distribution, commit 152cf36d6775; GCC flags -O2. Simulated, not measured on a board.
-# git ids of the sources: rtl daa8cb2881b1, tb 18d7ccfc1c61, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9, fpga/rtl f3b4a607d387, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0
+# git ids of the sources: rtl daa8cb2881b1, tb 835694abaab1, sw/freertos d9e52fac9f58, sw/bench cfa62710e71b, scripts/freertos.py d5edf345831a, scripts/versions.env 0cb7b68a3df9, fpga/rtl f3b4a607d387, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0
 FreeRTOS V11.3.3 on rvp, 107500000 Hz, 107500 cycles in a tick
 switch by a task itself, to the next task: 231 to 231 cycles
 semaphore, from the call to the task it wakes: 436 to 436 cycles
