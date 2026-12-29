@@ -312,5 +312,6 @@ are recorded in the changelog at the end of `docs/spec.md`.
   before it a simulated flop has not seen its reset yet.
 - **Caught by:** the seeded faults of the caches (`dc_ready_in_reset`), then confirmed on a small example, on which the tools disagree.
 - **Why it escaped:** the faults of [verification.md](verification.md) section 6 are faults of the core. None was in a memory.
-- **Recorded results:** the proofs are not affected, because Yosys read the checker as it was meant. The simulations of the core, of the TINY system, of the FPGA system and of the caches
+- **Recorded results:** the proofs are not affected: Yosys makes the same logic from the old and the new checker, and the 49 property runs of the
+  core pass again with the new one. The simulations of the core, of the TINY system, of the FPGA system and of the caches
   pass with the check, so it had hidden nothing.
