@@ -122,7 +122,7 @@ def newest(paths):
 
 
 def build_sim(sim, config, rvfi=True):
-    """Returns the path of the simulator, building it if a source is newer. Without the trace
+    """Returns the path of the simulator, building it if a source is another one than at the last build. Without the trace
     port there is no lockstep checker and no hazard cover module."""
     out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
     exe = out / ("sim" if sim == "verilator" else "sim.vvp")
@@ -130,7 +130,9 @@ def build_sim(sim, config, rvfi=True):
     files = [RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)] + [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
     deps = files + [REPO / "tb" / f for f in ([] if system else TB_VERILATOR) + (TB_COVERAGE if COVERAGE else [])]
     deps += [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
-    if exe.exists() and exe.stat().st_mtime > newest(deps):
+    # Compared by content, because RVP_RTL_DIR can name a copy that is older than the last build.
+    same = lambda f: (out / "src" / f.name).exists() and (out / "src" / f.name).read_bytes() == f.read_bytes()
+    if exe.exists() and exe.stat().st_mtime > deps[-1].stat().st_mtime and all(same(f) for f in deps[:-1]):
         return exe
     # The sources are copied next to the build: make cannot handle a space in a path.
     shutil.rmtree(out, ignore_errors=True)
