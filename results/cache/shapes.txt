@@ -1,0 +1,14 @@
+# Written by scripts/cache.py. The programs of speed.txt with other shapes of the caches, at a latency of 20.
+# Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.
+# Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 0026687e23cb
+Each cache has the size given. Cycles, and misses per 1000 instructions of the instruction and of the data cache.
+
+                                          coremark                 dhrystone                     qsort                     rsort                    memcpy
+1 KiB, 2 ways, 32 bytes      1440965   9.49   1.23      774250 106.12   8.70      246489   0.30  12.26      722860   1.12  87.44       90178   1.18  84.63
+2 KiB, 2 ways, 32 bytes      1307157   4.34   0.54      512450  60.36   0.07      235331   0.28   9.70      577435   0.42  63.56       90178   1.18  84.63
+4 KiB, 1 way, 32 bytes       1298609   4.05   0.49      233400   0.31   0.07      339053   0.28  32.86      623334   0.40  73.47       90244   1.18  84.63
+4 KiB, 2 ways, 16 bytes      1302700   4.91   0.08      234300   0.57   0.06      253399   0.54  15.49      501818   0.77  60.73      138571   2.32 168.87
+4 KiB, 2 ways, 32 bytes      1260923   2.83   0.04      233150   0.30   0.03      226906   0.28   7.76      474113   0.40  47.02       90244   1.18  84.63
+4 KiB, 2 ways, 64 bytes      1241423   1.72   0.02      232700   0.17   0.02      214251   0.14   3.95      521842   0.21  40.47       66025   0.59  42.44
+8 KiB, 2 ways, 32 bytes      1217170   0.93   0.04      233050   0.29   0.03      212151   0.28   4.51      350904   0.40  26.70       90244   1.18  84.63

@@ -323,6 +323,11 @@ The same firmware is the test of the Tiny Tapeout project, on the RTL and on its
 FreeRTOS with its official port runs on `rvp_full_top` in lockstep with Spike: a kernel test of this project and 24 modules of the standard test tasks. What they
 check, the 33 faults that the kernel test was tried on, and the limits of both are in [freertos.md](freertos.md). `make freertos-quick` is part of CI.
 
+### 5.8 The caches
+
+The instruction and data cache with their AXI4 port ([cache.md](cache.md)) are tested alone with random traffic and around the core in lockstep with Spike. Section 8 of
+that document says what runs and what each checker looks at. `make cache-quick` is part of CI.
+
 ## 6. Seeded faults: can the tests find a bug?
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on

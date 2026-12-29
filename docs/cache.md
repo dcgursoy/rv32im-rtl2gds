@@ -93,8 +93,8 @@ response before it sends the read address (section 5).
   also if the write failed before the data cache came to the clean. A line that was written because of a
   clean stays in the data cache and stays dirty, so nothing is lost: every later fetch of the line tries the write
   again and gets the error again until it succeeds.
-- A victim whose write fails is lost, because its place has been given to another line. Loads and fetches
-  that ask for it afterwards get what memory holds, without an error. `wb_err_o` is the only sign, so a
+- A victim whose write fails is lost, because its place has been given to another line. A load or store that waits for
+  its write to end, and every access that comes afterwards, gets what memory holds, without an error. `wb_err_o` is the only sign, so a
   system has to treat it as fatal, for example with a reset.
 - An uncached store waits for its response and is precise.
 
@@ -225,6 +225,33 @@ path of the synthesised netlist from an input to an output: the caches have none
 In some runs on the caches alone the memory refuses one line in sixteen. What each fetch has to get then follows from
 the bus and from what the fetch waits for, not from the answer of the data cache.
 
-## 9. What it costs
+## 9. What it brings and what it costs
 
-To be measured.
+`make cache-bench` measures this section again and writes [speed.txt](../results/cache/speed.txt) and
+[shapes.txt](../results/cache/shapes.txt). Everything is simulated.
+
+The comparison is with the core alone on a slow memory, and it favours the core alone: each of its two
+ports has a memory of its own that takes a new request in every cycle and has no bus in front of it. The
+latency is the number of cycles from the address on the bus to the first word. The caches are the default
+ones, 4 KiB each, and start empty.
+
+| CoreMark, tuned options | latency 1 | 5 | 10 | 20 | 50 | 100 |
+|---|---|---|---|---|---|---|
+| Without caches, million cycles | 1.19 | 2.85 | 5.00 | 9.28 | 22.13 | 43.55 |
+| With caches | 1.21 | 1.22 | 1.24 | 1.26 | 1.33 | 1.45 |
+| Faster by | 0.98 | 2.32 | 4.04 | 7.36 | 16.6 | 29.9 |
+| CoreMark/MHz with caches | 2.47 | 2.45 | 2.43 | 2.38 | 2.25 | 2.06 |
+
+- **With a memory that answers in one cycle the caches only cost.** CoreMark loses 1.7 %, and `memcpy`,
+  which touches every word once or twice, takes twice as long. The caches are for memories from about five cycles on.
+- **They do not help every program alike.** At a latency of 20 Dhrystone is within 0.7 % of one-cycle memory, because
+  all of it fits. `rsort` works on more data than the cache holds, misses 47 times in 1,000 instructions, and
+  takes 2.4 times as long as with one-cycle memory, still 3.8 times faster than without caches.
+- **Where the cycles go.** In CoreMark a fetch waits in 5.2 % of the cycles at a latency of 20, data in 0.1 %. The clean
+  request before each instruction miss, the price of the coherence rule, costs 0.4 % of the cycles.
+- **What was left out.** A request that waits for the rest of a line whose first word has already been delivered costs 11.7 %
+  of the cycles in `memcpy`, 4.2 % in `rsort` and nothing that shows in CoreMark. That is the most that
+  serving loads from a line under way could bring, and it was not worth another case in the data cache.
+- **Shape.** Doubling both caches to 8 KiB takes 3.5 % off CoreMark. One way instead of two costs 3 % on CoreMark and
+  49 % on `qsort`, where two streams fall on the same line numbers. Lines of 64 bytes are
+  better than 32 for most programs, but `rsort`, which writes to many places in turn, gets 10 % slower.

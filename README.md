@@ -36,9 +36,10 @@ A file names the RTL it belongs to, or a file next to it does.
 | Clock gained by changes to the RTL | 21 % asked for 16 ns, 26 % asked for 17 ns, medians of five layouts, at the same number of cycles | [`full/improvements.md`](results/full/improvements.md) |
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
 | FreeRTOS V11.3.3, simulated | runs on the unchanged core: 24 of its standard test modules at once and a kernel test of this project, in lockstep with Spike; a task switch takes 231 cycles | [`freertos/`](results/freertos) |
+| CoreMark with memory 20 cycles away, simulated | 2.38 per MHz with two 4 KiB caches and an AXI4 port around the unchanged core, 7.4 times faster than without them | [`cache/speed.txt`](results/cache/speed.txt) |
 | FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
-The benchmarks are simulated with a memory that answers in one cycle.
+The benchmarks are simulated, where nothing else is said with a memory that answers in one cycle.
 
 **The clock.** The frequency of FULL is post-route, at the slowest of nine corners (slow transistors, 1.60 V,
 100 °C, largest wire capacitance), with 0.25 ns of clock uncertainty and 5 % derating.
@@ -89,7 +90,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
   statements are proven without a bound, and under which assumptions on the memories.
 - The flow does not check metal density or maximum wire length of a macro. IR drop is estimated without
   activity. There is no noise analysis and no scan chain. The netlist of TINY is simulated, not proven, against its RTL.
-- No caches, no branch prediction, no compressed instructions, no user mode, no debug module.
+- The caches exist in simulation and as an FPGA build for size and timing, not in a layout. No branch prediction, no compressed instructions, no user mode, no debug module.
 
 ## Where to look
 
@@ -104,6 +105,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 | [docs/tiny.md](docs/tiny.md), [docs/bridge.md](docs/bridge.md) | The TINY layout and its serial-memory bridge |
 | [fpga/](fpga) | The FULL macro on an Artix-7 board: system, self-test, builds, and what to do with a board |
 | [docs/freertos.md](docs/freertos.md) | FreeRTOS on the core: what the port needs, what is tested, what it costs, and the limits |
+| [docs/cache.md](docs/cache.md), [cache/](cache) | Instruction and data cache with one AXI4 port around the unchanged core: design, checks, and what it brings with slow memory |
 | [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
 | [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-two questions with answers |
 | [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |

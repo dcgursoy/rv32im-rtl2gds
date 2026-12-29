@@ -1,0 +1,71 @@
+# Written by scripts/cache.py. CoreMark, Dhrystone and small programs on FULL against slow memory, with and without the caches.
+# Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.
+# Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+# git ids of the sources: rtl daa8cb2881b1, cache/rtl 3e0b9447c74e, cache/tb 0026687e23cb
+Two caches of 4 KiB, 2 ways, lines of 32 bytes, one 32-bit AXI4 port.
+Latency: cycles from the address on the bus to the first beat; then one beat per cycle. Without caches each port of the
+core has a memory of its own with that latency, which takes a new request in every cycle and has no bus in front of it.
+The caches start empty. Cycles of the timed section; of the whole program for the last three.
+
+coremark, 3 iterations: 1194785 cycles with one-cycle memories 2.511 CoreMark/MHz
+  latency   without caches     with caches   faster by   slowdown to one-cycle memories
+        1          1194785         1214908       0.98x      1.017x   2.469 CoreMark/MHz
+        5          2845710         1224578       2.32x      1.025x   2.450 CoreMark/MHz
+       10          4997458         1236693       4.04x      1.035x   2.426 CoreMark/MHz
+       20          9278092         1260923       7.36x      1.055x   2.379 CoreMark/MHz
+       50         22128742         1333613      16.59x      1.116x   2.250 CoreMark/MHz
+      100         43546492         1454763      29.93x      1.218x   2.062 CoreMark/MHz
+dhrystone, 500 iterations: 231550 cycles with one-cycle memories 1.229 DMIPS/MHz
+  latency   without caches     with caches   faster by   slowdown to one-cycle memories
+        1           231550          232050       1.00x      1.002x   1.226 DMIPS/MHz
+        5           626150          232300       2.70x      1.003x   1.225 DMIPS/MHz
+       10          1111800          232550       4.78x      1.004x   1.224 DMIPS/MHz
+       20          2082050          233150       8.93x      1.007x   1.221 DMIPS/MHz
+       50          4993900          234850      21.26x      1.014x   1.212 DMIPS/MHz
+      100          9845250          237700      41.42x      1.027x   1.197 DMIPS/MHz
+qsort: 190921 cycles with one-cycle memories
+  latency   without caches     with caches   faster by   slowdown to one-cycle memories
+        1           190921          204771       0.93x      1.073x
+        5           492317          209431       2.35x      1.097x
+       10           853107          215256       3.96x      1.127x
+       20          1574687          226906       6.94x      1.188x
+       50          3739427          261856      14.28x      1.372x
+      100          7347327          320106      22.95x      1.677x
+rsort: 194655 cycles with one-cycle memories
+  latency   without caches     with caches   faster by   slowdown to one-cycle memories
+        1           194655          309478       0.63x      1.590x
+        5           542214          344138       1.58x      1.768x
+       10           959769          387463       2.48x      1.991x
+       20          1794879          474113       3.79x      2.436x
+       50          4300209          734063       5.86x      3.771x
+      100          8475759         1167313       7.26x      5.997x
+memcpy: 25354 cycles with one-cycle memories
+  latency   without caches     with caches   faster by   slowdown to one-cycle memories
+        1            25354           51693       0.49x      2.039x
+        5            91726           59809       1.53x      2.359x
+       10           174381           69954       2.49x      2.759x
+       20           339691           90244       3.76x      3.559x
+       50           835621          151114       5.53x      5.960x
+      100          1662171          252564       6.58x      9.962x
+
+Where the cycles go at a latency of 20:
+  coremark: 1260923 cycles, 846192 instructions, CPI 1.490
+    instruction misses 2391 (2.83 per 1000 instructions); a fetch waits in 5.2 % of the cycles, 0.4 % for the answer to clean
+    load misses 17 (0.02), store misses 17 (0.02), write-backs 11, first stores to a clean line 1, uncached 0
+    the core waits for data in 0.1 % of the cycles; a request waits for the rest of a line in 0.0 %, a miss for the write unit in 0.0 %
+  dhrystone: 233135 cycles, 174551 instructions, CPI 1.336
+    instruction misses 52 (0.30 per 1000 instructions); a fetch waits in 0.6 % of the cycles, 0.1 % for the answer to clean
+    load misses 2 (0.01), store misses 4 (0.02), write-backs 4, first stores to a clean line 1, uncached 0
+    the core waits for data in 0.1 % of the cycles; a request waits for the rest of a line in 0.0 %, a miss for the write unit in 0.0 %
+  qsort: 226906 cycles, 145293 instructions, CPI 1.562
+    instruction misses 40 (0.28 per 1000 instructions); a fetch waits in 0.5 % of the cycles, 0.1 % for the answer to clean
+    load misses 1118 (7.69), store misses 10 (0.07), write-backs 554, first stores to a clean line 545, uncached 0
+    the core waits for data in 12.6 % of the cycles; a request waits for the rest of a line in 2.6 %, a miss for the write unit in 0.2 %
+  rsort: 474113 cycles, 182738 instructions, CPI 2.594
+    instruction misses 73 (0.40 per 1000 instructions); a fetch waits in 0.4 % of the cycles, 0.1 % for the answer to clean
+    load misses 3134 (17.15), store misses 5458 (29.87), write-backs 6207, first stores to a clean line 750, uncached 0
+    the core waits for data in 54.3 % of the cycles; a request waits for the rest of a line in 4.2 %, a miss for the write unit in 2.4 %
+  memcpy: 90244 cycles, 23704 instructions, CPI 3.807
+    instruction misses 28 (1.18 per 1000 instructions); a fetch waits in 0.9 % of the cycles, 0.1 % for the answer to clean
+    load misses 1503 (63.41), store misses 503 (21.22), write-backs 502, first stores to a clean line 0, uncached 0
+    the core waits for data in 57.3 % of the cycles; a request waits for the rest of a line in 11.7 %, a miss for the write unit in 0.1 %
