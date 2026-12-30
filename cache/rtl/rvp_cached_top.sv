@@ -9,6 +9,7 @@ module rvp_cached_top #(
   parameter int unsigned MUL_STEP    = 8,
   parameter int unsigned FETCH_DEPTH = 3,
   parameter int unsigned RF_RESET    = 0,
+  parameter int unsigned BTB_ENTRIES = 0,
   parameter logic [31:0] RESET_PC    = 32'h8000_0000,
   parameter logic [31:0] TIMER_BASE  = 32'h0200_0000,
   parameter int unsigned I_SETS      = 64,
@@ -72,6 +73,7 @@ module rvp_cached_top #(
     .MUL_STEP   (MUL_STEP),
     .FETCH_DEPTH(FETCH_DEPTH),
     .RF_RESET   (RF_RESET),
+    .BTB_ENTRIES(BTB_ENTRIES),
     .RESET_PC   (RESET_PC),
     .TIMER_BASE (TIMER_BASE)
   ) u_full (

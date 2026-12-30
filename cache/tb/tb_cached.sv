@@ -11,6 +11,7 @@
 module tb_cached;
   parameter int unsigned FETCH_DEPTH = 3;
   parameter int unsigned MUL_STEP    = 8;
+  parameter int unsigned BTB_ENTRIES = 0;
   parameter int unsigned I_SETS      = 64;
   parameter int unsigned I_WAYS      = 2;
   parameter int unsigned D_SETS      = 64;
@@ -73,7 +74,7 @@ module tb_cached;
   logic [1:0]  arburst, awburst, rresp, bresp;
   logic [3:0]  arcache, awcache, wstrb;
 
-  rvp_cached_top #(.MUL_STEP(MUL_STEP), .FETCH_DEPTH(FETCH_DEPTH), .RESET_PC(RESET_PC), .TIMER_BASE(TIMER_BASE), .I_SETS(I_SETS), .I_WAYS(I_WAYS), .D_SETS(D_SETS), .D_WAYS(D_WAYS), .LINE_WORDS(LINE_WORDS)) dut (
+  rvp_cached_top #(.MUL_STEP(MUL_STEP), .FETCH_DEPTH(FETCH_DEPTH), .BTB_ENTRIES(BTB_ENTRIES), .RESET_PC(RESET_PC), .TIMER_BASE(TIMER_BASE), .I_SETS(I_SETS), .I_WAYS(I_WAYS), .D_SETS(D_SETS), .D_WAYS(D_WAYS), .LINE_WORDS(LINE_WORDS)) dut (
     .clk_i(clk), .rst_ni(rst_pad_n), .rst_sync_no(rst_n), .irq_ext_i(irq_ext), .wb_err_o(wb_err),
     .axi_arvalid_o(arvalid), .axi_arready_i(arready), .axi_arid_o(arid), .axi_araddr_o(araddr), .axi_arlen_o(arlen),
     .axi_arsize_o(arsize), .axi_arburst_o(arburst), .axi_arcache_o(arcache), .axi_arprot_o(arprot),

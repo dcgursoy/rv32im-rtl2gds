@@ -6,8 +6,15 @@
 // ahead of it there and one in EX, and each makes one data access at most.
 //
 // The core is the unmodified RTL. Its inputs are free, except that a response needs a request (P4, P5).
+// With CP_BTB the core has a branch target buffer, in place of which stands formal/props/btb_oracle.sv, whose answers are free
+// (docs/predictor.md).
+//
 // Counted as in cache_props.sv: a fetch waits from the cycle in which it is presented, or from the
 // answer to the one before if that is later, to its answer.
+
+`ifndef CP_BTB
+`define CP_BTB 0
+`endif
 
 module core_fair (
   input logic clk_i
@@ -25,7 +32,8 @@ module core_fair (
   logic [3:0]  m_strb;
   logic [7:0]  f_out, m_out;
 
-  rvp_core #(.RV32E(1'b0), .EXT_M(1'b1), .RF_RESET(1'b0), .RESET_PC(32'h8000_0000), .FETCH_DEPTH(3)) dut (
+  rvp_core #(.RV32E(1'b0), .EXT_M(1'b1), .RF_RESET(1'b0), .RESET_PC(32'h8000_0000), .FETCH_DEPTH(3),
+             .BTB_ENTRIES(`CP_BTB)) dut (
     .clk_i, .rst_ni,
     .imem_req_valid_o(f_valid), .imem_req_ready_i(f_ready), .imem_req_addr_o(f_addr),
     .imem_rsp_valid_i(f_rsp), .imem_rsp_rdata_i(f_rdata), .imem_rsp_err_i(f_err),

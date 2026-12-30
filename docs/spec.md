@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Revision | 1.22 (1.0 approved; section 16 lists what changed since) |
-| Date | 2026-12-29 |
+| Revision | 1.23 (1.0 approved; section 16 lists what changed since) |
+| Date | 2026-12-30 |
 | Status | Approved by the owner on 2026-12-25. The RTL is written against this document; `PROGRESS.md` says how far it is. |
 
 This document is the contract the RTL is written against and the reference the independent RTL
@@ -46,7 +46,10 @@ number in square brackets; the references are in section 17.
   counters beyond `mcycle` and `minstret`, no unprivileged counter CSRs (Zicntr).
 - No caches and no branch prediction in the baseline. Taken control transfers are resolved in
   EX and cost two cycles in FULL. Section 15 lists what could be added later; anything added changes
-  this document first.
+  this document first. Both were added after the project was finished, outside the baseline: caches around the macro
+  ([cache.md](cache.md)), and a branch target buffer in the fetch stage that a parameter switches on
+  ([predictor.md](predictor.md)). This document describes the core without it, and `predictor.md` section 6 lists
+  every statement here that reads differently with it.
 - No bus-standard wrapper (AXI, Wishbone, OBI). The interface in section 4 is close enough to
   OBI that a bridge is a small exercise, but none is delivered.
 - Nothing is submitted to a shuttle. The TINY configuration is taken to a submission-ready
@@ -64,6 +67,7 @@ which top-level wrapper is used.
 | `MUL_STEP` | 1, 2, 4, 8, 16, 32 | multiplier bits retired per cycle (section 5.11); ignored when `EXT_M` is 0 | 8 | not used |
 | `FETCH_DEPTH` | 1, 2, 3 | fetch FIFO entries and maximum outstanding fetch requests (section 5.3) | 3 | 1 and 2 are both run from M1; M7 chooses one |
 | `RF_RESET` | 0, 1 | register file flops have a reset (section 6) | 0 | 1 |
+| `BTB_ENTRIES` | 0, 4, 8, 16, 32, 64 | entries of the branch target buffer ([predictor.md](predictor.md)); other than 0 only with `FETCH_DEPTH` = 3 | 0 | 0 |
 | `RESET_PC` | bits 1:0 zero | PC after reset | `0x8000_0000` | `0x0000_0000` |
 | `TIMER_BASE` (top level only) | bits 15:0 zero | base address of the timer block (section 5.13) | `0x0200_0000` | `0x0200_0000` |
 
@@ -413,7 +417,7 @@ accepted at once but its response takes two cycles.
   an MRET or a FENCE.I (two younger instructions can sit in EX and MEM while it travels to
   WB). Whatever answers on the instruction interface must therefore be free of read
   side effects, and must answer addresses with nothing behind them with an error, not with a
-  hang.
+  hang. With a branch target buffer the distances of this rule do not hold ([predictor.md](predictor.md) section 5).
 
 ### 4.4 Data interface
 
@@ -1449,7 +1453,8 @@ and the random stimulus on all three, run on `rvp_core`.
 **Parameter sweep.** A short regression (unit checks, the directed set and a short random
 run, seeds 1 to 20) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
 = 0, `RV32E` = 1 with `EXT_M` = 1, `FETCH_DEPTH` 1 and 2 with the FULL parameters, and
-`RF_RESET` inverted in each configuration. Each parameter check of section 2 is also shown to
+`RF_RESET` inverted in each configuration. With `BTB_ENTRIES` = 16 and 4 the core runs the same suites as FULL
+([predictor.md](predictor.md) section 8). Each parameter check of section 2 is also shown to
 stop elaboration, with one illegal value per parameter.
 
 **Applicability.** A test for a feature that section 3 declares absent is *not applicable*.
@@ -1999,7 +2004,7 @@ the net effect of all changes since the last one that lasted. All three sets are
   to adder to data-address path; the region decode to stall path of section 4.8 (done, rev 1.9); the
   commit-flush restart address; the multiplier step and its latch cycle. Resolving JAL in ID
   and predicting backward branches taken are performance candidates of the same kind,
-  judged by the same criterion.
+  judged by the same criterion. Neither was built in M6; what came of the idea later is in [predictor.md](predictor.md).
 
 **Power.** Two numbers, both labelled. The flow's vectorless estimate per corner is labelled
 with its default activity. An activity-based estimate at the typical corner uses switching
@@ -2318,7 +2323,8 @@ without changes. A later change to any of them is recorded in section 16 with it
    full throughput with precise faults; a fallback is defined and its cost would be measured.
 4. **Branches resolve in EX, predicted not taken, no predictor** (5.5). Two cycles per taken
    transfer in FULL. Early JAL, static prediction and a registered redirect are candidates for the
-   timing work, decided by CoreMark per second at signoff.
+   timing work, decided by CoreMark per second at signoff. (Later: an optional branch target buffer, off by default,
+   [predictor.md](predictor.md).)
 5. **Bus errors are supported and precise on both interfaces** (3.3).
 6. **All three machine interrupts, decided once in decode through a carrier instruction**
    (5.12). An interrupt whose input drops after the decision is still taken (3.4).
@@ -2345,7 +2351,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | Topic | Alternative | Why not (for now) |
 |---|---|---|
 | Branch resolution | In ID, one-cycle penalty | Needs forwarding into ID and a second stall class; puts the comparison on the fetch path. |
-| Early JAL, static prediction | JAL resolved in ID; backward branches predicted taken | JAL in ID: one adder and one more source on the fetch-address mux, saves a cycle per JAL. Backward-taken prediction: a few percent of CoreMark/MHz, adds a mispredict path. Deferred to keep one redirect source in M1; candidates for M6. |
+| Early JAL, static prediction | JAL resolved in ID; backward branches predicted taken | JAL in ID: one adder and one more source on the fetch-address mux, saves a cycle per JAL. Backward-taken prediction: a few percent of CoreMark/MHz, adds a mispredict path. Deferred to keep one redirect source in M1; candidates for M6. Compared later with a branch target buffer, which gains more ([predictor.md](predictor.md) section 1). |
 | Registered redirect | Fetch address from a register; three-cycle taken penalty | About 8 to 9% of CoreMark/MHz at 12% taken transfers; adopted only if it shortens the clock by more. |
 | Fetch response bypass | Response visible to ID in the cycle it arrives when the FIFO is empty | Penalties of 1 and 3 cycles, but puts the instruction input with its external delay in front of decode and the register read. |
 | Fetch kill | An output that lets the slave abandon a fetch | Would help the TINY serial memory after a redirect, but changes rules P2 and P4. Deferred. |
@@ -2397,6 +2403,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.20 | 2026-12-28 | The table of commands in section 13 names `make fpga` and says that `make reproduce` leaves `results/fpga/` out. No change to the design. |
 | 1.21 | 2026-12-28 | FreeRTOS runs on `rvp_full_top` in simulation. Section 13 names its programs, its document and `make freertos`. No change to the design. |
 | 1.22 | 2026-12-29 | Section 13: `make reproduce` leaves out `results/cache/fpga.txt` as well, which needs Vivado; the line on `PROGRESS.md` is reworded. No change to the design. |
+| 1.23 | 2026-12-30 | An optional branch target buffer, parameter `BTB_ENTRIES`, specified in `docs/predictor.md`. With the default 0 the core is the one from before, which is proven (`results/predictor/off.txt`). Section 1.2: what was added outside the baseline. Section 2: the parameter. Section 4.3: the rule about over-fetch does not hold with the buffer. Sections 8.2, 9.1, 14 and 15 point to the document. |
 
 ## 17. References
 

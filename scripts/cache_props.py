@@ -11,7 +11,7 @@ One SBY run per property group and shape. The groups:
   err    an answer has an error only if the bus had one, and the failed write of a line reaches the fetch that waits
   data   loads and fetches return the right value, for any word
   live   every request is answered within a number of cycles, on a bus that answers within a number of cycles
-  fair   an assumption of live about the core, proven on the core
+  fair, fair_btb   an assumption of live about the core, proven on the core, without and with a branch target buffer
   comb   rules X2 and P9: no path from an input to an output without a register
   cover, new_load, new_fetch, retry, slow_data, slow_fetch   cases that the assumptions have to leave reachable
 
@@ -57,6 +57,7 @@ GROUPS = {                            # group: (mode, k or depth, engine, macros
     "data":  ("prove", 2, BOOL, DATA),
     "live":  ("prove", 2, BOOL, LIVE),
     "fair":  ("prove", 3, BOOL, f"CP_ND={ND}"),
+    "fair_btb": ("prove", 3, BOOL, f"CP_ND={ND} -DCP_BTB=16"),
     "comb":  ("paths", 0, "yosys", ""),
     "cover": ("cover", 22, BOOL, DATA + " -DPROPS_ERR -DPROPS_COVER"),
     "new_load":   ("reach", 40, BMC, DATA + " -DPROPS_REACH_VALUE -DPROPS_FEW"),
@@ -65,7 +66,8 @@ GROUPS = {                            # group: (mode, k or depth, engine, macros
     "slow_data":  ("reach", 64, BMC, LIVE + " -DPROPS_ONE_RESET -DPROPS_REACH_LIVE -DCP_SLOW=33"),
     "slow_fetch": ("reach", 80, BMC, LIVE + " -DPROPS_ONE_RESET -DPROPS_REACH_LIVE -DCP_SLOW=60"),
 }
-ONE_SHAPE = ("fair", "cover", "new_load", "new_fetch", "retry", "slow_data", "slow_fetch")     # only in the first shape
+FAIR = ("fair", "fair_btb")
+ONE_SHAPE = (*FAIR, "cover", "new_load", "new_fetch", "retry", "slow_data", "slow_fetch")     # only in the first shape
 # The properties of each group, as patterns. The other assertions are the ones in the RTL and those with i_.
 # A property belongs to the first group that has it: those of "bus" are in every group.
 OWN = {
@@ -140,7 +142,7 @@ def keep_only(patterns):
 
 def script(shape, group, mode, engine, macros, prop):
     """The Yosys part of the SBY file."""
-    if group == "fair":
+    if group in FAIR:
         # The assertions of the protocol checker about the core are proven in docs/formal.md section 2, group rtl.
         return (f"read_verilog -formal -sv -D{macros} " + " ".join(f"{m}.sv" for m in CORE + ["bus_checker", "core_fair"]) +
                 "\nprep -flatten -nordff -top core_fair\nmemory_map -rom-only\ncheck -assert\nchformal -assert -remove c:u_?chk.a_*\n")
@@ -183,10 +185,12 @@ def run(shape, group, mutant=None):
     d = ROOT / (f"mutants/{mutant}" if mutant else shape) / group
     shutil.rmtree(d, ignore_errors=True)
     (d / "src").mkdir(parents=True)
-    files = [REPO / f"rtl/{m}.sv" for m in CORE] if group == "fair" else [RTL_DIR / f"{m}.sv" for m in RTL] + [REPO / "cache/tb/axi_checker.sv"]
+    files = [REPO / f"rtl/{m}.sv" for m in CORE] if group in FAIR else [RTL_DIR / f"{m}.sv" for m in RTL] + [REPO / "cache/tb/axi_checker.sv"]
     files += [REPO / "tb/bus_checker.sv", *sorted((REPO / "cache/formal").glob("*.sv"))]
     for f in files:
         shutil.copyfile(f, d / "src" / f.name)
+    if group == "fair_btb":
+        shutil.copyfile(REPO / "formal/props/btb_oracle.sv", d / "src/rvp_btb.sv")
     if mutant:
         module, old, new, _, _, more = MUTANTS[mutant]
         text = (d / f"src/{module}.sv").read_text()
@@ -213,7 +217,7 @@ def run(shape, group, mutant=None):
     verdict = marker[0] if len(marker) == 1 else "NO MARKER"
     out = d / "run/src"
     count = re.search(r"(\d+)", (out / "count.txt").read_text()) if (out / "count.txt").exists() else None
-    if group != "fair" and verdict in ("PASS", "FAIL"):
+    if group not in FAIR and verdict in ("PASS", "FAIL"):
         have = {line.split("/", 1)[1] for line in (out / "assumes.txt").read_text().split()}
         want = set(ASSUMED + [a for m, names in EXTRA.items() if m in macros for a in names])
         if have != want:
@@ -239,7 +243,7 @@ FAILED = re.compile(r"failed assertion \S*?(?:cache_props|core_fair)\.(\S+) at \
 # shape w1l2; two ways and four words add as many in every group, but for four about the second way in "data".
 COUNTS = {"bus": 137, "coh": 143, "err": 149, "data": 169, "live": 147}
 MORE = {"w1l2": 0, "w2l2": 9, "w1l4": 6, "w2l4": 15}
-ONCE = {"fair": 6, "comb": 31, "cover": 29, "new_load": 1, "new_fetch": 1, "retry": 1, "slow_data": 1, "slow_fetch": 1}
+ONCE = {"fair": 6, "fair_btb": 6, "comb": 31, "cover": 29, "new_load": 1, "new_fetch": 1, "retry": 1, "slow_data": 1, "slow_fetch": 1}
 
 
 def expected(group, shape):
