@@ -60,7 +60,7 @@ import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "full"
-SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
            "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
 CORNERS = [f"{i}_{c}" for i in ("nom", "min", "max") for c in ("tt_025C_1v80", "ss_100C_1v60", "ff_n40C_1v95")]
 STA = "OpenROAD.STAPostPNR"

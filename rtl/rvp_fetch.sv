@@ -11,10 +11,14 @@
 //     that finds a request still waiting for imem_req_ready_i lets it finish and discards its
 //     response.
 //
+// With PREDICT = 1 the next request may go to an address that a branch target buffer names
+// (docs/predictor.md section 3). IF only follows the hint; EX finds out whether it was right.
+//
 // PCs are kept as word addresses, bits 31:2.
 
 module rvp_fetch #(
   parameter int unsigned FETCH_DEPTH = 3,
+  parameter int unsigned PREDICT     = 0,
   parameter logic [31:0] RESET_PC    = 32'h8000_0000
 ) (
   input  logic        clk_i,
@@ -34,12 +38,19 @@ module rvp_fetch #(
   input  logic        wb_flush_i,
   input  logic [31:2] wb_target_i,
 
+  // the branch target buffer, read with the address behind the last request
+  output logic [31:2] btb_seq_o,
+  input  logic        btb_hit_i,
+  input  logic [31:2] btb_target_i,
+
   // the FIFO head, to ID
   output logic        id_valid_o,
   output logic [31:2] id_pc_o,
   output logic [31:0] id_insn_o,      // 0 when the fetch failed
   output logic        id_err_o,
-  input  logic        id_pop_i        // the head leaves ID at this clock edge
+  input  logic        id_pop_i,       // the head leaves ID at this clock edge
+  output logic        jumped_o        // the instruction that left ID at the last edge was followed
+                                      // by a predicted address, which is id_pc_o now
 );
 
   if (FETCH_DEPTH < 1 || FETCH_DEPTH > 3) begin : g_bad_depth
@@ -47,6 +58,9 @@ module rvp_fetch #(
   end
   if (RESET_PC[1:0] != 2'b00) begin : g_bad_reset_pc
     $error("rvp_fetch: RESET_PC must have bits 1:0 zero");
+  end
+  if (PREDICT > 1 || (PREDICT == 1 && FETCH_DEPTH != 3)) begin : g_bad_predict
+    $error("rvp_fetch: PREDICT must be 0 or 1, and 1 needs a FETCH_DEPTH of 3");
   end
 
   // Counters run from 0 to FETCH_DEPTH inclusive.
@@ -71,6 +85,15 @@ module rvp_fetch #(
   logic          stale_q;                      // the held request predates a redirect
   logic [31:2]   hold_addr_q;                  // its address
 
+  // Prediction. Constants with PREDICT = 0.
+  logic          follow_q;                     // fetch_pc_q is the address behind the last kept
+                                               // request, and its successor is not chosen yet
+  logic          jump_q;                       // a kept instruction, the jumper, is followed by
+  logic [31:2]   jump_pc_q;                    //   this predicted address
+  logic          jump_head_q;                  // the jumper is the next to leave ID; if not, it is
+                                               //   the one after that
+  logic          jumped_q;                     // the jumper left ID at the last clock edge
+
   // --- Redirect -------------------------------------------------------------------------------
   logic        redirect;
   logic [31:2] target;
@@ -83,11 +106,18 @@ module rvp_fetch #(
   // must be below FETCH_DEPTH. A redirect empties the FIFO in this cycle, so only the
   // outstanding requests count then (redirect rule 3); the registered count is used, a
   // response arriving in this cycle does not lower it.
-  logic room, out_room, new_req;
+  //
+  // A hit of the target buffer sends the request to the predicted address. There is one register for
+  // such an address, so while an earlier jumper has not left ID, a hit makes the request wait.
+  logic room, out_room, new_req, hit, predict;
+
+  assign btb_seq_o = fetch_pc_q;
+  assign hit       = follow_q && btb_hit_i;
 
   assign room     = (SW'(count_q) + SW'(out_q)) < SW'(FETCH_DEPTH);
   assign out_room = out_q < CW'(FETCH_DEPTH);
-  assign new_req  = fetch_en_q && (redirect ? out_room : room);
+  assign new_req  = fetch_en_q && (redirect ? out_room : (room && !(hit && jump_q)));
+  assign predict  = new_req && hit && !held_q && !redirect;
 
   assign imem_req_valid_o = held_q || new_req;
 
@@ -98,7 +128,8 @@ module rvp_fetch #(
 
   assign sel_ex_target = ex_redirect_i && !held_q && !wb_flush_i;
   assign addr_early    = held_q     ? hold_addr_q :
-                         wb_flush_i ? wb_target_i : fetch_pc_q;
+                         wb_flush_i ? wb_target_i :
+                         hit        ? btb_target_i : fetch_pc_q;
   assign req_addr      = sel_ex_target ? ex_target_i : addr_early;
   assign req_addr_inc  = req_addr + 30'd1;
 
@@ -124,6 +155,16 @@ module rvp_fetch #(
   assign push_word = imem_rsp_err_i ? 32'd0 : imem_rsp_rdata_i;
 
   // --- Next state -----------------------------------------------------------------------------
+  // The jumper is the youngest kept instruction at the moment of the prediction. A request needs a free
+  // place, so there is at most one other before it. It can leave ID in that same cycle.
+  logic          jump_now, jump_head, jump_leaves;
+  logic [31:2]   jump_pc;
+
+  assign jump_now    = jump_q || predict;
+  assign jump_head   = jump_q ? jump_head_q : ((count_q + out_q - disc_q) == CW'(1));
+  assign jump_pc     = jump_q ? jump_pc_q   : btb_target_i;
+  assign jump_leaves = jump_now && jump_head && id_pop_i;
+
   logic [CW-1:0] out_d, disc_d, count_d, push_idx;
   logic [31:2]   fetch_pc_d, head_pc_d;
 
@@ -150,6 +191,8 @@ module rvp_fetch #(
     head_pc_d = head_pc_q;
     if (redirect) begin
       head_pc_d = target;
+    end else if (jump_leaves) begin
+      head_pc_d = jump_pc;
     end else if (id_pop_i) begin
       head_pc_d = head_pc_q + 30'd1;
     end
@@ -191,6 +234,30 @@ module rvp_fetch #(
     end
   end
 
+  if (PREDICT == 1) begin : g_predict
+    always_ff @(posedge clk_i or negedge rst_ni) begin
+      if (!rst_ni) begin
+        follow_q    <= 1'b0;
+        jump_q      <= 1'b0;
+        jump_head_q <= 1'b0;
+        jump_pc_q   <= '0;
+        jumped_q    <= 1'b0;
+      end else begin
+        follow_q    <= xfer_kept || (follow_q && !redirect);
+        jump_q      <= jump_now && !jump_leaves && !redirect;
+        jump_head_q <= jump_head || id_pop_i;
+        jump_pc_q   <= jump_pc;
+        jumped_q    <= jump_leaves;
+      end
+    end
+  end else begin : g_no_predict
+    assign follow_q    = 1'b0;
+    assign jump_q      = 1'b0;
+    assign jump_head_q = 1'b0;
+    assign jump_pc_q   = '0;
+    assign jumped_q    = 1'b0;
+  end
+
   // FIFO storage: a shift register, so that the head needs no read mux in front of the
   // decoder. A redirect only clears the count; the entries need not change.
   always_ff @(posedge clk_i or negedge rst_ni) begin
@@ -221,6 +288,7 @@ module rvp_fetch #(
   assign id_pc_o    = head_pc_q;
   assign id_insn_o  = word_q[31:0];
   assign id_err_o   = err_q[0];
+  assign jumped_o   = jumped_q;
 
 `ifdef RVP_ASSERT
   // Shadow state for the checks; none of it feeds the design.
@@ -230,8 +298,13 @@ module rvp_fetch #(
   logic [31:2] a_target_q;
   logic [30*FETCH_DEPTH-1:0] a_out_addr_q;     // addresses of the outstanding requests
   logic [CW-1:0] a_out_idx;
+  logic [31:2]   a_push_pc;                    // the PC with which the entry pushed now is decoded
+  logic [CW-1:0] a_jump_pos;                   // the place of the jumper, the head is 1
 
   assign a_out_idx = out_q - CW'(rsp_take);
+  assign a_jump_pos = jump_head_q ? CW'(1) : CW'(2);
+  assign a_push_pc = (jump_q && (count_q >= a_jump_pos)) ? (jump_pc_q + 30'(count_q - a_jump_pos))
+                                                         : (head_pc_q + 30'(count_q));
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
@@ -281,9 +354,13 @@ module rvp_fetch #(
       a_stale_held:       assert (!stale_q || held_q);
       // The guarantee of section 5.3: a word that enters the FIFO was fetched from the PC it
       // will be decoded with, and the first instruction after a redirect has the target PC.
-      a_push_addr:        assert (!push || (a_out_addr_q[29:0] == (head_pc_q + 30'(count_q))));
+      a_push_addr:        assert (!push || (a_out_addr_q[29:0] == a_push_pc));
       a_redirect_pc:      assert (!(a_after_redirect_q && id_valid_o) ||
                                   (id_pc_o == a_target_q));
+      // The jumper is still here when its successor is chosen, and is counted right.
+      a_follow_kept:      assert (!follow_q || held_q || ((count_q + out_q) != disc_q));
+      a_jump_kept:        assert (!jump_q || (a_jump_pos <= (count_q + out_q - disc_q)));
+      a_jump_near:        assert (!predict || ((count_q + out_q - disc_q) <= CW'(2)));
     end
   end
 `endif

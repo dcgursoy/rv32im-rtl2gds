@@ -41,7 +41,7 @@ ROOT = pathlib.Path(os.environ["RVP_WORK"]) / "cache-props"
 RTL_DIR = pathlib.Path(os.environ.get("RVP_CACHE_DIR") or REPO / "cache/rtl")
 RESULTS = REPO / "results/cache"
 RTL = ["rvp_cache_ram", "rvp_icache", "rvp_dcache", "rvp_axi_rd", "rvp_axi_wr", "rvp_cache_sys"]
-CORE = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core"]
+CORE = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core"]
 # Both caches have two sets; the name gives the ways and the words of a line.
 SHAPES = {"w1l2": "", "w2l2": "-DCP_TWO_WAYS", "w1l4": "-DCP_FOUR_WORDS", "w2l4": "-DCP_TWO_WAYS -DCP_FOUR_WORDS"}
 # Group live: longest wait of an address or data beat, longest wait for a beat or a response, and the most data accesses

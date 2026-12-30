@@ -14,7 +14,7 @@ OUT="$RVP_WORK/lint"; rm -rf "$OUT"; mkdir -p "$OUT"
 JOBS="${JOBS:-4}"
 
 cd "$RVP_REPO/rtl"
-SRC=(rvp_pkg.sv rvp_alu.sv rvp_decode.sv rvp_regfile.sv rvp_fetch.sv rvp_muldiv.sv rvp_csr.sv
+SRC=(rvp_pkg.sv rvp_alu.sv rvp_decode.sv rvp_regfile.sv rvp_btb.sv rvp_fetch.sv rvp_muldiv.sv rvp_csr.sv
      rvp_rvfi.sv rvp_core.sv rvp_timer.sv rvp_rst_sync.sv rvp_sync2.sv rvp_full_top.sv)
 
 lint_one() {  # lint_one NAME DEFINES... -- PARAMS...
@@ -42,6 +42,17 @@ for d in 1 2 3; do for e in 0 1; do for r in 0 1; do for m in 0 1; do
   done
 done; done; done; done
 
+# The branch target buffer, which exists with a FETCH_DEPTH of 3 only.
+for b in 4 8 16 32 64; do for v in plain rvfi assert both; do
+  case $v in
+    plain)  D=();;
+    rvfi)   D=(-DRVP_RVFI);;
+    assert) D=(-DRVP_ASSERT -Wno-SYNCASYNCNET);;
+    both)   D=(-DRVP_RVFI -DRVP_ASSERT -Wno-SYNCASYNCNET);;
+  esac
+  throttle; lint_one "btb$b-$v" "${D[@]}" -GBTB_ENTRIES=$b &
+done; done
+
 # Illegal parameter values. Each must be rejected with the message of the check itself.
 reject() {  # reject NAME MESSAGE PARAM...
   local name="$1" msg="$2"; shift 2
@@ -50,6 +61,8 @@ reject() {  # reject NAME MESSAGE PARAM...
 }
 throttle; reject bad-depth0 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=0 &
 throttle; reject bad-depth4 "FETCH_DEPTH must be" -GEXT_M=0 -GFETCH_DEPTH=4 &
+throttle; reject bad-btb-depth "needs a FETCH_DEPTH of 3" -GFETCH_DEPTH=2 -GBTB_ENTRIES=16 &
+for b in 1 2 12 128; do throttle; reject bad-btb$b "ENTRIES must be" -GBTB_ENTRIES=$b & done
 throttle; reject bad-resetpc "RESET_PC must have" -GEXT_M=0 "-GRESET_PC=32'h2" &
 throttle; reject bad-timerbase "TIMER_BASE must have" "-GTIMER_BASE=32'h0200_0004" &
 throttle; reject bad-rv32e "RV32E must be" -GRV32E=2 &
