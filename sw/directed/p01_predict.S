@@ -107,9 +107,27 @@ TEST_BEGIN
   li   x9, 1
   ALIAS branch, 2, 2            // taken to another address: the entry is changed
   CALL second_branch, 2, 0
+  CLEAN
+  ALIAS jump, 2, 2              // the same with a JAL
+  CALL second_jump, 2, 0
+  CLEAN
+  .rept 2                       // and with an entry that is strong: it takes two tries
+  .balign 16
+  nop
+  jal  x1, first_jump
+  .endr
+  CALL second_jump, 2, 2
+  CALL second_jump, 2, 2
+  CALL second_jump, 2, 0
 
   TEST(8)                       // where the instruction costs as much anyway, the wrong prediction is free
+  CLEAN
   ALIAS return, 1, 0
+  la   x7, second_through + 8
+  CLEAN
+  CALL second_through, 2, 2     // also a JALR that goes to the very address that was predicted is redirected
+  ALIAS through, 2, 2
+  CLEAN
   li   x14, 0
   csrw mscratch, x11
   CALL second_csr, 2, 3
@@ -230,6 +248,8 @@ second_\k:
   FIRST return
   FIRST csr
   FIRST fence
+  FIRST jump
+  FIRST through
 #ifdef EXT_M
   FIRST divide
 #endif
@@ -241,6 +261,12 @@ second_\k:
   SECOND return, ret
   SECOND csr,    csrr x14, mscratch
   SECOND fence,  fence.i
+  SECOND jump,   jal  x0, .+4
+  .balign 64
+second_through:
+  jr   x7
+  ebreak
+  ret
 #ifdef EXT_M
   SECOND divide, div  x15, x15, x9
 #endif

@@ -137,3 +137,32 @@ change. A slow answer to a wrong prediction delays the right path, because respo
 The results of this repository outside `results/predictor/` (layout, proofs, coverage, benchmark scores) were made before the buffer existed, from the `rtl/` with the
 git id `daa8cb2881b1`. `scripts/btb_off.sh` proves with Yosys that with `BTB_ENTRIES` = 0 the FULL macro and the TINY system in both fetch depths are still the same circuits: every net that has a
 name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). A copy of the core with one changed comparison fails the same proof.
+
+## 8. How it is checked
+
+A wrong prediction that is not undone changes what a program computes, and every check of the core would see it. A buffer that predicts badly changes nothing
+but the time, and most checks would not. So the two are checked in different ways.
+
+**The core with any buffer.** For the proofs the buffer is replaced by a module whose answers are free (`formal/props/btb_oracle.sv`): in every cycle it may
+claim a hit, or not, with any address. What is proven of the core then holds for every size and every content of the buffer, also for one with a fault.
+
+| Check | What it says about the core with a buffer |
+|---|---|
+| `scripts/props.sh --configs btb` | All groups of [formal.md](formal.md) section 2, proven by induction: the instructions are executed in program order, none lost and none twice; each is the word at its PC and has the effect of the ISA model; the protocol of both interfaces; traps, CSRs, the interrupt latency of at most 7 cycles, and that the core never stops |
+| `scripts/rvfi.sh --configs btb` | The riscv-formal checks of FULL, bounded, at the same depths |
+| `scripts/comb_paths.sh` | No new path from an input to an output, no latch |
+| `scripts/cache_props.sh --groups fair_btb` | What the caches assume about the core: at most three data accesses while one fetch waits |
+
+**The buffer.** `formal/props/btb_props.sv` compares it in all five sizes with a model of the table in section 2, by induction and with nothing assumed: when it hits,
+which address it names, and that each entry is what the last writes made of it.
+
+**Time.** `sw/directed/p01_predict.S` measures 51 calls of short routines and compares each with the exact number of cycles that sections 2 to 4 give: loops, jumps behind jumps, a branch that changes its mind,
+targets in another block, instructions that share an entry with a jump, and FENCE.I. `scripts/predictor.py cycles` goes further: for 20 compiled programs it runs a model of the buffer
+next to the core and demands that each of the gaps between two retired instructions is the one that the rules give.
+
+**Traps.** `sw/directed/p02_predict_traps.S` has seven instructions that trap, and MRET, share an entry with a jump: IF goes on at a predicted
+address behind them, and nothing of that may remain. Another jump is predicted to an address where there is no memory.
+
+**Everything else** runs with the buffer as it does without: the directed tests, random programs in lockstep with Spike with 16 and with 4 entries,
+riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 14 faults were planted in it
+([verification.md](verification.md) section 6).

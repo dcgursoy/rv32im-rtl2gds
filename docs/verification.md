@@ -136,6 +136,8 @@ for every parameter combination listed.
 | `muldiv_w*_s*` | `rvp_muldiv` | widths 8, 16 and 32 with every legal `MUL_STEP` at 8 and 32 bits; at 8 bits under Verilator every operand pair of every operation, otherwise all pairs of corner values and random pairs, against the operators; the exact latency of spec 5.11; results held while the instruction cannot leave; aborts in random cycles |
 | `timer` | `rvp_timer` | 330,000 checks against a model written on whole 64-bit numbers: random reads and writes with every strobe pattern, offsets with and without a register, the compare walked across the 32-bit boundary, both interrupt outputs in every cycle |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
+| `fetch_jump` | `rvp_fetch` with prediction | the same traffic, with a target buffer that claims hits at random addresses; the delivered instructions must follow the predicted addresses, and `jumped` must say where |
+| `btb_*` | `rvp_btb` | 4, 16 and 64 entries: random reads and writes on few addresses against a model with whole addresses |
 | `models` | the flash and RAM models of `tb/models` | every command and limit they model, from the data sheets; 109 deliberate violations (96 under Verilator, which has no unknown levels) are each reported with the right class |
 | `bridge_*` | `rvp_qspi_bridge` | random fetches and data accesses of every size against the flash and RAM models of `tb/models`, with resets at random points, on ten boards: quad reads, late sampling with a 44 ns round trip, single-bit reads, and seven on which the flash is in another mode before every start, as if another project had used it (continuous `EBh` in SPI and in QPI mode, continuous `BBh`, QPI mode, power-down, each also with burst wrap on): every word read, one response in the cycle after each transfer, the longest wait of a data request, the RAM contents at the end, no violation of a data-sheet rule, no line driven from two sides. After a reset inside a RAM write each byte of that word is old or new and no other word has changed |
 
@@ -174,6 +176,7 @@ Configurations:
 | `full_i`, `full_d1`, `full_d2`, `tiny1_nrst` | one parameter changed: no M, `FETCH_DEPTH` 1 and 2, `RF_RESET` inverted | the parameter sweep of spec 8.2: directed tests, and random programs with seeds 1 to 20 |
 | `full_rst` | FULL with `RF_RESET` 1 and `MUL_STEP` 32 | the same |
 | `tiny2_m` | `tiny2` with M and `MUL_STEP` 1 | the same |
+| `btb`, `btb4` | FULL with a branch target buffer of 16 entries, and of 4, in which entries are replaced all the time ([predictor.md](predictor.md)) | directed tests; random programs, `btb` also on `rvp_core`; `btb` alone: riscv-tests, compiled programs, and the checks of section 5.4 |
 
 ### 5.1 Directed tests
 
@@ -211,6 +214,8 @@ stages hold.
 | `h24_muldiv_wait` | H24 | an operation that finishes while the access ahead waits; the same when that access then faults (only where M exists) |
 | `h24_muldiv_abort` | 27 | an access that faults drops the multiply or divide behind it, and an operation of either kind follows; besides the memory modes with every response delay from 1 to 40 cycles, so that every phase of a divide is hit, the last cycle included (only where M exists) |
 | `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
+| `p01_predict` | | the exact cost of right and wrong predictions, for every row of the tables in [predictor.md](predictor.md) (only with a target buffer) |
+| `p02_predict_traps` | | instructions that trap, and MRET, taken for a jump: the same trap with the same addresses as without the wrong prediction; a predicted address without memory (only with a target buffer) |
 
 Rows 27 and 28 are parts of H24 (abort) and H25 (a commit flush more than one cycle after a
 redirect) that get a cover point of their own.
@@ -237,7 +242,7 @@ the program also sets the timer and `msip`. The handlers return to the interrupt
 
 ### 5.3 Compiled programs
 
-`scripts/bench.sh lockstep` runs C compiled with `-O2` on `full`, `tiny1` and `tiny2`, with
+`scripts/bench.sh lockstep` runs C compiled with `-O2` on `full`, `btb`, `tiny1` and `tiny2`, with
 zero-wait and with random memory timing, every instruction compared with Spike: CoreMark (one
 iteration), Dhrystone (200 runs) and seven small programs of riscv-tests (`median`, `multiply`,
 `qsort`, `rsort`, `towers`, `vvadd`, `memcpy`). Besides the comparison the program's own verdict
