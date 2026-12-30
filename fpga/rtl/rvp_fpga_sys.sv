@@ -17,7 +17,8 @@ module rvp_fpga_sys #(
   parameter int unsigned BAUD          = 115_200,
   parameter int unsigned RAM_WORDS     = 32768,
   parameter              RAM_INIT      = "",
-  parameter int unsigned STABLE_CYCLES = 16384
+  parameter int unsigned STABLE_CYCLES = 16384,
+  parameter int unsigned BTB_ENTRIES   = 0         // branch target buffer (docs/predictor.md)
 ) (
   input  logic       clk_i,
   input  logic       run_i,         // asynchronous; 0 stops and resets the system
@@ -43,7 +44,9 @@ module rvp_fpga_sys #(
     .bus_on_o(bus_on)
   );
 
-  rvp_full_top u_full (
+  rvp_full_top #(
+    .BTB_ENTRIES(BTB_ENTRIES)
+  ) u_full (
     .clk_i,
     .rst_ni          (rst_req_n),
     .rst_sync_no     (rst_n),
