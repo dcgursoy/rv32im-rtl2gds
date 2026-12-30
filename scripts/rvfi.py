@@ -5,7 +5,9 @@
 
 Generates the checks from formal/rvfi/<config>.cfg with riscv-formal's own genchecks.py, runs
 every one with SBY and reads the verdict from the marker file each run leaves behind. Only a
-PASS marker counts; FAIL, UNKNOWN, TIMEOUT, ERROR and a missing marker are failures. With
+PASS marker counts; FAIL, UNKNOWN, TIMEOUT, ERROR and a missing marker are failures. The configuration
+btb is full.cfg with a branch target buffer (docs/predictor.md); formal/props/btb_oracle.sv, whose answers are
+free, stands in for the buffer, so the result holds for every size and any content. With
 --save the table goes to results/formal/rvfi_<config>.txt. Run it through scripts/rvfi.sh.
 
 Every result is bounded: "no counterexample at depth N", for each check at its own N.
@@ -26,7 +28,8 @@ REPO = pathlib.Path(os.environ["RVP_REPO"])
 RTL_DIR = pathlib.Path(os.environ.get("RVP_RTL_DIR") or REPO / "rtl")       # a faulty copy, see faults.py
 RF = pathlib.Path(os.environ["RVP_SRC"]) / "riscv-formal"
 ROOT = pathlib.Path(os.environ["RVP_WORK"]) / "rvfi"
-CONFIGS = ["full", "tiny1", "tiny2"]
+CONFIGS = ["full", "tiny1", "tiny2", "btb"]
+BTB = "`define RVP_FORMAL_DEPTH 3\n"        # the line of full.cfg behind which the define for "btb" goes
 TIMEOUT = 4 * 3600                    # per check (spec 8.4)
 # Yosys only warns when a name is not declared or has no driver; in this project both are bugs.
 BAD_WARNING = re.compile(r"implicitly declared|has no driver|used but has no driver|Driver-driver conflict")
@@ -50,7 +53,12 @@ def generate(config):
     fault.write_text(text.replace(wrong, right))
     for f in [*RTL_DIR.glob("*.sv"), REPO / "tb/bus_checker.sv", REPO / "formal/rvfi/wrapper.sv"]:
         shutil.copy(f, core / "src" / f.name)
-    shutil.copy(REPO / "formal/rvfi" / f"{config}.cfg", core)
+    cfg = (REPO / "formal/rvfi" / f"{'full' if config == 'btb' else config}.cfg").read_text()
+    if config == "btb":
+        assert cfg.count(BTB) == 1
+        cfg = cfg.replace(BTB, BTB + "`define RVP_FORMAL_BTB 16\n")
+        shutil.copy(REPO / "formal/props/btb_oracle.sv", core / "src/rvp_btb.sv")
+    (core / f"{config}.cfg").write_text(cfg)
     r = subprocess.run([sys.executable, "../../checks/genchecks.py", config], cwd=core, capture_output=True, text=True)
     (core / "genchecks.log").write_text(r.stdout + r.stderr)
     if r.returncode or "not supported" in r.stdout:
@@ -137,7 +145,7 @@ def main():
             out.parent.mkdir(parents=True, exist_ok=True)
             commit = subprocess.run(["git", "-C", RF, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
             with open(out, "w") as f:
-                f.write(f"# riscv-formal checks of rvp_core, configuration {c} (formal/rvfi/{c}.cfg)\n"
+                f.write(f"# riscv-formal checks of rvp_core, configuration {c} (formal/rvfi/{'full.cfg with a free target buffer, scripts/rvfi.py' if c == 'btb' else c + '.cfg'})\n"
                         f"# riscv-formal commit {commit}\n"
                         f"# git tree of rtl/: {head}\n"
                         "# PASS means: no counterexample at exactly the cycle given as depth, counted from reset.\n"

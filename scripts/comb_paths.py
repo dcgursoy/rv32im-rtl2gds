@@ -25,7 +25,7 @@ import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 OUT = pathlib.Path(os.environ["RVP_WORK"]) / "comb_paths"
-MODULES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+MODULES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
            "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
 CACHES = ["rvp_cache_ram", "rvp_icache", "rvp_dcache", "rvp_axi_rd", "rvp_axi_wr", "rvp_cache_sys", "rvp_cached_top"]
 SMALL = {"I_SETS": 2, "D_SETS": 2, "LINE_WORDS": 4}      # the memories become flops here; the paths do not depend on the size
@@ -33,6 +33,7 @@ TINY = {"RV32E": 1, "EXT_M": 0, "RF_RESET": 1}
 DESIGNS = {                           # name: (top module, parameters)
     "macro full":  ("rvp_full_top", {}),
     "core full":   ("rvp_core", {}),
+    "core btb":    ("rvp_core", {"BTB_ENTRIES": 16}),
     "core tiny1":  ("rvp_core", {**TINY, "FETCH_DEPTH": 1}),
     "core tiny2":  ("rvp_core", {**TINY, "FETCH_DEPTH": 2}),
     "caches":       ("rvp_cache_sys", SMALL),

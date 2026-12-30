@@ -54,6 +54,9 @@ module rvfi_wrapper (
     .RF_RESET   (1'b0),
     .RESET_PC   (32'h8000_0000),
 `endif
+`ifdef RVP_FORMAL_BTB
+    .BTB_ENTRIES(`RVP_FORMAL_BTB),
+`endif
     .FETCH_DEPTH(FETCH_DEPTH)
   ) dut (
     .clk_i           (clock),
