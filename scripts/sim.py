@@ -57,6 +57,10 @@ CONFIGS = {
     "full_rst":   dict(RV32E=0, EXT_M=1, MUL_STEP=32, FETCH_DEPTH=3, RF_RESET=1, RESET_PC=0x80000000),
     "tiny1_nrst": dict(RV32E=1, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0),
     "tiny2_m":    dict(RV32E=1, EXT_M=1, MUL_STEP=1,  FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
+    # The core with a branch target buffer (docs/predictor.md), and with the smallest one, in which
+    # entries are replaced all the time.
+    "btb":        dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=16),
+    "btb4":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=4),
 }
 MAIN = ["full", "tiny1", "tiny2"]
 # The TINY system with its serial memories, both fetch depths (tb/tb_tiny_sys.sv). "real" has the
@@ -72,7 +76,7 @@ def params_of(config):
     name, _, device = config.partition("@")
     return {**CONFIGS[name], "TOP": 0 if device == "core" else 1}
 
-RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch.sv",
+RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_btb.sv", "rvp_fetch.sv",
        "rvp_muldiv.sv", "rvp_csr.sv", "rvp_rvfi.sv", "rvp_core.sv", "rvp_timer.sv",
        "rvp_rst_sync.sv", "rvp_sync2.sv", "rvp_full_top.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
@@ -204,6 +208,7 @@ def directives(src):
     """The comment lines of a directed test that say how it is run:
          needs: M       only where the M extension exists       needs: E   only on RV32E
          needs: timer   only on rvp_full_top                    device: core   on rvp_core alone
+         needs: btb     only with a branch target buffer
          lockstep: off  without the reference model; a row of the table in section 8.1 says why
          sweep: drsp A B  as well with every data response delay from A to B, the rest zero-wait"""
     return set(re.findall(r"^// (needs|device|lockstep): (\w+)$", src.read_text(), re.M))
@@ -212,6 +217,8 @@ def directives(src):
 def applies(src, config):
     d = directives(src)
     if ("needs", "M") in d and not params_of(config)["EXT_M"]:
+        return False
+    if ("needs", "btb") in d and not params_of(config).get("BTB_ENTRIES"):
         return False
     return not (("needs", "E") in d and not params_of(config)["RV32E"])
 
