@@ -26,7 +26,7 @@ PORT = REPO / "sw/bench"
 SMALL = ["median", "multiply", "qsort", "rsort", "towers", "vvadd", "memcpy"]
 TUNED = "-O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series"
 FLAG_SETS = {"O2": "-O2", "tuned": TUNED}
-LOCKSTEP_CONFIGS = ["full", "tiny1", "tiny2"]
+LOCKSTEP_CONFIGS = ["full", "btb", "tiny1", "tiny2"]
 # CoreMark says this of the one-iteration lockstep runs, which are no score. A score needs its
 # "Correct operation validated" line, which it prints only after ten seconds by its own clock.
 SHORT = "ERROR! Must execute for at least 10 secs for a valid result!"

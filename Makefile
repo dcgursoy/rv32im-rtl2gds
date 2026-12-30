@@ -16,7 +16,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench cache-faults ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench cache-faults predictor ci test quick reproduce
 
 help:
 	@sed -n '3,10p' Makefile | sed 's/^# //'
@@ -61,6 +61,7 @@ paths:
 sim:
 	bash scripts/sim.sh directed
 	bash scripts/sim.sh random --seeds 1:21
+	bash scripts/sim.sh random --configs btb btb4 --seeds 1:21
 	bash scripts/sim.sh inject
 	bash scripts/sim.sh xsim
 	bash scripts/sim.sh pins
@@ -187,8 +188,18 @@ bench:
 	bash scripts/cpi.sh --save
 	bash scripts/bench.sh mulstep --save
 
+# The branch target buffer (docs/predictor.md): the choice of its size, the cycles of every program with every
+# size, the proof that the core without it is the core from before, and its programs behind the caches.
+# Writes results/predictor/, but for the layouts (make layouts) and the FPGA builds, which need Vivado.
+predictor:
+	bash scripts/predictor.sh choice --save
+	bash scripts/predictor.sh cycles --save
+	bash scripts/btb_off.sh --save
+	bash scripts/cache.sh predictor --save
+	bash scripts/cache.sh random --btb 16 --seeds 1:21
+
 # Code and functional coverage of the directed, random and riscv-tests runs on all three
-# configurations; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
+# configurations and on FULL with the target buffer; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
 # Writes results/coverage/.
 coverage:
 	bash scripts/coverage.sh --save
@@ -204,7 +215,7 @@ ci: lint unit sim system fpga-sim freertos-quick cache-quick
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache synth
+test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache predictor synth
 
-reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache cache-bench cache-faults coverage faults tt-template tt-rv32e gds layouts
+reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache cache-bench cache-faults predictor coverage faults tt-template tt-rv32e gds layouts
 	@echo "reproduce: every file under results/ regenerated, except results/fpga/ and results/cache/fpga.txt, which need Vivado"
