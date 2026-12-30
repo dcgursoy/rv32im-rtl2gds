@@ -6,7 +6,8 @@
   layouts.py run [GROUP...]     runs them here one after the other; finished runs are left alone
   layouts.py missing            the runs without a result in $RVP_WORK/full
   layouts.py report             results/full/: the clusters side by side, their slowest paths, the depth of the logic
-                                of each version (synthesis, half an hour), and one row for every run
+                                of each version (synthesis, half an hour), and one row for every run;
+                                results/predictor/layouts.txt: the core with target buffers of three sizes
   layouts.py final              the reported run (group "final"): the layout if there is none yet, the netlist against the RTL by
                                 proof and by simulation, the power of CoreMark, a picture; writes results/full/final/. About three hours
 
@@ -62,6 +63,13 @@ def main():
             subprocess.run([*harden, "compare", *clusters], check=True)
             subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save",
                             REPO / f"results/full/groups_{group.removeprefix('clusters')}ns.txt"], check=True)
+        sizes = {}                       # the target buffer against the same core without one
+        for g, name, _ in todo:
+            if g == "predictor" or g == "clusters16" and name.endswith("_J"):
+                sizes.setdefault(name.split("_")[1], []).append(name)
+        if len(sizes) > 1:
+            subprocess.run([*harden, "compare", *(f"{'none' if n == 'J' else n}={','.join(names)}" for n, names in sizes.items()),
+                            "--save", REPO / "results/predictor/layouts.txt"], check=True)
         versions = {name.split("_")[1]: re.search(r"--rtl (\S+)", rest).group(1) for g, name, rest in todo if g.startswith("clusters")}
         subprocess.run([*harden, "depth", *(f"{rtl}={ref}" for rtl, ref in versions.items())], check=True)
         subprocess.run([*harden, "record", *(name for _, name, _ in todo)], check=True)
