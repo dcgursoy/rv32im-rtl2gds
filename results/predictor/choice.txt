@@ -1,0 +1,23 @@
+# Written by scripts/predictor.py choice. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated.
+# git tree of rtl/: 2a6b3deb20bc
+cycles without a predictor / cycles with it, the first row is exact
+                                                           bits         CoreMark         Dhrystone     mean  relaxed   lowest
+                                                                     -O2    tuned      -O2    tuned  16 runs   4 runs    of 20
+no predictor                                                  0    1.000    1.000    1.000    1.000    1.000    1.000    1.000
+JAL redirected in ID                                          0    1.010    1.009    1.002    1.000    1.008    1.025    1.000
+JAL and backward branches redirected in ID                    0    1.072    1.042    1.004    0.991    1.029    1.048    0.952
+256 counters of 2 bits, redirect in ID, JAL too             512    1.083    1.075    1.024    1.013    1.039    1.067    0.986
+buffer in IF, 16 entries, whole tags and targets            928    1.142    1.117    1.022    1.009    1.085    1.076    1.009
+  8 tag bits, 12 target bits (chosen)                       352    1.142    1.117    1.022    1.009    1.085    1.076    1.009
+  the same, 4 entries                                        88    1.113    1.084    1.004    1.000    1.066    1.048    1.000
+  the same, 8 entries                                       176    1.130    1.104    1.017    1.004    1.076    1.060    1.004
+  the same, 32 entries                                      704    1.149    1.122    1.030    1.017    1.087    1.099    1.017
+  the same, 64 entries                                     1408    1.154    1.127    1.030    1.018    1.088    1.117    1.018
+  16 entries, 6 tag bits                                    320    1.141    1.117    1.022    1.009    1.085    1.075    1.009
+  16 entries, 4 tag bits                                    288    1.133    1.114    0.983    0.979    1.077    1.050    0.978
+  16 entries, 10 target bits                                320    1.141    1.117    1.022    1.009    1.085    1.077    1.009
+  16 entries, without the strong bit                        336    1.130    1.111    1.022    1.009    1.080    1.070    1.009
+  16 entries, a new branch replaces a strong one at once    352    1.138    1.114    1.022    1.009    1.084    1.073    1.009
+  16 entries, and JAL redirected in ID                      352    1.145    1.119    1.022    1.009    1.087    1.096    1.009
+every branch and JAL predicted right                          -    1.188    1.162    1.040    1.027    1.147    1.150    1.027
+every transfer predicted right, returns too                   -    1.213    1.181    1.198    1.184    1.177    1.199    1.040

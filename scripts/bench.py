@@ -32,14 +32,14 @@ LOCKSTEP_CONFIGS = ["full", "tiny1", "tiny2"]
 SHORT = "ERROR! Must execute for at least 10 secs for a valid result!"
 
 
-def compile_program(name, config, flags, iterations=0):
-    """Returns the hex file of one program for one configuration."""
+def compile_program(name, config, flags, iterations=0, relax=False):
+    """Returns the hex file of one program for one configuration. relax: the linker may shorten calls to JAL."""
     c = sim.params_of(config)
-    out = WORK / config / f"{name}{flags.replace(' ', '')[:12]}"
+    out = WORK / config / f"{name}{flags.replace(' ', '')[:12]}{'_relax' if relax else ''}"
     out.mkdir(parents=True, exist_ok=True)
     elf = out / f"{name}.elf"
     base = [sim.PREFIX + "gcc", f"-march={sim.march(config)}", "-mabi=" + ("ilp32e" if c["RV32E"] else "ilp32"),
-            "-mcmodel=medany", "-mno-relax", *flags.split(), "-fno-common", "-ffunction-sections", "-fdata-sections"]
+            "-mcmodel=medany", *([] if relax else ["-mno-relax"]), *flags.split(), "-fno-common", "-ffunction-sections", "-fdata-sections"]
     port = [PORT / "crt0.S", PORT / "syscalls.c"]
     # Each file is compiled on its own, and there is no link-time optimisation.
     if name == "coremark":

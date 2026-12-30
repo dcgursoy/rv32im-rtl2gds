@@ -1,0 +1,139 @@
+# Branch prediction
+
+The core of [spec.md](spec.md) fetches in a straight line and finds out in EX that a branch or jump is taken. The two
+instructions behind it are then thrown away. In CoreMark that is 17.6 % of the cycles (`results/bench/cpi.txt`). This document
+specifies an optional branch target buffer in the fetch stage. The parameter `BTB_ENTRIES` of `rvp_core` and `rvp_full_top` sets its size;
+0, the default, is the core without it (section 7).
+
+## 1. What was chosen, and why
+
+The choice was made with a model before there was RTL (`scripts/predictor.py choice`, `results/predictor/choice.txt`). The model replays the
+instructions that the core retired in CoreMark, Dhrystone and six small programs, each compiled in two ways. Without a predictor it
+gives exactly the measured cycles of every run. The table shows how many times faster each run gets. "Mean" is the geometric mean of the 16
+runs, "relaxed" that of CoreMark and Dhrystone in builds where the linker turns calls through a register into JAL.
+
+| Predictor | Bits | CoreMark `-O2` | Mean | Relaxed |
+|---|---|---|---|---|
+| JAL redirected in ID | 0 | 1.010 | 1.008 | 1.025 |
+| JAL and backward branches redirected in ID | 0 | 1.072 | 1.029 | 1.048 |
+| 256 counters of 2 bits, redirect in ID, JAL too | 512 | 1.083 | 1.039 | 1.067 |
+| Buffer read in IF, 16 entries, whole tags and targets | 928 | 1.142 | 1.085 | 1.076 |
+| **The same with 8 tag bits and 12 target bits** | **352** | 1.142 | 1.085 | 1.076 |
+| 8 entries | 176 | 1.130 | 1.076 | 1.060 |
+| 32 entries | 704 | 1.149 | 1.087 | 1.099 |
+| 16 entries, and JAL redirected in ID | 352 | 1.145 | 1.087 | 1.096 |
+| Every branch and JAL predicted right | | 1.188 | 1.147 | 1.150 |
+| Every transfer predicted right, returns too | | 1.213 | 1.177 | 1.199 |
+
+- A redirect from ID still loses a cycle for each taken transfer. A buffer that is read in IF loses none, so it wins although it holds few branches.
+- Short tags and targets are enough because the prediction is only a hint: EX compares it with the truth, and a wrong hint costs time and never
+  a wrong result. With 4 tag bits some instructions are taken for branches that they are not, and Dhrystone becomes slower than without a buffer.
+- With 16 entries most loops of these programs fit. 32 bring little more here, and more where the calls are JAL. The size is a parameter.
+- JAL redirected in ID on top of the buffer would bring a little more for no storage. It is not built: the fetch
+  address would get a third source, the adder in ID, which comes late in the cycle.
+- What is left on the table is mostly calls and returns through a register. They are not predicted (section 2), and Dhrystone, which does
+  little else, gains 1 to 2 %.
+
+## 2. The target buffer (`rvp_btb`)
+
+`BTB_ENTRIES` is 0 or a power of two from 4 to 64. With `N` entries and `I` = log2 `N`, an instruction at address `A` belongs to the
+entry with the number `(A + 4)[2 +: I]`. An entry has:
+
+| Field | Bits | Meaning |
+|---|---|---|
+| valid | 1 | predict a taken transfer |
+| strong | 1 | the last prediction of this entry was right |
+| tag | 8 | `(A + 4)[2 + I +: 8]` |
+| target | 12 | bits 13:2 of the target |
+
+`A + 4` and not `A`, because that is what IF has in a register when it needs the prediction. The predicted address takes bits 31:14 from
+`A + 4`. A target is *near* if its bits 31:14 are those of `A + 4`, that is, if it lies in the same block of 16 KiB. Only near targets can be
+predicted, and only they are entered.
+
+- **Reset** clears valid and strong.
+- **Read**, combinational: the address `S` in, hit and predicted address out. Hit means valid and equal tag. A read sees the entries as they were
+  before a write in the same cycle.
+- **Write**, at the end of the first cycle in EX of an instruction that is not a carrier in ID/EX, not FENCE.I or MRET, and not behind a flush-class
+  instruction in MEM or WB. "Predicted" means that IF went on at a predicted address behind it.
+
+  | Case | Entry of the instruction |
+  |---|---|
+  | Branch taken or JAL, target aligned, predicted right | strong = 1 |
+  | Branch taken or JAL, target aligned and near, not predicted or with a wrong address | if strong, strong = 0; otherwise valid = 1 with the new tag and target |
+  | Everything else that was predicted | if strong, strong = 0; otherwise valid = 0 |
+  | Everything else | unchanged |
+
+  An instruction that becomes a carrier in this very cycle (a misaligned address) counts as "everything else".
+
+JALR is never entered. A return goes to another address each time. A call through a register mostly does not, but to know that the prediction was right EX would
+have to compare the sum of a forwarded register and an offset before it can decide about the redirect. FENCE.I does not clear the buffer; there is no need, since
+every hint is checked.
+
+## 3. IF with the buffer
+
+The buffer needs `FETCH_DEPTH` = 3; with `BTB_ENTRIES` not 0 another depth is refused. New state in `rvp_fetch`, all 0 after reset:
+
+- `follow`: a request that is kept has been transferred, and nothing has been requested behind it yet. `fetch_pc` is then its address + 4.
+- `jump`, `jump_head`, `jump_pc`: one kept instruction, called the jumper, is followed by the predicted address `jump_pc` and not by its own address + 4.
+  `jump_head` is 1 if it is the next to leave ID, and 0 if one other instruction is before it. There are never two: a request needs a free place among three.
+- `jumped`: the instruction that left ID last was the jumper.
+
+Rules, in addition to those of spec section 5.3:
+
+- **fetch_pc.** When a kept request is transferred, `fetch_pc` becomes the address *of that request* + 4. While a request for a predicted address waits for ready,
+  `fetch_pc` is still the jumper's own address + 4.
+- **Lookup.** The buffer is read with `fetch_pc`, a register. The result means something only while `follow` is 1.
+- **Prediction.** In a cycle without a redirect and without a held request, in which a new request may be presented and `follow` is 1: if the
+  buffer hits and `jump` is 0, the request goes to the predicted address, and the youngest kept instruction becomes the jumper. If the buffer hits and
+  `jump` is 1, no request is presented in this cycle. Otherwise the request goes to `fetch_pc`.
+- A request that has been presented is not changed any more (rule P2), whatever the buffer says later.
+- **Head.** When the jumper leaves ID, `head_pc` becomes `jump_pc`, `jumped` becomes 1 and `jump` 0. If an instruction leaves ID in the very cycle in which it becomes the jumper,
+  the same happens with the address predicted in that cycle, and `jump` stays 0. For every other instruction `head_pc` advances by 4 and `jumped` becomes 0.
+- `jump` is a register, and the prediction looks at the register: that the jumper leaves ID now frees the place for the next cycle only. The request outputs do not depend on
+  whether ID advances, and are still functions of registers and of the two redirects (spec section 4.6).
+- **Redirect** clears `jump`, and `follow` unless the target is transferred in the same cycle.
+
+An instruction never leaves ID before its successor has been chosen: it is then the only kept one, everything discarded has been answered because responses come
+in order, and an older jumper has already left, so nothing keeps the request back.
+
+## 4. EX with the buffer
+
+In the first cycle that an instruction spends in EX, `head_pc` is the address at which IF went on behind it. EX compares that with the truth.
+
+| Instruction in EX, first cycle, not behind a flush-class instruction | Right address | Redirect |
+|---|---|---|
+| Branch taken or JAL, target aligned | target | unless `jumped` is 1 and `head_pc` is the target |
+| JALR, target aligned | target | always |
+| Taken with a misaligned target | none, it becomes a carrier | never |
+| Carrier in ID/EX, FENCE.I, MRET | decided in WB | never |
+| Everything else, also a load or store with a misaligned address | own address + 4 | if `jumped` is 1 |
+
+As before the redirect is raised once, in the first cycle, and squashes ID and IF.
+
+Costs with one-cycle memories: a wrong prediction loses two cycles, whatever the instruction is. A transfer predicted right loses none, or one if the instruction before it was predicted
+right too and is still in ID: there is one register for a predicted address. A jump to itself therefore takes 3 cycles for 2 rounds. In CoreMark this happens
+once in about 2,900 cycles.
+
+## 5. What it means for the memory
+
+A fetch address may now be one that no instruction of the program ever names: an address made from old target bits, anywhere in the 16 KiB block of the address behind an instruction. Without the
+buffer, over-fetch reaches only a few words beyond a transfer (spec section 4.3), and a register with a read side effect could stand behind the last instruction at that
+distance. **With the buffer that distance rule does not hold.** No such register may lie in a 16 KiB block that holds instructions or in the one behind it, unless the device
+tells instruction fetches from loads and answers them with an error. As before, every address must get an answer, and the number of outstanding requests does not
+change. A slow answer to a wrong prediction delays the right path, because responses come in order.
+
+## 6. What changes in the specification when it is on
+
+| Section of spec.md | Change |
+|---|---|
+| 3.4, interrupt latency | "Taken branch or jump in its first EX cycle" reads "instruction that EX redirects"; one that was predicted right belongs to the row of any other instruction. The maximum of 7 cycles stays (proven). |
+| 4.3, over-fetch | section 5 above |
+| 5.3, `fetch_pc` and `head_pc` | section 3 above |
+| 5.5, which instructions redirect | section 4 above |
+| 5.14, cycles | 2 for each redirect instead of 2 for each taken transfer, and the 1 of section 4 |
+
+## 7. The core without the buffer is the core from before
+
+The results of this repository outside `results/predictor/` (layout, proofs, coverage, benchmark scores) were made before the buffer existed, from the `rtl/` with the
+git id `daa8cb2881b1`. `scripts/btb_off.sh` proves with Yosys that with `BTB_ENTRIES` = 0 the FULL macro and the TINY system in both fetch depths are still the same circuits: every net that has a
+name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). A copy of the core with one changed comparison fails the same proof.
