@@ -143,13 +143,31 @@ sweep5 j_p16 --rtl c38cf00 --period 16 --util 45 --timing-only --with timing
 sweep5 j_p155 --rtl c38cf00 --period 15.5 --util 45 --timing-only --with timing
 
 # Utilisation and clock of the final RTL around the operating point
-sweep6 u_p16_40 --period 16 --util 40 --timing-only --with timing
-sweep6 u_p16_50 --period 16 --util 50 --timing-only --with timing
-sweep6 u_p16_55 --period 16 --util 55 --timing-only --with timing
-sweep6 u_p15 --period 15 --util 45 --timing-only --with timing
-sweep6 u_p155_50 --period 15.5 --util 50 --timing-only --with timing
-sweep6 u_p155_40 --period 15.5 --util 40 --timing-only --with timing
+sweep6 u_p16_40 --rtl 1660fde --period 16 --util 40 --timing-only --with timing
+sweep6 u_p16_50 --rtl 1660fde --period 16 --util 50 --timing-only --with timing
+sweep6 u_p16_55 --rtl 1660fde --period 16 --util 55 --timing-only --with timing
+sweep6 u_p15 --rtl 1660fde --period 15 --util 45 --timing-only --with timing
+sweep6 u_p155_50 --rtl 1660fde --period 15.5 --util 50 --timing-only --with timing
+sweep6 u_p155_40 --rtl 1660fde --period 15.5 --util 40 --timing-only --with timing
 
 # Full flow, up to DRC and LVS: one step faster, and the layout that is reported
-candidates f_p155 --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-final f_p16 --period 16 --util 45 --with timing
+candidates f_p155 --rtl 1660fde --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+final f_p16 --rtl 1660fde --period 16 --util 45 --with timing
+
+# The core with a branch target buffer of 8, 16 and 32 entries (docs/predictor.md), the same five members at 16 ns as the
+# clusters above. With no buffer the circuit is the one of cluster J.
+predictor v1_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v2_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v3_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44 --variant 4 --timing-only --with timing
+predictor v1_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v2_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v3_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44 --variant 4 --timing-only --with timing
+predictor v1_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v2_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v3_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44 --variant 4 --timing-only --with timing

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Place and route of the FULL macro with LibreLane (docs/spec.md section 9.1).
 
-  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--latency FILE]
+  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--btb N] [--latency FILE]
                      [--variant N] [--with timing] [--set KEY=VALUE...] [--timing-only]
-                                    --with adds the settings of flow/full/timing.json
+                                    --with adds the settings of flow/full/timing.json; --btb is the number of
+                                    entries of the branch target buffer (docs/predictor.md), 0 if it is not given
   harden.py resume NAME             goes on with a run that was interrupted
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
-  harden.py compare LABEL=NAME,NAME... ...
+  harden.py compare LABEL=NAME,NAME... ... [--save FILE]
                                     results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
-                                    of the changes, and which differences the ranges support
+                                    of the changes, and which differences the ranges support; --save names another file
   harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics, summary, paths, power and GDS of the reported run
@@ -395,21 +396,21 @@ def paths(d, corner, step=None):
         print("\n".join(lines))
 
 
-def make_variant(d, n):
+def make_variant(d, n, sources):
     """An equivalent of the RTL in directory d; returns the order of its source files. The package
     has to stay first."""
     rng = random.Random(n)
-    order = SOURCES[1:]
+    order = sources[1:]
     rng.shuffle(order)
     prefix = "".join(rng.choice("abcdefghjkmnpqrstvwxyz") for _ in range(3))
-    names = {m for s in SOURCES for m in re.findall(r"\bu_[a-z]\w*(?=\s*\()", (d / f"{s}.sv").read_text(encoding="utf-8"))}
-    for s in SOURCES:
+    names = {m for s in sources for m in re.findall(r"\bu_[a-z]\w*(?=\s*\()", (d / f"{s}.sv").read_text(encoding="utf-8"))}
+    for s in sources:
         f = d / f"{s}.sv"
         text = f.read_text(encoding="utf-8")
         for name in names:
             text = re.sub(rf"\b{name}\b", f"{prefix}_{name[2:]}", text)
         f.write_text(text, encoding="utf-8")
-    return [SOURCES[0], *order]
+    return [sources[0], *order]
 
 
 def prepare(args):
@@ -426,9 +427,11 @@ def prepare(args):
             tree = subprocess.run(["git", "-C", REPO, "rev-parse", "--short=12", f"{args.rtl}:rtl"], capture_output=True, text=True, check=True).stdout.strip()
             subprocess.run(f"git -C '{REPO}' archive {tree} | tar -x -C {tmp}", shell=True, check=True)
             rtl = pathlib.Path(tmp)
-        for s in SOURCES:
+        sources = [s for s in SOURCES if s != "rvp_btb" or (rtl / f"{s}.sv").exists()]      # older versions have no buffer
+        for s in sources:
             shutil.copy(rtl / f"{s}.sv", d / "rtl")
-    sources = make_variant(d / "rtl", args.variant) if args.variant else SOURCES
+    if args.variant:
+        sources = make_variant(d / "rtl", args.variant, sources)
     for f in (REPO / "flow/full").iterdir():
         shutil.copy(f, d)
     if args.latency:
@@ -437,6 +440,8 @@ def prepare(args):
     config.update({"VERILOG_FILES": [f"dir::rtl/{s}.sv" for s in sources], "CLOCK_PERIOD": args.period, "FP_CORE_UTIL": args.util})
     if args.density:
         config["PL_TARGET_DENSITY_PCT"] = args.density
+    if args.btb:
+        config["SYNTH_PARAMETERS"] = [f"BTB_ENTRIES={args.btb}"]
     if args.more:
         config.update(json.loads((d / f"{args.more}.json").read_text()))
     for item in args.set:
@@ -447,7 +452,7 @@ def prepare(args):
             config[key] = value
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     info = {"name": args.name, "period": args.period, "util": args.util, "settings": [f"{args.more}.json"] * bool(args.more) + args.set, "variant": args.variant, "timing_only": args.timing_only,
-            "rtl_tree": str(tree or provenance.rtl_tree())}
+            "rtl_tree": str(tree or provenance.rtl_tree()), "btb": args.btb}
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
     return d, info
 
@@ -602,7 +607,7 @@ def cluster(names):
         print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells and {p['buffers']} buffers, {p['from']} -> {p['to']}")
 
 
-def compare(groups):
+def compare(groups, save=None):
     """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
     keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
     data, out, distances = [], [], []
@@ -647,7 +652,7 @@ def compare(groups):
                            f"{names.get(p['from'], p['from'])} -> {names.get(p['to'], p['to'])}")
     text = "\n".join(out) + "\n"
     print(text, end="")
-    f = REPO / f"results/full/clusters_{period:g}ns.txt"
+    f = pathlib.Path(save or REPO / f"results/full/clusters_{period:g}ns.txt")
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).\n"
                  "# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.\n" + text)
@@ -732,11 +737,14 @@ def main():
     p.add_argument("--latency")
     p.add_argument("--with", dest="more", choices=["timing"])
     p.add_argument("--set", nargs="*", default=[])
+    p.add_argument("--btb", type=int, default=0, metavar="N")
     p.add_argument("--timing-only", action="store_true")
     p.add_argument("--variant", type=int, default=0)
     for name in ("show", "table", "cluster", "record"):
         sub.add_parser(name).add_argument("names", nargs="+")
-    sub.add_parser("compare").add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
+    p = sub.add_parser("compare")
+    p.add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
+    p.add_argument("--save")
     sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT")
     p = sub.add_parser("path")
     p.add_argument("name")
@@ -757,7 +765,7 @@ def main():
     if args.command == "resume":
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
     if args.command == "compare":
-        return compare(args.groups)
+        return compare(args.groups, args.save)
     if args.command == "depth":
         depth(args.versions)
         return 0
