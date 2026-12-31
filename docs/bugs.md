@@ -378,7 +378,7 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Symptom:** three points from the review of the design, before the RTL was reviewed. None is an error of the RTL.
   - `tb/irq_latency.sv` stops a correct core: an interrupt that becomes visible while a CSR instruction in EX is redirected, because IF had taken it for a jump, is handled after 6 cycles. The monitor demanded 5.
   - No proof and no test failed for a core that undoes every right prediction, or tells the buffer something wrong, or lets IF idle. Such a core computes the right results, only later.
-  - Apart from a branch that is not taken this time, the real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, so in them every wrong prediction was of the first kind.
+  - Apart from a branch that is not taken this time, and from code that was changed, the real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, and what they overwrite is never a jump, so in them every wrong prediction was of the first kind.
 - **Root cause:** the monitor treated "EX redirects" and "taken transfer" as the same thing, which they were until now. The properties were about what instructions do, and a prediction does nothing.
 - **Fix:** the CSR instruction keeps its row in the monitor. The group `guess` of `formal/props/core_props.sv` states when EX redirects, what the buffer hears and when IF asks. In the configuration `btbx`
   `tb/btb_random.sv` takes the place of the buffer and answers at random, so ordinary programs meet every kind of wrong prediction.

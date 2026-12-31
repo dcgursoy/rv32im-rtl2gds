@@ -1454,7 +1454,7 @@ and the random stimulus on all three, run on `rvp_core`.
 run, seeds 1 to 20) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
 = 0, `RV32E` = 1 with `EXT_M` = 1, `FETCH_DEPTH` 1 and 2 with the FULL parameters, and
 `RF_RESET` inverted in each configuration. With `BTB_ENTRIES` = 16 the core runs the simulation suites of FULL
-except the architecture tests, with 4 the directed tests and the random programs ([predictor.md](predictor.md) section 8). Each parameter check of section 2 is also shown to
+except the architecture tests, `inject` and FreeRTOS, with 4 the directed tests and the random programs ([predictor.md](predictor.md) section 8). Each parameter check of section 2 is also shown to
 stop elaboration, with one illegal value per parameter.
 
 **Applicability.** A test for a feature that section 3 declares absent is *not applicable*.
@@ -2403,7 +2403,7 @@ without changes. A later change to any of them is recorded in section 16 with it
 | 1.20 | 2026-12-28 | The table of commands in section 13 names `make fpga` and says that `make reproduce` leaves `results/fpga/` out. No change to the design. |
 | 1.21 | 2026-12-28 | FreeRTOS runs on `rvp_full_top` in simulation. Section 13 names its programs, its document and `make freertos`. No change to the design. |
 | 1.22 | 2026-12-29 | Section 13: `make reproduce` leaves out `results/cache/fpga.txt` as well, which needs Vivado; the line on `PROGRESS.md` is reworded. No change to the design. |
-| 1.23 | 2026-12-30 | An optional branch target buffer, parameter `BTB_ENTRIES`, specified in `docs/predictor.md`. With the default 0 the core is the one from before, which is proven (`results/predictor/off.txt`). Section 1.2: what was added outside the baseline. Section 2: the parameter. Section 4.3: the rule about over-fetch does not hold with the buffer. Sections 8.2, 9.1, 14 and 15 point to the document. |
+| 1.23 | 2026-12-30 | An optional branch target buffer, parameter `BTB_ENTRIES`, specified in `docs/predictor.md`. With the default 0 the core is the one from before, which is proven (`results/predictor/off.txt`). Section 1.2: what was added outside the baseline. Section 2: the parameter. Section 4.3: the rule about over-fetch does not hold with the buffer. Section 13: `make fpga` also makes `results/predictor/arty*.txt`, and `make reproduce` leaves them out. Sections 8.2, 9.1, 14 and 15 point to the document. |
 
 ## 17. References
 

@@ -1314,7 +1314,7 @@ module core_props (
   // --- Predictions are used and learned from (docs/predictor.md sections 2 to 4) ----------------
   // A core that undoes right predictions, asks for nothing while it could, or tells the buffer something wrong still executes
   // every instruction as it should: only time is lost, and no other group sees it.
-  // p_redirect: EX redirects if and only if IF did not go on where the instruction goes. p_jumped: whether it went on at a predicted
+  // p_redirect: EX redirects exactly in the cases of the table in docs/predictor.md section 4. p_jumped: whether IF went on at a predicted
   // address is what the requests on the bus say, not only what the core claims. p_wr_*: the buffer hears of every
   // instruction that can still commit once, in its first cycle in EX, and hears the truth. p_request, p_follow: IF asks for the next word
   // whenever there is a place for it, at the predicted address if there is a hit that it can follow. p_target: in the cycle in which

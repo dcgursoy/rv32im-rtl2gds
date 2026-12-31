@@ -230,16 +230,16 @@ source files and the names of the instances, and a little in the utilisation (43
 - **Synthesis is a lottery with few tickets.** Eight orders of the files give only two different netlists for each size, going by the number of cells. Without a buffer the deepest path of the one takes 5.31 ns before layout and that of the other 6.65 ns
   (`results/full/depth.txt`), and the two layouts of the worse one need 2.7 ns more than the median of the others. The older text of the same circuit (section 7) is at 5.92 ns.
 - **The larger table is not what makes 32 entries faster.** The logic is shorter also on paths where the buffer is not involved, which is the mapper's doing. In all eight of these layouts four buffers of the clock tree drive more capacitance
-  than they may (`layouts_14.5ns.txt` names them), which happens in none of the others; the tree is built with the default settings of the tool. Some layouts of every size have slew violations. Six of the eight meet 14.5 ns, so their periods are
+  than they may (`layouts_14.5ns.txt` names them), which happens in none of the others; the tree is built with the default settings of the tool. Slew violations occur with every size: in three of the eight layouts without a buffer, in three with 16 entries and in two with 32. Six of the eight meet 14.5 ns, so their periods are
   upper bounds. The violations could perhaps be repaired, but it was not tried, and the better clock is not counted as a gain.
-- **At 16 ns**, the clock of the reported layout, the medians of five layouts are 15.57 ns without a buffer, 16.07 with 8 entries, 15.99 with 16 and 15.23 with 32 (`layouts_16ns.txt`). The older text of the same circuit without a buffer (section 7) needs 15.94 ns there, so a change of the text alone
-  cost 2.3 % of the clock, nearly as much as the 16 entries (2.6 %). Most of them meet that clock. Then the flow stops
+- **At 16 ns**, the clock of the reported layout, the medians of five layouts are 15.57 ns without a buffer, 16.07 with 8 entries, 15.99 with 16 and 15.23 with 32 (`layouts_16ns.txt`). The older text of the same circuit without a buffer (section 7) needs 15.94 ns there. So the text alone
+  makes a difference of 2.3 %, nearly as much as the 16 entries (2.6 %), and today's text is the faster one. Most of these layouts meet 16 ns. Then the flow stops
   repairing, and the periods are only upper bounds. This was the first comparison, and a review of it asked for the one above.
 
 The areas are those of all standard cells with the tap and antenna cells, which [physical.md](physical.md) leaves out. The table stores 352 bits in flops, about 60 µm² for each bit with everything around it.
 
 **A complete layout with 16 entries** (`results/predictor/signoff/`), with the settings of the reported one and the same 16 ns. It is free of violations: DRC, LVS, antenna, setup, hold, slew and capacitance. The slowest path
-needs 15.93 ns, so 0.07 ns are left, against 0.18 ns in the reported layout. It is the same layout as one of the five at 16 ns above, so it is no further sample. Its core area is 332,364 µm², 14 % more. The netlist is proven equal to the RTL as in [physical.md](physical.md) section 6, and 20 of 20 faults planted in it are found.
+needs 15.93 ns, so 0.07 ns are left, against 0.18 ns in the reported layout. It differs from the first of the five at 16 ns above (15.92 ns) only in small details of the wiring, so it is no further sample. Its core area is 332,364 µm², 14 % more. The netlist is proven equal to the RTL as in [physical.md](physical.md) section 6, and 20 of 20 faults planted in it are found.
 In gate-level simulation without delays it runs the directed tests, resets in the middle of a run, riscv-tests and a short CoreMark, 133 runs, with the pins of the RTL in every cycle. 132 more runs have unknown values in the memory, and none fails (`gates.txt`).
 While it runs the piece of CoreMark on which the power of the reported layout was measured, it takes 17.6 mW instead of 14.9. It is done with it in 12 % less time, so the energy for the same instructions is 4 % higher.
 
@@ -252,7 +252,8 @@ While it runs the piece of CoreMark on which the power of the reported layout wa
 | 32 entries | 102.5 MHz | 9.38 ns | 3,485 and 2,260 |
 
 - **The clock met says little.** Without a buffer 102.5 and 105 MHz are missed and 107.5 is met with nothing to spare. Each clock has one placement, and that moves the result by more than a step. By the shortest period 16 entries cost 1 %.
-- **Here the buffer is on the slowest path.** It ends in the fetch address in eight of the ten builds with a buffer, and in one of the 15 without (ten of these are of the older text). So what the buffer adds on that path counts there.
+- **The slowest path goes through what the buffer adds.** It ends in the fetch address in all ten builds with a buffer, eight times in the register behind the adder and twice at the address pins of the block RAM. But it mostly ends there without a buffer
+  too, in nine of 15 builds, eight of them at the block RAM (ten of the 15 are of the older text). So the builds do not show that the buffer is the cause of the longer period.
 - **The table is small.** With 16 entries the system has 86 LUTs and 64 flops more, so the 320 bits of tags and targets, which have no reset, are not in flops.
 
 **Cycles and clock together** (`results/predictor/speed.txt`). Programs per second against the same core without a buffer, at the median clocks of the eight layouts:

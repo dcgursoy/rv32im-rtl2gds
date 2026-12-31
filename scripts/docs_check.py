@@ -16,7 +16,10 @@ FOLDERS = "cache|docs|flow|formal|fpga|results|rtl|scripts|sw|tb"
 
 
 def in_index():
-    r = subprocess.run(["git", "-C", REPO, "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8")
+    try:
+        r = subprocess.run(["git", "-C", REPO, "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError:
+        return None
     files = [REPO / f for f in r.stdout.split("\0") if f]
     return {p for f in files for p in (f, *f.parents)} if r.returncode == 0 and files else None
 
