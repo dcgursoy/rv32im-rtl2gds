@@ -240,6 +240,7 @@ The areas are those of all standard cells with the tap and antenna cells, which 
 
 **A complete layout with 16 entries** (`results/predictor/signoff/`), with the settings of the reported one and the same 16 ns. It is free of violations: DRC, LVS, antenna, setup, hold, slew and capacitance. The slowest path
 needs 15.93 ns, so 0.07 ns are left, against 0.18 ns in the reported layout. It is the same layout as one of the five at 16 ns above, so it is no further sample. Its core area is 332,364 µm², 14 % more. The netlist is proven equal to the RTL as in [physical.md](physical.md) section 6, and 20 of 20 faults planted in it are found.
+In gate-level simulation without delays it runs the directed tests, resets in the middle of a run, riscv-tests and a short CoreMark, 133 runs, with the pins of the RTL in every cycle. 132 more runs have unknown values in the memory, and none fails (`gates.txt`).
 While it runs the piece of CoreMark on which the power of the reported layout was measured, it takes 17.6 mW instead of 14.9. It is done with it in 12 % less time, so the energy for the same instructions is 4 % higher.
 
 **Cycles and clock together** (`results/predictor/speed.txt`). Programs per second against the same core without a buffer, at the median clocks of the eight layouts:
