@@ -72,3 +72,50 @@ measurement: method	N-13	minor	confirmed	predictor.py speed	The table named the 
 measurement: method	N-14	note	confirmed	predictor.md 9	Whether the buffer is on the slowest path, and whether it is worth its area, was not answered.	Written.
 measurement: method	N-15	note	confirmed	predictor.md 9, draft	The two rows without a buffer are the same circuit from two texts, which shows the scatter better than anything else.	Written.
 measurement: method	N-16	note	confirmed	predictor.md 10	The gains of larger programs come from a model that is not in the repository.	Only their range is given now.
+final: numbers	NUM-1	minor	confirmed	verification.md 5	The number of interrupts checked by the directed tests was the one from before the predictor.	Fixed: 11,273.
+final: numbers	NUM-2	minor	confirmed	interview.md	It says twenty-three questions, there are twenty-four.	Fixed.
+final: numbers	NUM-3	minor	confirmed, note	PROGRESS.md	The rows of milestones M4 and M5 name result files that hold more by now.	The rows stay as history. The row of the branch prediction names the present numbers.
+final: numbers	NUM-4	minor	confirmed	physical.md 5	At most six pins over the fanout limit in one layout; two layouts with 32 entries have seven.	Fixed.
+final: numbers	NUM-5	minor	confirmed	predictor.md 10	A speed-up of 1.16 given as 16 % of the cycles.	Fixed: about 14 %, and the other two numbers as well.
+final: numbers	NUM-6	minor	confirmed	predictor.md 7, PROGRESS.md	"Everything was recorded again" is not true of the simulated faults of the caches and of FreeRTOS.	Fixed: both texts name what is older.
+final: numbers	NUM-7	minor	confirmed	spec.md 8.2, verification.md 5	The core with a buffer does not run all suites of FULL, and with 4 entries only two.	Fixed: the suites are named.
+final: numbers	NUM-8	minor	confirmed	Makefile	The fault campaign takes about 40 hours and not "an hour or more".	Fixed.
+final: numbers	NUM-9	minor	confirmed	improvements.md, interview.md 16	2.5 ns where the section referred to says 2.7, and a reference to a question that does not mention it.	Fixed.
+final: numbers	NUM-10	note	confirmed	interview.md 24	The 3 % belong to one fault and not to both.	Fixed.
+final: claims	W-1	minor	confirmed	predictor.md 9	A reason given for the lower clock is not one: the branch decision selected the fetch address before as well, and paths without the buffer grew as much.	Rewritten: what is new on that path, and what speaks against it as the cause.
+final: claims	W-2	major	confirmed	predictor.md 9	"CoreMark is faster in any case" is false for the tuned build, 0.99 in the worst pairing.	Fixed.
+final: claims	W-3	major	confirmed	verification.md 5.9, spec.md 8.2, predictor.md 8	"Everything runs with the buffer as well": the architecture tests, FreeRTOS and `inject` do not.	Fixed: the texts say what runs and what does not.
+final: claims	W-4	minor	confirmed	predictor.md 9, README	The older text of the same circuit loses nearly as much clock as the buffer, and the text left that out.	Written. The README says what the medians are and not what the buffer costs.
+final: claims	W-5	minor	confirmed	predictor.md 9	The reason why eight builds are slower does not fit three of them.	Rewritten from the counts of each build.
+final: claims	W-6	note	confirmed	predictor.md 8, interview.md 24	"Every check would see it": only if a program meets the case.	Fixed.
+final: claims	W-7	minor	confirmed	predictor.md 8, formal.md 2	"EX redirects exactly when IF went somewhere else" is neither what the RTL does nor what the property says.	Fixed: the cases of the table in section 4.
+final: claims	W-8	minor	confirmed	README, interview.md 24, verification.md 6	The unit tests and the cycle model see some faults that only cost time.	Fixed: the statements are about the layers of the campaign.
+final: claims	W-9	minor	confirmed	predictor.md 9	The layouts with 32 entries are set aside for violations, and it is not said that the others have some too.	Fixed: which violations, in how many layouts of each size.
+final: claims	W-10	minor	confirmed	predictor.md 9	No file says which pins break the capacitance limit, or why.	`harden.py compare` names the pins. The reason that was given is gone.
+final: claims	W-11	minor	confirmed	predictor.md 1	The third that goes through registers is a share of all lost cycles and not of those of taken transfers.	Fixed.
+final: claims	W-12	minor	confirmed	predictor.md 8, bugs.md 27	The real buffer is also wrong about a branch that is not taken this time and about changed code.	Fixed.
+final: claims	W-13	minor	confirmed	interview.md 16, improvements.md	As NUM-9. At 16 ns the gain of the multiplier is only just larger than such luck.	Written.
+final: claims	W-14	minor	confirmed	predictor.md 6, 8 and 10	The bound of 7 cycles without its conditions.	Fixed in all three places.
+final: claims	W-15	note	confirmed	predictor.md 7	The proof of the core without a buffer does not cover other values of MUL_STEP.	Fixed: the parameters are named.
+final: claims	W-16	minor	confirmed	predictor.md 8	Behind two right predictions in a row the cycle model accepts two gaps.	Written.
+final: claims	W-17	minor	confirmed	README, interview.md	1.10 times is the `-O2` build; the tuned one gains 1.08 times.	Fixed.
+final: claims	W-18	minor	confirmed	predictor.md 10	The three larger programs of a reviewer are seven in one binary and two more.	Fixed.
+final: claims	W-19	note	confirmed	predictor.md 8 and 9	The twenty programs are 20 builds of eight.	Fixed.
+final: claims	W-20	note	confirmed, minor	verification.md 5	As NUM-1.	Fixed.
+final: claims	W-21	note	refuted	predictor.md 9	The text does not answer why 32 entries are not the recommended size.	It does. A sentence on the row that the table leaves out was added.
+final: scripts	S-1	major	confirmed	layouts.py	`make layouts` still stopped: the repair of M-5 lost one layout of the 16 ns comparison.	Fixed, and the report was then run from start to end.
+final: scripts	S-2	note	confirmed	harden.py compare	The older RTL has one source file fewer, so its members are no pairs with the others.	No pairs are printed for it.
+final: scripts	S-3	note	confirmed	Makefile	15 FPGA builds and not 9, so five hours more and not three.	Fixed, in the README and PROGRESS.md as well.
+final: scripts	S-4	note	confirmed	Makefile, fpga.py	The FPGA builds with a buffer were missing among the results that need Vivado.	Fixed.
+final: scripts	S-5	note	confirmed	harden.py	The usage text of `depth` did not name the size of the buffer.	Fixed.
+final, second round: texts	D-1	major	confirmed	predictor.md 9, interview.md 24	The slowest path was said to end in the fetch address in 8 of 10 FPGA builds with a buffer and 1 of 15 without. The address pins of the memory are the fetch address too: 10 of 10 and 9 of 15.	Fixed, and the conclusion that the buffer is the cause is gone.
+final, second round: texts	D-2	minor	confirmed, note	predictor.md 9	The complete layout is not one of the five at 16 ns.	Fixed: it differs from the first of them in small details of the wiring.
+final, second round: texts	D-3	minor	confirmed	predictor.md 9	The older text is the slower one, so the change of the text cost nothing.	Fixed.
+final, second round: texts	D-4	minor	confirmed, note	bugs.md 27	Of the two exceptions of W-12 only one was added there.	Fixed.
+final, second round: texts	D-5	note	confirmed	interview.md 24	An inserted sentence made "they" point to the wrong thing.	Fixed.
+final, second round: texts	D-6	note	confirmed	docs/review/README.md	The reviewers of the measurement did have a draft, and the two commands are M-1 and M-5.	Fixed.
+final, second round: texts	D-7	note	confirmed	predictor.md 9	The slew violations were not counted for each size, against the resolution of W-9.	Written.
+final, second round: texts	D-8	note	confirmed	spec.md 16	The change of section 13 was missing in the list of changes.	Written.
+final, second round: texts	D-9	note	confirmed	spec.md 8.2	`inject` and FreeRTOS were missing among what runs without the buffer only.	Fixed.
+final, second round: texts	D-10	note	confirmed	core_props.sv	The comment of p_redirect still had the statement of W-7.	Fixed. The statement itself was right.
+final, second round: scripts	SC-1	minor	confirmed, note	docs_check.py	Without the program git the script stops instead of taking the files on disk.	Fixed.

@@ -415,5 +415,7 @@ are recorded in the changelog at the end of `docs/spec.md`.
   than the one checked out. And the step that measures the depth of the logic made up its own list of arguments, in which the size of the buffer was missing.
 - **Fix:** the proof takes the RTL of the layout and names it in its result, as it had read it from there all along. The depth step gets its arguments from the parser of the `run` command,
   so that a new option cannot be forgotten there (commit `e16077c` and the one of this entry).
-- **Caught by:** a reader of the scripts, who compared the ids and the names of the arguments. Both steps have been run since, the first with the layout that has a target buffer.
+- **The repair broke another step.** The same commit replaced the list of the older RTL's layouts in the 16 ns comparison, where it had to add to it. One of five was lost, and the comparison refuses lists that
+  do not match, so `make layouts` still stopped. The last readers found it by replaying the step on the list of layouts. It is corrected (commit `d5b6e4e`), and the report step was then run from start to end: all its result files came out as they were recorded.
+- **Caught by:** a reader of the scripts, who compared the ids and the names of the arguments. Both steps were run after that, the first with the layout that has a target buffer, but the second only in parts. That is how its other error stayed.
 - **Why it escaped:** these commands take hours to days, so they are not part of `make test`, and the results they write were still the right ones.
