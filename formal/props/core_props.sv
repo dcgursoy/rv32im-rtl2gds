@@ -1314,13 +1314,17 @@ module core_props (
   // --- Predictions are used and learned from (docs/predictor.md sections 2 to 4) ----------------
   // A core that undoes right predictions, asks for nothing while it could, or tells the buffer something wrong still executes
   // every instruction as it should: only time is lost, and no other group sees it.
-  // p_redirect: EX redirects if and only if IF did not go on where the instruction goes. p_wr_*: the buffer hears of every
+  // p_redirect: EX redirects if and only if IF did not go on where the instruction goes. p_jumped: whether it went on at a predicted
+  // address is what the requests on the bus say, not only what the core claims. p_wr_*: the buffer hears of every
   // instruction that can still commit once, in its first cycle in EX, and hears the truth. p_request, p_follow: IF asks for the next word
-  // whenever there is a place for it, at the predicted address if there is a hit that it can follow.
+  // whenever there is a place for it, at the predicted address if there is a hit that it can follow. p_target: in the cycle in which
+  // the program counter is set the new address is asked for at once, if the memory still takes a request.
   (* hierconn *) wire        \dut.flush ;
   (* hierconn *) wire        \dut.id_jumped ;
   (* hierconn *) wire        \dut.btb_hit ;
   (* hierconn *) wire [31:2] \dut.btb_target ;
+  (* hierconn *) wire [31:2] \dut.redirect_target ;
+  (* hierconn *) wire [31:2] \dut.flush_target ;
   (* hierconn *) wire        \dut.g_btb.u_btb.wr_valid_i ;
   (* hierconn *) wire [31:2] \dut.g_btb.u_btb.wr_seq_i ;
   (* hierconn *) wire        \dut.g_btb.u_btb.wr_jumped_i ;
@@ -1343,6 +1347,24 @@ module core_props (
     end
   end
 
+  // A bit for each instruction that was asked for and is not in EX yet, the oldest in bit 0: the word behind it was asked for at a
+  // predicted address. The bit of the instruction that enters EX goes along.
+  logic [2:0]    g_marks, g_marks_now;
+  logic [CW-1:0] g_young;          // the number of the youngest, when a request is made behind it
+  logic          g_guessed, g_mark_ex;
+  assign g_young     = f_count + f_out - f_disc - CW'(1);
+  assign g_guessed   = g_open && \dut.btb_hit && imem_req_valid && !\dut.u_fetch.held_q && !g_redir;
+  assign g_marks_now = g_marks | (3'(g_guessed) << g_young);
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      g_marks   <= '0;
+      g_mark_ex <= 1'b0;
+    end else begin
+      g_marks   <= g_redir ? '0 : \dut.id_adv ? g_marks_now >> 1 : g_marks_now;
+      g_mark_ex <= \dut.id_adv && !g_redir && g_marks_now[0];
+    end
+  end
+
   logic        g_first, g_branch, g_goes, g_there;
   logic [31:2] g_next;
   // An instruction that may commit, in its first cycle in EX, and not a carrier, FENCE.I or MRET
@@ -1351,9 +1373,10 @@ module core_props (
   assign g_branch = g_goes && (e.ctrl.ct != rvp_pkg::CT_JALR);                     // that the buffer may learn
   assign g_next   = g_goes ? \dut.ex_target [31:2] : e.pc + 30'd1;
   // IF went on where the instruction goes. For JALR that does not count, and a taken transfer to a misaligned address goes nowhere.
-  assign g_there  = !g_goes ? !\dut.id_jumped : (g_branch && \dut.id_jumped && (f_head_pc == g_next));
+  assign g_there  = !g_goes ? !g_mark_ex : (g_branch && g_mark_ex && (f_head_pc == g_next));
 
-  logic g_room, g_blocked;
+  logic g_room, g_blocked, g_space;
+  assign g_space   = \dut.u_fetch.fetch_en_q && !\dut.u_fetch.held_q && (8'(f_out) < 8'(FETCH_DEPTH));
   assign g_room    = \dut.u_fetch.fetch_en_q && !\dut.u_fetch.held_q && (8'(f_count) + 8'(f_out) < 8'(FETCH_DEPTH));
   assign g_blocked = g_open && \dut.btb_hit && \dut.u_fetch.jump_q ;
 
@@ -1362,16 +1385,21 @@ module core_props (
       i_new:         assert (!e.valid || (g_new == !\dut.redir_done_q ));
       p_open:        assert (g_open == \dut.u_fetch.follow_q );
       p_redirect:    assert (\dut.redirect == (g_first && !g_there && !(\dut.ex_ct_taken && \dut.ex_target [1])));
-      p_jumped:      assert (!g_first || \dut.id_jumped || (f_head_pc == e.pc + 30'd1));
+      i_marks:       assert (g_marks == (3'(\dut.u_fetch.jump_q ) << (f_jump_pos - 1)));
+      p_jumped:      assert (!g_first || (\dut.id_jumped == g_mark_ex));
+      p_straight:    assert (!g_first || g_mark_ex || (f_head_pc == e.pc + 30'd1));
       p_wr_once:     assert (\dut.g_btb.u_btb.wr_valid_i == g_first);
       p_wr_seq:      assert (!g_first || (\dut.g_btb.u_btb.wr_seq_i == e.pc + 30'd1));
-      p_wr_jumped:   assert (!g_first || (\dut.g_btb.u_btb.wr_jumped_i == \dut.id_jumped ));
+      p_wr_jumped:   assert (!g_first || (\dut.g_btb.u_btb.wr_jumped_i == g_mark_ex));
       p_wr_taken:    assert (!g_first || (\dut.g_btb.u_btb.wr_taken_i == g_branch));
       p_wr_target:   assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_target_i == g_next));
       p_wr_right:    assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_right_i == g_there));
       p_request:     assert (!(g_room && !g_redir && !g_blocked) || imem_req_valid);
       p_blocked:     assert (!(g_room && !g_redir && g_blocked) || !imem_req_valid);
       p_follow:      assert (!(g_room && !g_redir && !g_blocked && g_open && \dut.btb_hit ) || (imem_req_addr[31:2] == \dut.btb_target ));
+      p_target:      assert (!(g_redir && g_space) ||
+                             (imem_req_valid && (imem_req_addr[31:2] == (\dut.flush ? \dut.flush_target : \dut.redirect_target ))));
+      p_target_ex:   assert (!(\dut.redirect && !\dut.u_fetch.held_q ) || g_space);
     end
   end
 `endif

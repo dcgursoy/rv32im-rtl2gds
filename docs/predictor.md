@@ -7,7 +7,8 @@ specifies an optional branch target buffer in the fetch stage. The parameter `BT
 
 ## 1. What was chosen, and why
 
-The choice was made with a model before there was RTL (`scripts/predictor.py choice`, `results/predictor/choice.txt`). The model replays the
+The choice was made with a model before there was RTL (`scripts/predictor.py choice`, `results/predictor/choice.txt`; the file was
+made again later, on the RTL of today with the buffer left out, with the same numbers). The model replays the
 instructions that the core retired in CoreMark, Dhrystone and six small programs, each compiled in two ways. Without a predictor it
 gives exactly the measured cycles of every run. The table shows how many times faster each run gets. "Mean" is the geometric mean of the 16
 runs, "relaxed" that of CoreMark and Dhrystone in builds where the linker turns calls through a register into JAL.
@@ -26,13 +27,15 @@ runs, "relaxed" that of CoreMark and Dhrystone in builds where the linker turns 
 | Every transfer predicted right, returns too | | 1.213 | 1.177 | 1.199 |
 
 - A redirect from ID still loses a cycle for each taken transfer. A buffer that is read in IF loses none, so it wins although it holds few branches.
+- The bits are those of the storage. The fetch stage needs 34 flops more, whatever the size (section 3).
 - Short tags and targets are enough because the prediction is only a hint: EX compares it with the truth, and a wrong hint costs time and never
   a wrong result. With 4 tag bits some instructions are taken for branches that they are not, and Dhrystone becomes slower than without a buffer.
 - With 16 entries most loops of these programs fit. 32 bring little more here, and more where the calls are JAL. The size is a parameter.
 - JAL redirected in ID on top of the buffer would bring a little more for no storage. It is not built: the fetch
   address would get a third source, the adder in ID, which comes late in the cycle.
-- What is left on the table is mostly calls and returns through a register. They are not predicted (section 2), and Dhrystone, which does
-  little else, gains 1 to 2 %.
+- Of the cycles that taken transfers still cost with 16 entries, about a third in CoreMark and on average are calls and returns through a register, which are not
+  predicted (section 2). The rest are branches and JAL that the buffer has lost or predicts wrongly. In Dhrystone it is the other way round: 88 % are calls and
+  returns through a register, and the buffer gains 1 to 2 %.
 
 ## 2. The target buffer (`rvp_btb`)
 
@@ -114,7 +117,8 @@ As before the redirect is raised once, in the first cycle, and squashes ID and I
 
 Costs with one-cycle memories: a wrong prediction loses two cycles. Behind a multiply, a divide, a CSR instruction, FENCE.I or MRET it loses nothing, because the next
 instruction has to wait there for longer anyway (a multiply waits 32 / `MUL_STEP` cycles; with `MUL_STEP` = 32 that is one, and a wrong prediction loses the other). Behind a load the wait for its value is over within the two cycles. A transfer predicted right loses none, or one if the instruction before it was predicted
-right too and is still in ID: there is one register for a predicted address. A jump to itself therefore takes 3 cycles for 2 rounds. In CoreMark this happens
+right too and is still in ID: there is one register for a predicted address. Behind the transfer that waited it is free again, so a chain of two or three
+jumps loses one cycle and one of four or five loses two, and a jump to itself takes 3 cycles for 2 rounds. In CoreMark this happens
 once in about 2,900 cycles.
 
 ## 5. What it means for the memory
@@ -135,15 +139,16 @@ change. A slow answer to a wrong prediction delays the right path, because respo
 | 3.4, interrupt latency | "Taken branch or jump in its first EX cycle" reads "instruction that EX redirects"; one that was predicted right belongs to the row of any other instruction. A CSR instruction in EX that is redirected keeps its own row: the larger number counts. The maximum of 7 cycles stays (proven). |
 | 4.3, over-fetch | section 5 above |
 | 5.3, the rules for a request, `fetch_pc` and `head_pc` | section 3 above. There can be a place in the FIFO and no request: a hit behind a jumper that has not left ID |
-| 5.5, 5.8, and rows H7, H21, H22 and H25 of 5.10: which instructions redirect | section 4 above. Where these say "taken branch, JAL or JALR", read "instruction that EX redirects" |
+| 5.1, 5.5, 5.8, and rows H7, H21, H22 and H25 of 5.10: which instructions redirect | section 4 above. Where these say "taken branch, JAL or JALR", read "instruction that EX redirects" |
 | 6, what a squashed instruction can do | "It raises no redirect either, with one exception: a branch or jump directly behind a load or store" reads "an instruction that EX redirects directly behind a load or store". If a branch there reads a register that was never written, its entry in the buffer is unknown as well, and stays so in a four-state simulation. The rule for the start-up code that follows there covers this too. |
 | 6, which flops are reset, and the check of their number | Tag and target of each entry have no reset, 20 bits for each. The valid bit says whether they mean anything, and it is reset. `scripts/comb_paths.py` counts them |
+| 7, the list of modules | `rtl/rvp_btb.sv`, the buffer, instantiated only if `BTB_ENTRIES` is not 0 |
 
 ## 7. The core without the buffer is the core from before
 
 The results of this repository outside `results/predictor/` (layout, proofs, coverage, benchmark scores) were made before the buffer existed, from the `rtl/` with the
 git id `daa8cb2881b1`. `scripts/btb_off.sh` proves with Yosys that with `BTB_ENTRIES` = 0 the FULL macro, also with the other parameters that are tested, and the TINY system in both fetch depths are still the same circuits: every net that has a
-name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). Two copies of the core with one change each, in the fetch stage and in EX, fail the same proof.
+name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). Three copies of the core with one change each, in the fetch stage, in EX and in a reset value, fail the same proof.
 
 ## 8. How it is checked
 
@@ -158,14 +163,14 @@ claim a hit, or not, with any address. What is proven of the core then holds for
 | `scripts/props.sh --configs btb` | All groups of [formal.md](formal.md) section 2, proven by induction: the instructions are executed in program order, none lost and none twice; each is the word at its PC and has the effect of the ISA model; the protocol of both interfaces; traps, CSRs, the interrupt latency of at most 7 cycles, and that the core never stops |
 | `scripts/rvfi.sh --configs btb` | The riscv-formal checks of FULL, bounded, at the same depths |
 | `scripts/comb_paths.sh` | No new path from an input to an output, no latch |
-| `scripts/props.sh --configs btb --groups guess` | Predictions are used and learned from, by induction: EX redirects exactly when IF went somewhere else than the instruction, the buffer hears of each instruction once and hears the truth, and IF never waits when it could ask for the next word |
+| `scripts/props.sh --configs btb --groups guess` | Predictions are used and learned from, by induction: EX redirects exactly when IF went somewhere else than the instruction, and where IF went is read from the requests on the bus; the buffer hears of each instruction once and hears the truth; IF never waits when it could ask for the next word, and asks for the right one in the very cycle of a redirect or flush, unless an older request still waits |
 | `scripts/cache_props.sh --groups fair_btb` | What the caches assume about the core: at most three data accesses while one fetch waits |
 
 **The buffer.** `formal/props/btb_props.sv` compares it in all five sizes with a model of the table in section 2, by induction and with nothing assumed: when it hits,
 which address it names, and that each entry is what the last writes made of it.
 
-**Time.** `sw/directed/p01_predict.S` measures 53 calls of short routines and compares each with the exact number of cycles that sections 2 to 4 give: loops, jumps behind jumps, a branch that changes its mind,
-targets in another block, instructions that share an entry with a jump, and FENCE.I. `scripts/predictor.py cycles` goes further: for 20 compiled programs it runs a model of the buffer
+**Time.** `sw/directed/p01_predict.S` measures 61 calls of short routines and compares each with the exact number of cycles that sections 2 to 4 give: loops, chains of jumps, a jump behind an instruction that waits, a branch that changes its mind,
+targets in another block, instructions of every kind that share an entry with a jump, but for those that trap, and FENCE.I. `scripts/predictor.py cycles` goes further: for 20 compiled programs it runs a model of the buffer
 next to the core and demands that each of the gaps between two retired instructions is the one that the rules give.
 
 **Traps.** `sw/directed/p02_predict_traps.S` has seven instructions that trap, and MRET, share an entry with a jump: IF goes on at a predicted
@@ -179,5 +184,5 @@ shorter than that. In the configuration `btbx` `tb/btb_random.sv` stands in for 
 impossible addresses. The directed tests, the random programs and riscv-tests run on it in lockstep with Spike.
 
 **Everything else** runs with the buffer as it does without: the directed tests, random programs with 16 and with 4 entries,
-riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 24 faults were planted in it
+riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 26 faults were planted in it
 ([verification.md](verification.md) section 6).

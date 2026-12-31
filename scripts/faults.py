@@ -42,11 +42,12 @@ FAULTS = {
     "csr_hold_short": "H13, H17", "fence_i_plain": "H14", "trap_mpie": "H15", "irq_mepc": "H16", "irq_executes": "H16",
     "irq_cause_late": "H16", "redirect_wrong": "H21", "redirect_twice": "H22", "keep_discarded": "H25, H26",
     "inst_on_trap": "section 3.2",
-    # The branch predictor. With the last eleven every instruction still does the right thing: only time is lost.
+    # The branch predictor. With the last thirteen every instruction still does the right thing: only time is lost.
     "btb_none": "control, the RTL without a fault, with a branch target buffer",
     **{f"btb_{n}": "predictor.md section 4" for n in ("no_undo", "any_target", "undo_where", "jalr_guess", "low_bits")},
     **{f"btb_{n}": "predictor.md section 3" for n in ("two_jumps", "jump_lost", "jump_early", "jump_stays", "follow_old", "held_moves", "flag_lost", "disc_count")},
     "btb_undo_right": "predictor.md section 4", "btb_idle": "predictor.md section 3", "btb_after_wait": "predictor.md section 3",
+    "btb_flag_early": "predictor.md section 3", "btb_late_target": "section 5.3, redirect rule 3",
     **{f"btb_{n}": "predictor.md section 2" for n in ("wr_always", "wr_dropped", "wr_where", "wr_right", "tag", "far", "strong", "kept")},
 }
 CONTROLS = ("none", "btb_none")

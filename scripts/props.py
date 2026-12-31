@@ -169,6 +169,8 @@ MUTANTS = {
     "btb_wr_right":   ("rvp_core", ".wr_right_i (ex_right),", ".wr_right_i (1'b0),", "guess"),
     "btb_idle":       ("rvp_fetch", "(room && !(hit && jump_q))", "(room && !(follow_q && jump_q))", "guess"),
     "btb_after_wait": ("rvp_fetch", "follow_q    <= xfer_kept || (follow_q && !redirect);", "follow_q    <= (xfer_kept && !held_q) || (follow_q && !xfer_kept && !redirect);", "guess"),
+    "btb_flag_early": ("rvp_fetch", "jumped_q    <= jump_leaves;", "jumped_q    <= jump_leaves || (jump_q && id_pop_i);", "guess"),
+    "btb_late_target": ("rvp_fetch", "assign out_room = out_q < CW'(FETCH_DEPTH);", "assign out_room = out_q < CW'(FETCH_DEPTH - 1);", "guess"),
     "btb_tag":        ("rvp_btb", "valid_q[rd_idx] && (tag == rd_tag);", "valid_q[rd_idx];", "btb"),
     "btb_far":        ("rvp_btb", "!wr_right_i && near;", "!wr_right_i;", "btb"),
     "btb_strong":     ("rvp_btb", "replace = enter && !strong_q[wr_idx];", "replace = enter;", "btb"),
@@ -190,7 +192,7 @@ COUNTS = {(c, g): n for c, row in {
     "tiny1": (75, 103, 83, 92, 85, 100, 163, 79, 130, 81, 17, 18, 5, 41, 1),
     "tiny2": (77, 105, 85, 95, 87, 102, 165, 81, 132, 83, 17, 18, 5, 41, 1),
     "btb":   (83, 127, 91, 102, 93, 108, 171, 87, 140, 89, 24, 18, 5, 49, 1),
-}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7, ("btb", "btb"): 35, ("btb", "btbcov"): 30, ("btb", "guess"): 96}
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7, ("btb", "btb"): 35, ("btb", "btbcov"): 30, ("btb", "guess"): 100}
 
 
 def put(path, data):
@@ -364,7 +366,7 @@ def main():
         if mutant:
             # A property of this project by its name, one of riscv-formal's check by its line.
             hit = (re.search(r"failed assertion core_props\._witness_\S* at rvfi_(insn_check\.sv:\d+)\S* step (\d+)", log) or
-                   re.search(r"failed assertion \S*?([ap]_\w+) at .*? step (\d+)", log))
+                   re.search(r"failed assertion .*?\b([ap]_\w+) at .*? step (\d+)", log))
             ok = verdict == "FAIL" and hit is not None
             lines.append(f"  {mutant:16s} {g:6s} {verdict:8s} " + (f"{hit.group(1)} at step {hit.group(2)}" if hit else "none"))
         else:

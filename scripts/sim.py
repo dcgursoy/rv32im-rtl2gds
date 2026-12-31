@@ -451,25 +451,24 @@ def rvtests_program(src, elf):
 
 def rvtests(args):
     """rv32ui, rv32um and rv32mi in the suite's own environment, FULL in zero-wait and random timing."""
-    config, = args.configs or ["full"]             # or "btb"
-    exe = build_sims([("verilator", config)])[("verilator", config)]
-    out = WORK / "rvtests" / config
+    configs = args.configs or ["full"]             # or with the target buffer: "btb", "btbx"
+    exe = build_sims([("verilator", c) for c in configs])
 
-    def one(suite, src, mode, plus, seed):
-        elf = out / f"{suite}-{src.stem}-{mode}.elf"
+    def one(config, suite, src, mode, plus, seed):
+        elf = WORK / "rvtests" / config / f"{suite}-{src.stem}-{mode}.elf"
         hexfile = rvtests_program(src, elf)
         if hexfile is None:
             return Result("", False, "did not assemble", elf.with_suffix(".log"), "", 0)
-        return run("verilator", exe, hexfile, elf.with_suffix(".log"), plus + ["+timeout=300000"], seed)
+        return run("verilator", exe[("verilator", config)], hexfile, elf.with_suffix(".log"), plus + ["+timeout=300000"], seed)
 
     jobs, tests = [], {}
     for suite, src in rvtests_sources():
         tests[suite] = tests.get(suite, 0) + 1
         alone = ["+nolockstep"] if src.stem in RVTESTS_ALONE else []
         for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
-            plus = plus + alone
-            jobs.append((f"{suite}/{src.stem}/{mode}",
-                         lambda a=(suite, src, mode, plus, seed): one(*a)))
+            for config in configs:
+                jobs.append((f"{suite}/{src.stem}/{mode}" + (f"/{config}" if len(configs) > 1 else ""),
+                             lambda a=(config, suite, src, mode, plus + alone, seed): one(*a)))
     for suite, na in RVTESTS_NA.items():
         print(f"{suite}: {tests[suite]} tests; not applicable: {', '.join(na) or 'none'}")
     print("without lockstep: " + ", ".join(f"{t} ({why})" for t, why in RVTESTS_ALONE.items()))

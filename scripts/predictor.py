@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The branch target buffer in numbers (docs/predictor.md sections 1 and 7).
+"""The branch target buffer in numbers (docs/predictor.md sections 1, 4 and 9).
 
   predictor.py choice [--save]   models of several predictors on the instructions the core retires
   predictor.py cycles [--save]   the RTL with buffers of 4 to 64 entries
@@ -196,14 +196,17 @@ def one_measured(path, entries):
     rows, first, last = load(path)
     buffer = Buffer(entries) if entries else None
     seen, odd, prev, loss, pair = collections.Counter(), collections.Counter(), None, 0, False
+    waited = False
     for i, (cycle, pc, insn, rd, nxt) in enumerate(rows[:last + 1]):
         if i == first:
             seen.clear()
         k, cost = base_cost(prev, insn, loss)
         if prev:
             extra = cycle - prev[2] - 1 - cost - loss
-            # Behind two predicted transfers in a row a cycle may be missing: there is one register for the address.
-            if pair and extra == 1:
+            # Behind two predicted transfers in a row a cycle may be missing: there is one register for the address. Behind the
+            # transfer that waited it is free again, so it is never missing twice in a row.
+            waited = pair and extra == 1
+            if waited:
                 seen["pair"] += 1
             elif extra:
                 odd[(prev[0], k, extra)] += 1
@@ -218,7 +221,7 @@ def one_measured(path, entries):
             seen["right" if right else "return or call" if op == JALR else "wrong"] += 1
         elif guess is not None:
             seen["not taken" if op == BRANCH else "no transfer"] += 1
-        pair = right and prev is not None and prev[3]
+        pair = right and prev is not None and prev[3] and not waited
         prev = (k, rd, cycle, right)
     return rows[last][0] - rows[first][0], last - first, seen, odd
 

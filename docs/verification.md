@@ -215,7 +215,7 @@ stages hold.
 | `h24_muldiv_wait` | H24 | an operation that finishes while the access ahead waits; the same when that access then faults (only where M exists) |
 | `h24_muldiv_abort` | 27 | an access that faults drops the multiply or divide behind it, and an operation of either kind follows; besides the memory modes with every response delay from 1 to 40 cycles, so that every phase of a divide is hit, the last cycle included (only where M exists) |
 | `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
-| `p01_predict` | | the exact cost of right and wrong predictions, for every row of the tables in [predictor.md](predictor.md) (only with a target buffer) |
+| `p01_predict` | | the exact cost of right and wrong predictions for every row of the tables in [predictor.md](predictor.md) but the instructions that trap (only with a target buffer) |
 | `p02_predict_traps` | | instructions that trap, and MRET, taken for a jump: the same trap with the same addresses as without the wrong prediction; a predicted address without memory (only with a target buffer) |
 | `p03_predict_irq` | H16 | an interrupt in each of 24 cycles around a wrong and a right prediction; it returns to the next instruction of the program (only with a target buffer) |
 

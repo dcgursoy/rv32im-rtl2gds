@@ -53,6 +53,14 @@ TEST_BEGIN
   CALL pair, 4, 4
   CALL pair, 4, 1
   CALL pair, 4, 1
+  CLEAN
+  CALL chain, 4, 6              // three in a row: still one, the third does not wait for the second
+  CALL chain, 4, 1
+  CALL chain, 4, 1
+  CLEAN
+  CALL behind_a_wait, 6, 3      // behind an instruction that is held in ID for a load: only that hold is left
+  CALL behind_a_wait, 6, 1
+  CALL behind_a_wait, 6, 1
 
   TEST(4)                       // a branch that changes its mind: weak and strong
   CLEAN
@@ -136,6 +144,10 @@ TEST_BEGIN
   CHECK(x14, 7)
   CALL second_fence, 2, 4       // the flush in WB decides, as always
   ALIAS fence, 2, 4
+  la   x7, second_mret + 4
+  csrw mepc, x7
+  CALL second_mret, 2, 4
+  ALIAS mret, 2, 4
 #ifdef EXT_M
   li   x9, 7
   li   x15, 6
@@ -192,6 +204,26 @@ pair:
 1:j    2f
   ebreak
 2:addi x8, x8, 1
+  ret
+
+  .balign 16
+chain:
+  j    1f
+  ebreak
+1:j    2f
+  .space 16
+2:j    3f
+  .space 8
+3:ret
+
+  .balign 16
+behind_a_wait:
+  lw   x13, 0(x2)
+  addi x13, x13, 1
+  j    1f
+  ebreak
+1:nop
+  nop
   ret
 
   .balign 16
@@ -252,6 +284,7 @@ second_\k:
   FIRST return
   FIRST csr
   FIRST fence
+  FIRST mret
   FIRST jump
   FIRST through
 #ifdef EXT_M
@@ -266,6 +299,7 @@ second_\k:
   SECOND return, ret
   SECOND csr,    csrr x14, mscratch
   SECOND fence,  fence.i
+  SECOND mret,   mret
   SECOND jump,   jal  x0, .+4
   .balign 64
 second_through:
