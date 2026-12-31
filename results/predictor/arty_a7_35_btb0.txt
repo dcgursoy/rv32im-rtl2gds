@@ -1,0 +1,12 @@
+# Written by scripts/fpga.py. The FPGA system with the CoreMark image on arty_a7_35 (xc7a35ticsg324-1L), Vivado 2025.2.1,
+# placed and routed once at each clock. Timing analysis at the slow and the fast corner of the part, not a measurement on a board.
+# Without a branch target buffer, from the RTL that can have one.
+# git ids of the sources: rtl 2a6b3deb20bc, fpga/rtl e3d406d8eefd, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 76447226b562, sw/bench cfa62710e71b
+   MHz timing    setup    hold   pulse  LUTs flops    path   logic levels  slowest path (setup, hold, pulse, path and its logic part in ns)
+   100 met       0.044   0.107   3.000  3353  2164   9.252   1.980      9  u_sys/u_full/u_core/fwd1_mem_q_reg/C to u_sys/u_ram/mem_reg_3_0_0/ADDRBWRADDR[2]
+ 102.5 MISSED   -0.121   0.106   3.000  3400  2164   9.264   2.208     11  u_sys/u_full/u_core/exmem_q_reg[result][2]/C to u_sys/u_ram/mem_reg_1_0_6/ADDRBWRADDR[2]
+   105 MISSED   -0.030   0.099   3.000  3398  2164   8.892   2.445     10  u_sys/u_full/u_core/idex_q_reg[op1][9]/C to u_sys/u_ram/mem_reg_1_0_5/WEA[0]
+ 107.5 met       0.000   0.073   3.000  3481  2183   8.608   1.836      9  u_sys/u_full/u_core/fwd1_mem_q_reg/C to u_sys/u_ram/mem_reg_0_0_1/ADDRBWRADDR[3]
+   110 MISSED   -0.067   0.042   3.000  3512  2195   8.470   2.357     11  u_sys/u_full/u_core/exmem_q_reg[result][2]_replica/C to u_sys/u_ram/mem_reg_2_0_7/WEA[0]
+highest of these clocks that meets timing: 107.5 MHz, next one tried: 110 MHz, missed
+its size: 3481 (16.74 %) LUTs, 2183 (5.25 %) flops, 32 (64.00 %) block RAMs, 0 (0.00 %) DSPs

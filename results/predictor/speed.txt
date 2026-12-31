@@ -22,3 +22,8 @@ sky130, medians of 5 layouts each, asked for 16 ns
 sky130, one complete layout each, no violations at the clock given, so the gain is that of the cycles
   the reported one (RTL before)   16.00   1.000   1.000    1.000    1.000    1.000    1.000    1.000
   16 entries                     16.00   1.000   1.142    1.117    1.022    1.009    1.085    1.009
+Artix-7 (Arty A7-35T), the shortest period that one of 5 builds needs, asked for 100, 102.5, 105, 107.5, 110 MHz
+  the RTL from before             9.10   1.007   1.007    1.007    1.007    1.007    1.007    1.007   meets 107.5 MHz
+  no buffer                       9.16   1.000   1.000    1.000    1.000    1.000    1.000    1.000   meets 107.5 MHz
+  16 entries                      9.25   0.990   1.130    1.105    1.011    0.998    1.074    0.998   meets 100 MHz, and at the clocks met CoreMark -O2 is 1.062
+  32 entries                      9.38   0.976   1.121    1.094    1.005    0.993    1.061    0.993   meets 102.5 MHz, and at the clocks met CoreMark -O2 is 1.095

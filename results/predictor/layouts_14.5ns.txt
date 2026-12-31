@@ -30,6 +30,7 @@ violations at this clock        setup      slew  capacitance   (layouts that hav
   none 2a6b3deb20bc          8 of 8    3 (13)    0 (0)
   btb16 2a6b3deb20bc         8 of 8    3 (11)    0 (0)
   btb32 2a6b3deb20bc         2 of 8    2 (11)    8 (4)
+  btb32: over the capacitance limit are clkbuf_2_0_0_clk_i/X in 8, clkbuf_2_1_0_clk_i/X in 8, clkbuf_2_2_0_clk_i/X in 8, clkbuf_2_3_0_clk_i/X in 8
 
 cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)
   none 2a6b3deb20bc       12273  12810  12273  12273  12273  12273  12273  12810

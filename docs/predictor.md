@@ -243,6 +243,18 @@ needs 15.93 ns, so 0.07 ns are left, against 0.18 ns in the reported layout. It 
 In gate-level simulation without delays it runs the directed tests, resets in the middle of a run, riscv-tests and a short CoreMark, 133 runs, with the pins of the RTL in every cycle. 132 more runs have unknown values in the memory, and none fails (`gates.txt`).
 While it runs the piece of CoreMark on which the power of the reported layout was measured, it takes 17.6 mW instead of 14.9. It is done with it in 12 % less time, so the energy for the same instructions is 4 % higher.
 
+**On the Artix-7** (Arty A7-35T, not run on a board). The whole FPGA system was built once at each of five clocks from 100 to 110 MHz for each size (`results/predictor/arty_a7_35_btb0.txt`, `arty_a7_35_btb16.txt` and `arty_a7_35_btb32.txt`):
+
+| | Highest clock met | Shortest period that a build needs | LUTs and flops at 100 MHz |
+|---|---|---|---|
+| no buffer | 107.5 MHz | 9.16 ns | 3,353 and 2,164 |
+| **16 entries** | 100 MHz | 9.25 ns | 3,439 and 2,228 |
+| 32 entries | 102.5 MHz | 9.38 ns | 3,485 and 2,260 |
+
+- **The clock met says little.** Without a buffer 102.5 and 105 MHz are missed and 107.5 is met with nothing to spare. Each clock has one placement, and that moves the result by more than a step. By the shortest period 16 entries cost 1 %.
+- **Here the buffer is on the slowest path.** It ends in the fetch address in eight of the ten builds with a buffer, and in one of the 15 without (ten of these are of the older text). So what the buffer adds on that path counts there.
+- **The table is small.** With 16 entries the system has 86 LUTs and 64 flops more, so the 320 bits of tags and targets, which have no reset, are not in flops.
+
 **Cycles and clock together** (`results/predictor/speed.txt`). Programs per second against the same core without a buffer, at the median clocks of the eight layouts:
 
 | | CoreMark `-O2` | CoreMark tuned | Dhrystone `-O2` | Dhrystone tuned | Mean of 16 |
@@ -254,6 +266,7 @@ While it runs the piece of CoreMark on which the power of the reported layout wa
 - **Eight of the 20 builds are slower**, by up to 3 %, the four of Dhrystone among them. Multiply, towers and vvadd in the tuned build have few taken transfers. Dhrystone spends most of them on calls and returns through a register, and in its relaxed
   builds also on calls that 16 entries do not hold. In the tuned median most taken branches are not predicted right.
 - **The row for 32 entries** is in `speed.txt` only, because its clock is not counted as a gain. At an equal clock 32 entries bring 0.5 % more CoreMark at `-O2` than 16, for 10 % more cell area.
+- **On the Artix-7** the shortest periods give 1.130 times for CoreMark `-O2` with 16 entries, and the highest clocks met, 100 against 107.5 MHz, give 1.062 times. One build at each clock does not say which of the two is nearer the truth.
 - **Is it worth it?** 10 % more CoreMark at `-O2` and 8 % in the tuned build, for 12 % more cell area, the memories not counted. For code like Dhrystone it is not. That is why it is an option and not part of the reported core.
 
 **Behind the caches** (`results/predictor/caches.txt`). With the caches of [cache.md](cache.md) the tuned CoreMark gains nearly as much: 1.110 times with a memory 20 cycles away and 1.093 times at 100 cycles, against 1.117 times with one-cycle memories. The rest of the time is spent

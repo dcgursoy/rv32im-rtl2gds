@@ -32,7 +32,7 @@ each member against the same member of the first row, the larger of the two (ns 
   btb8 2a6b3deb20bc        +0.44   -1.09   +1.60   slower in 3 of 5
   btb16 2a6b3deb20bc       +0.68   -1.96   +0.95   slower in 4 of 5
   btb32 2a6b3deb20bc       -0.47   -2.32   -0.01   slower in 0 of 5
-  earlier 85ba04b5b1f9     +0.42   -2.00   +0.70   slower in 4 of 5
+  earlier 85ba04b5b1f9  no pairs: another list of source files, so a variant is another order of them
 
 violations at this clock        setup      slew  capacitance   (layouts that have them, most pins in one of them)
   none 2a6b3deb20bc          1 of 5    2 (7)    0 (0)
@@ -40,6 +40,7 @@ violations at this clock        setup      slew  capacitance   (layouts that hav
   btb16 2a6b3deb20bc         2 of 5    1 (17)    0 (0)
   btb32 2a6b3deb20bc         0 of 5    1 (2)    5 (4)
   earlier 85ba04b5b1f9       2 of 5    0 (0)    0 (0)
+  btb32: over the capacitance limit are clkbuf_2_0_0_clk_i/X in 5, clkbuf_2_1_0_clk_i/X in 5, clkbuf_2_2_0_clk_i/X in 5, clkbuf_2_3_0_clk_i/X in 5
 
 cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)
   none 2a6b3deb20bc       12273  12273  12273  12810  12273
