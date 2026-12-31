@@ -1,17 +1,17 @@
 # Written by scripts/synth.py. Synthesis only: a sanity check, not a physical
 # result. Areas are cell areas before placement, in um^2.
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 full: rvp_full_top on sky130A
   design__lint_error__count            0
   design__lint_warning__count          0
   design__inferred_latch__count        0
   design__instance_unmapped__count     0
   synthesis__check_error__count        0
-  design__instance__count              14609
-  design__instance__area               131010.6496
-  worst setup slack nom_ff_n40C_1v95     data 4.33 ns, reset -13.80 ns at a 10 ns clock, no wires
-  worst setup slack nom_ss_100C_1v60     data -4.68 ns, reset -43.85 ns at a 10 ns clock, no wires
-  worst setup slack nom_tt_025C_1v80     data 2.05 ns, reset -23.99 ns at a 10 ns clock, no wires
+  design__instance__count              14320
+  design__instance__area               131802.6592
+  worst setup slack nom_ff_n40C_1v95     data 4.36 ns, reset -13.80 ns at a 10 ns clock, no wires
+  worst setup slack nom_ss_100C_1v60     data -3.59 ns, reset -43.85 ns at a 10 ns clock, no wires
+  worst setup slack nom_tt_025C_1v80     data 2.36 ns, reset -23.99 ns at a 10 ns clock, no wires
   as required (exit status 0, last step 12-openroad-staprepnr)
 tiny2: rvp_core on ihp-sg13cmos5l, EXT_M=0, RV32E=1, FETCH_DEPTH=2, RF_RESET=1, RESET_PC=32'h00000000
   design__lint_error__count            0
@@ -19,9 +19,9 @@ tiny2: rvp_core on ihp-sg13cmos5l, EXT_M=0, RV32E=1, FETCH_DEPTH=2, RF_RESET=1, 
   design__inferred_latch__count        0
   design__instance_unmapped__count     0
   synthesis__check_error__count        0
-  design__instance__count              10579
-  design__instance__area               152206.3872
+  design__instance__count              10639
+  design__instance__area               151746.021
   worst setup slack nom_fast_1p32V_m40C  data 11.56 ns, reset 11.30 ns at a 20 ns clock, no wires
-  worst setup slack nom_slow_1p08V_125C  data 10.04 ns, reset 5.94 ns at a 20 ns clock, no wires
+  worst setup slack nom_slow_1p08V_125C  data 10.38 ns, reset 5.94 ns at a 20 ns clock, no wires
   worst setup slack nom_typ_1p20V_25C    data 11.46 ns, reset 9.02 ns at a 20 ns clock, no wires
   as required (exit status 0, last step 12-openroad-staprepnr)

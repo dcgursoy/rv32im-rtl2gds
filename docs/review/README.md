@@ -10,6 +10,7 @@
 | `rtl-m6-findings.tsv` | the first five timing changes of milestone M6, then the last two | 1 each | 5 and 5 minor findings, in the text, comments and assertions |
 | `rtl-m7-findings.tsv` | serial-memory bridge and TINY system, then the change of the bridge that followed | 1 | 1 major and 2 minor findings, all fixed; 1 minor one about the changed bridge, documented as a limit |
 | `caches-findings.tsv` | instruction and data cache: the design first, everything again at the end, then the corrected checks twice more | 2, 5, 2 and 2; the findings checked by another reviewer, those of the last two by running their faults | 12 findings (9 different ones), among them two bugs of the data cache; then 30 (25 different ones), 9 and 10 without a bug in the RTL: five holes in the proofs, the others in the tests and the text |
+| `predictor-findings.tsv` | branch target buffer: the design, then the RTL with its checks, then the measurement of its clock and speed, then all texts, numbers and scripts at the end, twice | 3, 3, 2, 3 and 2; the findings of the last four checked by ten more readers | 30, 18, 25, 36 and 11 findings, some of them found twice, no bug in the RTL; one rule of the design was changed, two gaps in the proofs closed, the comparison of the clock made again with other layouts; the others are in tests, scripts and the text |
 
 The RTL reviewers got the specification and the RTL and nothing else: no testbench, no properties,
 no test results. Each wrote a model or properties of their own from the specification.
@@ -64,5 +65,17 @@ no test results. Each wrote a model or properties of their own from the specific
 | Second round: simulations | 30 faults of its own; those that no simulation noticed are findings E-3 to E-7 |
 | Third round, 2 readers | cache.md sentence by sentence, for each promise the check that would turn red, by reading only; 14 faults that they expected to pass (findings F-1 to F-10). One was a double of another. The other 13 are all found by the corrected tests; the 11 of them that lie inside the caches also ran on the caches alone as these tests were before, and all passed there |
 | Final: documents | every number computed again from the result files, every git id compared, the claims of README and interview answer against the bug log |
+
+| Reviews of the branch target buffer | Own checks. The readers of the RTL also had the testbenches and the proofs |
+|---|---|
+| Design: rules | cycle model of the pipeline with a buffer that changes its answer in every cycle; 9,000 random programs with faults, interrupts and wait states |
+| Design: choice | own cycle model, equal to the measured cycles of all 16 runs without a buffer; the table of section 1 computed again; other candidates and seven larger programs |
+| Design: effects and checks | the RTL while it was written: own latency, memory and alias tests, faults on the write port |
+| RTL: fetch stage and buffer | cycle-exact model written from the document against `rvp_fetch`: 10 million cycles with random timing, redirects, errors and resets, no difference; the two guarantees of section 3 proven by induction; 12 faults of its own, 10 found and the other two without an effect |
+| RTL: execute stage and core | own generator of programs whose instructions share entries and tags with jumps, with traps, faults, interrupts and seven memory timings: 130 programs, 4.4 million instructions compared with Spike, no difference; own programs for the cost table and the reach of the fetch stage |
+| RTL: proofs, tests and texts | 24 faults of its own against each layer; two were seen by no proof (findings R-9 and R-10) |
+| Measurement: method, scripts | the comparison of the clocks and the scripts behind it, with a draft of the section about them: why the first comparison said little (findings N-1 and N-2), and two commands that would have stopped (M-1 and M-5) |
+| Final: numbers, claims, scripts | every number computed again from the result files, every statement compared with the RTL, the properties and the tables, the report step replayed; the last one found that a repair had broken another step (S-1) |
+| Second round: texts, scripts | what the corrections had changed, and the results that came in between; one conclusion about the FPGA builds rested on half of the paths (D-1) |
 
 `cycle_model/` holds the cycle model of the largest specification review.

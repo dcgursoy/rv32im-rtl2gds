@@ -143,13 +143,75 @@ sweep5 j_p16 --rtl c38cf00 --period 16 --util 45 --timing-only --with timing
 sweep5 j_p155 --rtl c38cf00 --period 15.5 --util 45 --timing-only --with timing
 
 # Utilisation and clock of the final RTL around the operating point
-sweep6 u_p16_40 --period 16 --util 40 --timing-only --with timing
-sweep6 u_p16_50 --period 16 --util 50 --timing-only --with timing
-sweep6 u_p16_55 --period 16 --util 55 --timing-only --with timing
-sweep6 u_p15 --period 15 --util 45 --timing-only --with timing
-sweep6 u_p155_50 --period 15.5 --util 50 --timing-only --with timing
-sweep6 u_p155_40 --period 15.5 --util 40 --timing-only --with timing
+sweep6 u_p16_40 --rtl 1660fde --period 16 --util 40 --timing-only --with timing
+sweep6 u_p16_50 --rtl 1660fde --period 16 --util 50 --timing-only --with timing
+sweep6 u_p16_55 --rtl 1660fde --period 16 --util 55 --timing-only --with timing
+sweep6 u_p15 --rtl 1660fde --period 15 --util 45 --timing-only --with timing
+sweep6 u_p155_50 --rtl 1660fde --period 15.5 --util 50 --timing-only --with timing
+sweep6 u_p155_40 --rtl 1660fde --period 15.5 --util 40 --timing-only --with timing
 
 # Full flow, up to DRC and LVS: one step faster, and the layout that is reported
-candidates f_p155 --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
-final f_p16 --period 16 --util 45 --with timing
+candidates f_p155 --rtl 1660fde --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
+final f_p16 --rtl 1660fde --period 16 --util 45 --with timing
+
+# The core with a branch target buffer of 0, 8, 16 and 32 entries (docs/predictor.md), five members each at 16 ns. Without a buffer the
+# circuit is proven to be the one of cluster J, but the mapper makes other gates of the other text, so both are built and compared.
+predictor v1_btb0 --rtl 305aa65 --btb 0 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v6_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v3_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb0 --rtl 305aa65 --btb 0 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44 --variant 4 --timing-only --with timing
+predictor v6_J --rtl c38cf00 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v1_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v6_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v3_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44 --variant 4 --timing-only --with timing
+predictor v1_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v6_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v3_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44 --variant 4 --timing-only --with timing
+predictor v1_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v6_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v3_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44 --variant 4 --timing-only --with timing
+
+# The comparison that decides about the clock (docs/spec.md section 9.1): 14.5 ns, which none of them should meet, because at 16 ns most
+# of the layouts above meet the clock and the flow stops repairing. Eight members each, every one with files in another order and
+# other instance names: the five above come from two results of synthesis only. Fixed before the first of them was built.
+decide d1_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+decide d1_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+decide d1_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+
+# Full flow with the buffer, up to DRC and LVS, with the settings of the reported run
+signoff f_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --with timing
+candidates f_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --with timing
+
+# Variant 2 at the utilisation of variant 1, as in the clusters above: with a buffer it turned out as the same layout with other
+# names, so it is no second sample. The clusters have 44.75 % in its place.
+renamed16 v2_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 2 --timing-only --with timing
+renamed16 v2_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 2 --timing-only --with timing
+renamed16 v2_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 2 --timing-only --with timing

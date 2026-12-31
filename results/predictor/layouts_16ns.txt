@@ -1,0 +1,109 @@
+# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).
+# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.
+clock 16.0 ns, timing.json, slow corner; members of every cluster (variant at utilisation): 1 at 45 %, 1 at 44.5 %, 2 at 45.5 %, 4 at 44 %, 2 at 44.75 %
+cells without a counterpart in the most similar other member: none 78 %, btb8 79 %, btb16 77 %, btb32 79 %, earlier 79 %
+
+period needed, register to register (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  none 2a6b3deb20bc        15.57   15.24   17.95   64.2
+  btb8 2a6b3deb20bc        16.07   15.42   16.99   62.2     -3.1 %       overlap     -3.1 %       overlap
+  btb16 2a6b3deb20bc       15.99   15.60   16.64   62.6     +0.5 %       overlap     -2.6 %       overlap
+  btb32 2a6b3deb20bc       15.23   15.07   15.63   65.7     +5.0 %       overlap     +2.3 %       overlap
+  earlier 85ba04b5b1f9     15.94   15.81   16.28   62.7     -4.5 %  ranges apart     -2.3 %       overlap
+
+period needed, port-limited (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  none 2a6b3deb20bc        15.19   14.19   17.55   65.8
+  btb8 2a6b3deb20bc        14.82   14.68   15.43   67.5     +2.5 %       overlap     +2.5 %       overlap
+  btb16 2a6b3deb20bc       15.23   14.65   15.41   65.6     -2.8 %       overlap     -0.3 %       overlap
+  btb32 2a6b3deb20bc       13.73   13.40   14.47   72.8    +10.9 %  ranges apart    +10.6 %       overlap
+  earlier 85ba04b5b1f9     15.24   14.97   15.39   65.6     -9.9 %  ranges apart     -0.3 %       overlap
+
+period needed, the larger of the two (ns)
+  rtl                     median  lowest highest    MHz   against the row before    against the first row
+  none 2a6b3deb20bc        15.57   15.24   17.95   64.2
+  btb8 2a6b3deb20bc        16.07   15.42   16.99   62.2     -3.1 %       overlap     -3.1 %       overlap
+  btb16 2a6b3deb20bc       15.99   15.60   16.64   62.6     +0.5 %       overlap     -2.6 %       overlap
+  btb32 2a6b3deb20bc       15.23   15.07   15.63   65.7     +5.0 %       overlap     +2.3 %       overlap
+  earlier 85ba04b5b1f9     15.94   15.81   16.28   62.7     -4.5 %  ranges apart     -2.3 %       overlap
+
+each member against the same member of the first row, the larger of the two (ns more)
+  rtl                     median  lowest highest
+  btb8 2a6b3deb20bc        +0.44   -1.09   +1.60   slower in 3 of 5
+  btb16 2a6b3deb20bc       +0.68   -1.96   +0.95   slower in 4 of 5
+  btb32 2a6b3deb20bc       -0.47   -2.32   -0.01   slower in 0 of 5
+  earlier 85ba04b5b1f9  no pairs: another list of source files, so a variant is another order of them
+
+violations at this clock        setup      slew  capacitance   (layouts that have them, most pins in one of them)
+  none 2a6b3deb20bc          1 of 5    2 (7)    0 (0)
+  btb8 2a6b3deb20bc          4 of 5    0 (0)    0 (0)
+  btb16 2a6b3deb20bc         2 of 5    1 (17)    0 (0)
+  btb32 2a6b3deb20bc         0 of 5    1 (2)    5 (4)
+  earlier 85ba04b5b1f9       2 of 5    0 (0)    0 (0)
+  btb32: over the capacitance limit are clkbuf_2_0_0_clk_i/X in 5, clkbuf_2_1_0_clk_i/X in 5, clkbuf_2_2_0_clk_i/X in 5, clkbuf_2_3_0_clk_i/X in 5
+
+cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)
+  none 2a6b3deb20bc       12273  12273  12273  12810  12273
+  btb8 2a6b3deb20bc       13291  13291  13291  12849  13291
+  btb16 2a6b3deb20bc      13736  13736  13736  13102  13736
+  btb32 2a6b3deb20bc      13807  13807  13807  13379  13807
+  earlier 85ba04b5b1f9    12547  12547  12547  12547  12547
+
+standard cell area with tap and antenna cells (um^2)
+  none 2a6b3deb20bc       177678  177664  180411
+  btb8 2a6b3deb20bc       190942  188892  191618
+  btb16 2a6b3deb20bc      198143  197695  198430
+  btb32 2a6b3deb20bc      217739  217470  219851
+  earlier 85ba04b5b1f9    175232  174599  175513
+
+slowest path of every member at the slow corner
+  v1_btb0   r2r     15.24 ns  20 cells  10 buffers  sap_core.g_muldiv.sap_muldiv.lo_q[1] -> sap_core.exmem_q[38]
+  v1_btb0   in2r    14.38 ns  12 cells  15 buffers  dmem_rsp_err_i -> sap_core.id_csr[4]
+  v3_btb0   r2r     15.69 ns  20 cells  18 buffers  sap_core.fwd1_wb_q -> sap_core.btb_seq[31]
+  v3_btb0   in2r    15.32 ns  12 cells  19 buffers  dmem_rsp_err_i -> sap_core.sap_fetch.word_q[49]
+  v4_btb0   r2r     15.57 ns  21 cells  20 buffers  xbw_core.idex_q[136] -> xbw_core.exmem_q[52]
+  v4_btb0   in2r    15.19 ns  12 cells  14 buffers  dmem_rsp_err_i -> xbw_core.id_insn[16]
+  v5_btb0   r2r     17.95 ns  27 cells  16 buffers  bht_core.fwd2_mem_q -> bht_core.exmem_q[22]
+  v5_btb0   r2out   17.55 ns  25 cells   8 buffers  bht_core.fwd1_wb_q -> imem_req_addr_o[31]
+  v6_btb0   r2r     15.39 ns  20 cells  10 buffers  xbw_core.fwd1_wb_q -> xbw_timer.mtime_q[29]
+  v6_btb0   in2r    14.19 ns  13 cells  14 buffers  dmem_rsp_err_i -> xbw_core.xbw_fetch.word_q[81]
+  v1_btb8   r2r     16.07 ns  21 cells  16 buffers  sap_core.fwd1_wb_q -> sap_core.btb_seq[31]
+  v1_btb8   r2out   15.43 ns  19 cells   8 buffers  sap_core.fwd1_wb_q -> dmem_req_valid_o
+  v3_btb8   r2r     15.42 ns  21 cells  13 buffers  sap_core.g_muldiv.sap_muldiv.want_rem -> sap_core.exmem_q[48]
+  v3_btb8   in2r    14.80 ns  10 cells  16 buffers  dmem_rsp_valid_i -> sap_core.id_pc[12]
+  v4_btb8   r2r     16.01 ns  21 cells  13 buffers  xbw_core.fwd1_wb_q -> xbw_core.btb_seq[31]
+  v4_btb8   r2out   14.82 ns  19 cells   5 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  v5_btb8   r2r     16.86 ns  23 cells  16 buffers  bht_core.idex_q[131] -> bht_core.exmem_q[51]
+  v5_btb8   r2out   14.68 ns  19 cells  11 buffers  bht_core.fwd1_wb_q -> imem_req_addr_o[28]
+  v6_btb8   r2r     16.99 ns  21 cells  20 buffers  xbw_core.idex_q[131] -> xbw_core.exmem_q[50]
+  v6_btb8   r2out   15.41 ns  19 cells   6 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  v1_btb16  r2r     15.92 ns  22 cells  15 buffers  sap_core.fwd1_wb_q -> sap_timer.mtime_q[31]
+  v1_btb16  r2out   15.02 ns  22 cells   9 buffers  sap_core.fwd1_wb_q -> imem_req_addr_o[31]
+  v3_btb16  r2r     16.64 ns  22 cells  14 buffers  sap_core.fwd1_wb_q -> sap_timer.mtime_q[10]
+  v3_btb16  r2out   15.41 ns  20 cells  11 buffers  sap_core.fwd1_wb_q -> imem_req_addr_o[29]
+  v4_btb16  r2r     16.36 ns  22 cells  12 buffers  xbw_core.fwd1_wb_q -> xbw_timer.mtime_q[20]
+  v4_btb16  r2out   15.28 ns  19 cells   8 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  v5_btb16  r2r     15.99 ns  24 cells  17 buffers  bht_core.fwd1_wb_q -> bht_core.bht_fetch.btb_seq_o[31]
+  v5_btb16  r2out   14.65 ns  22 cells   3 buffers  bht_core.fwd1_wb_q -> imem_req_addr_o[31]
+  v6_btb16  r2r     15.60 ns  23 cells  11 buffers  xbw_core.fwd1_wb_q -> xbw_timer.mtime_q[26]
+  v6_btb16  r2out   15.23 ns  17 cells   6 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  v1_btb32  r2r     15.23 ns  20 cells   9 buffers  sap_core.g_muldiv.sap_muldiv.cnt_q[0] -> sap_core.exmem_q[49]
+  v1_btb32  in2r    13.94 ns   7 cells  18 buffers  dmem_rsp_valid_i -> sap_core.idex_q[154]
+  v3_btb32  r2r     15.22 ns  20 cells  10 buffers  sap_core.idex_q[131] -> sap_core.exmem_q[44]
+  v3_btb32  r2out   13.40 ns  13 cells  11 buffers  sap_core.fwd1_wb_q -> imem_req_addr_o[5]
+  v4_btb32  r2r     15.07 ns  20 cells  13 buffers  xbw_core.g_muldiv.xbw_muldiv.lo_q[0] -> xbw_core.exmem_q[38]
+  v4_btb32  in2r    13.73 ns   9 cells  14 buffers  dmem_rsp_valid_i -> xbw_core.id_insn[9]
+  v5_btb32  r2r     15.63 ns  21 cells  16 buffers  bht_core.fwd2_wb_q -> bht_core.exmem_q[22]
+  v5_btb32  in2r    14.47 ns  10 cells  14 buffers  dmem_rsp_valid_i -> bht_core.bht_fetch.word_q[45]
+  v6_btb32  r2r     15.38 ns  20 cells  10 buffers  xbw_core.g_muldiv.xbw_muldiv.want_rem -> xbw_core.exmem_q[38]
+  v6_btb32  r2out   13.51 ns  16 cells   8 buffers  xbw_core.fwd1_wb_q -> imem_req_addr_o[29]
+  v1_J      r2r     15.81 ns  23 cells  10 buffers  gds_core.g_muldiv.gds_muldiv.want_rem -> gds_core.exmem_q[51]
+  v1_J      r2out   14.97 ns  19 cells   6 buffers  gds_core.fwd1_wb_q -> dmem_req_valid_o
+  v3_J      r2r     16.09 ns  21 cells  15 buffers  gds_core.fwd1_wb_q -> gds_timer.rsp_rdata_o[22]
+  v3_J      r2out   15.24 ns  19 cells   6 buffers  gds_core.fwd1_wb_q -> dmem_req_valid_o
+  v4_J      r2r     16.28 ns  23 cells  16 buffers  xbw_core.fwd2_wb_q -> xbw_core.exmem_q[52]
+  v4_J      r2out   14.97 ns  19 cells   6 buffers  xbw_core.fwd1_wb_q -> dmem_req_valid_o
+  v5_J      r2r     15.94 ns  24 cells  11 buffers  vkb_core.g_muldiv.vkb_muldiv.opb_q[2] -> vkb_core.exmem_q[40]
+  v5_J      in2r    15.36 ns  12 cells  14 buffers  dmem_rsp_valid_i -> vkb_core.id_insn[15]
+  v6_J      r2r     15.81 ns  22 cells  10 buffers  xbw_core.fwd1_wb_q -> xbw_timer.mtime_q[51]
+  v6_J      in2r    15.39 ns   9 cells  17 buffers  dmem_rsp_valid_i -> xbw_core.xbw_fetch.word_q[50]

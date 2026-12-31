@@ -15,6 +15,10 @@
                                 results/cache/fpga.txt with --save
   cache.py sweep [--save]       the same programs with other sizes, ways and line lengths; writes
                                 results/cache/shapes.txt
+  cache.py predictor [--save]   the same programs with a branch target buffer in the core (docs/predictor.md);
+                                writes results/predictor/caches.txt
+
+programs and random take --btb N: the core then has a branch target buffer of N entries.
 
 Run through scripts/cache.sh. Everything is written below $RVP_WORK/cache.
 """
@@ -52,6 +56,7 @@ SHAPES = {
     "long":    shape(2, 1, 2, 2, 16),
     "short":   shape(4, 2, 2, 2, 2),
 }
+BTB = 0
 # Timings of the bus memory (cache/tb/axi_mem.sv)
 WBERR = ["+mode=1", "+wberr"]     # memory refuses lines
 BUS = {"random": ["+mode=1"], "fast": ["+mode=0", "+lat=1"], "slow": ["+mode=0", "+lat=20"]}
@@ -91,11 +96,14 @@ def build_unit(name):
     return build("cache_tb", name, SHAPES[name], files)
 
 
-def build_system(name, params=None):
+def build_system(name, params=None, btb=None):
+    """btb: entries of the branch target buffer of the core, by default what --btb says."""
+    btb = BTB if btb is None else btb
     files = ([sim.RTL_DIR / f for f in sim.RTL] + [RTL_DIR / f for f in RTL + ["rvp_cached_top.sv"]] +
              [REPO / "tb/bus_checker.sv"] + [REPO / "cache/tb" / f for f in ("axi_checker.sv", "axi_mem.sv", "once_checker.sv", "tb_cached.sv")] +
              [REPO / "tb" / f for f in sim.TB_VERILATOR])
-    return build("tb_cached", name, params or SHAPES[name], files, ["-DRVP_RVFI"], lockstep=True)
+    return build("tb_cached", name + (f"_btb{btb}" if btb else ""), {**(params or SHAPES[name]), **({"BTB_ENTRIES": btb} if btb else {})}, files,
+                 ["-DRVP_RVFI"], lockstep=True)
 
 
 def build_all(fn, names):
@@ -157,7 +165,7 @@ def run(exe, hexfile, log, plus, seed=1, expected=None):
 
 def programs(args, only=None):
     """riscv-tests, the directed tests that run on rvp_full_top, and compiled programs."""
-    names = args.shapes or ["default", "small"]
+    names, core = args.shapes or ["default", "small"], "btb" if BTB else "full"
     exes = build_all(build_system, names)
     jobs, out = [], WORK / "programs"
     timings = [("random", BUS["random"], 3), ("slow", BUS["slow"], 1)]
@@ -184,7 +192,7 @@ def programs(args, only=None):
 
     todo = [(rvtest, (suite, src)) for suite, src in sim.rvtests_sources() if wanted(f"{suite}/{src.stem}")]
     todo += [(directed, (src,)) for src in sorted((REPO / "sw/directed").glob("*.S"))
-             if wanted(f"directed/{src.stem}") and sim.applies(src, "full") and sim.device_for(src, "full") == "full"]
+             if wanted(f"directed/{src.stem}") and sim.applies(src, core) and sim.device_for(src, core) == core]
     todo += [(compiled, (name,)) for name in ["coremark", "dhrystone"] + bench.SMALL if wanted(f"compiled/{name}")]
     if wanted("freertos/kernel_test"):
         todo.append((kernel_test, ()))
@@ -380,6 +388,29 @@ def speed(args):
     return save(args, "speed.txt", head, lines, sum(not r.ok for r in res.values()))
 
 
+def predictor(args):
+    """The same programs with a branch target buffer in the core (docs/predictor.md), without and with caches."""
+    entries, latencies = args.btb or 16, [1, 5, 20, 100]
+    head = header(f"The programs of results/cache/speed.txt with a branch target buffer of {entries} entries in the core.")
+    base = {b: sim.build_sim("verilator", {0: "full", 16: "btb", 4: "btb4"}[b]) for b in (0, entries)}
+    exe = {b: build_system("default", btb=b) for b in (0, entries)}
+    images, out, jobs = speed_programs(), WORK / "predictor", []
+    for n, h in images.items():
+        for b in (0, entries):
+            jobs.append((f"{n}/{b}/ideal", lambda n=n, h=h, b=b: measure(base[b], n, h, out / f"{n}.{b}.ideal.log", ["+mode=0"])))
+            jobs += [(f"{n}/{b}/{lat}", lambda n=n, h=h, b=b, lat=lat: measure(exe[b], n, h, out / f"{n}.{b}.{lat}.log", ["+mode=0", f"+lat={lat}", "+stats", "+mon=1000000"]))
+                     for lat in latencies]
+    res = {r.name: r for r in sim.run_all(jobs)}
+    lines = ["Cycles without the buffer / with it. \"one cycle\": the core alone with one-cycle memories. The other columns: both caches of 4 KiB, and the",
+             "latency of the memory behind them. Second line of a program: instruction cache misses without and with the buffer.", "",
+             f"{'':12}{'one cycle':>28}" + "".join(f"{f'latency {lat}':>28}" for lat in latencies)]
+    for n in images:
+        cell = lambda t: (res[f"{n}/0/{t}"].cycles, res[f"{n}/{entries}/{t}"].cycles)
+        lines.append(f"{n:12}" + "".join(f"{a:.0f}/{b:.0f} {a / b:6.3f}".rjust(28) for a, b in map(cell, ["ideal", *latencies])))
+        lines.append(f"{'':12}{'':28}" + "".join(f"{res[f'{n}/0/{lat}'].stats['imiss']}/{res[f'{n}/{entries}/{lat}'].stats['imiss']}".rjust(21).ljust(28) for lat in latencies))
+    return save(args, "../predictor/caches.txt", head, lines, sum(not r.ok for r in res.values()))
+
+
 def sweep(args):
     head = header(f"The programs of speed.txt with other shapes of the caches, at a latency of {FIXED}.")
     shapes = {f"{k} KiB, {w} way{'s' if w > 1 else ''}, {4 * line} bytes": shape(*[k * 1024 // (4 * line * w), w] * 2, line)
@@ -514,16 +545,22 @@ def quick(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "pace", "params", "quick", "speed", "sweep", "fpga"])
+    ap.add_argument("what", choices=["lint", "unit", "programs", "random", "pace", "params", "quick", "speed", "sweep", "fpga", "predictor"])
     ap.add_argument("--seeds", help="A:B, up to but not including B")
     ap.add_argument("--shapes", nargs="+", choices=list(SHAPES))
+    ap.add_argument("--btb", type=int, default=0, metavar="N", help="programs, random, predictor: entries of the branch target buffer of the core")
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--mhz", nargs="+", type=float, default=[90, 95, 100, 102.5, 105])
     args = ap.parse_args()
+    if args.btb:
+        if args.what not in ("programs", "random", "predictor"):
+            raise SystemExit("cache.py: --btb is for programs, random and predictor")
+        global BTB, WORK
+        BTB, WORK = args.btb, WORK / f"btb{args.btb}"
     if args.save and "RVP_CACHE_DIR" in os.environ:
         raise SystemExit("cache.py: --save is for the RTL of the repository")
     return {"lint": lint, "unit": unit, "programs": programs, "random": random_programs, "pace": pace, "params": params, "quick": quick,
-            "speed": speed, "sweep": sweep, "fpga": fpga_builds}[args.what](args)
+            "speed": speed, "sweep": sweep, "predictor": predictor, "fpga": fpga_builds}[args.what](args)
 
 
 if __name__ == "__main__":

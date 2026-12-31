@@ -60,6 +60,7 @@ module tb_top;
   parameter int unsigned MUL_STEP    = 8;
   parameter int unsigned FETCH_DEPTH = 3;
   parameter bit          RF_RESET    = 1'b0;
+  parameter int unsigned BTB_ENTRIES = 0;
   parameter logic [31:0] RESET_PC    = 32'h8000_0000;
   parameter bit          TOP         = 1'b0;          // 1: rvp_full_top, 0: rvp_core
 
@@ -213,6 +214,7 @@ module tb_top;
       .MUL_STEP   (MUL_STEP),
       .FETCH_DEPTH(FETCH_DEPTH),
       .RF_RESET   (32'(RF_RESET)),
+      .BTB_ENTRIES(BTB_ENTRIES),
       .RESET_PC   (RESET_PC)
     ) dut (
       .clk_i           (clk),
@@ -278,6 +280,7 @@ module tb_top;
       .MUL_STEP   (MUL_STEP),
       .FETCH_DEPTH(FETCH_DEPTH),
       .RF_RESET   (32'(RF_RESET)),
+      .BTB_ENTRIES(BTB_ENTRIES),
       .RESET_PC   (RESET_PC)
     ) dut (
       .clk_i           (clk),

@@ -1,0 +1,8 @@
+# Written by scripts/gls.py: Icarus Verilog, functional sky130_fd_sc_hd models, no timing checks.
+# git tree of rtl/: 2a6b3deb20bc; the netlist file has the sha256 451fabceee21
+# and is netlist d77459b8157a of the layout f_btb16, which was made from rtl 2a6b3deb20bc
+directed: 54 runs, 0 failed, 205644 cycles with the pins of the RTL
+midreset: 15 runs, 0 failed, 146358 cycles with the pins of the RTL
+rvtests: 63 runs, 0 failed, 29699 cycles with the pins of the RTL
+coremark: 1 runs, 0 failed, 436595 cycles with the pins of the RTL
+the same with unknown values in the environment: 132 runs, 0 failed, 381701 cycles; in 1000 of them, all without a data request, the write enable, strobes or data are unknown in the netlist only

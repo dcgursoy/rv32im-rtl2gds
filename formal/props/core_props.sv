@@ -13,10 +13,15 @@
 // timing assumptions of PROPS_LAT, PROPS_LIVE and PROPS_ZERO_WAIT.
 //
 // Groups, chosen by macro: PROPS_RTL (the assertions in the RTL and the protocol checker),
-// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM.
+// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM, and with a target
+// buffer PROPS_GUESS.
 
 `ifndef RVP_FORMAL_DEPTH
 `define RVP_FORMAL_DEPTH 3
+`endif
+// Entries of the branch target buffer; not 0 also needs btb_oracle.sv in place of rvp_btb.sv
+`ifndef RVP_FORMAL_BTB
+`define RVP_FORMAL_BTB 0
 `endif
 
 module core_props (
@@ -78,6 +83,7 @@ module core_props (
     .EXT_M      (EXT_M),
     .RF_RESET   (RF_RESET),
     .RESET_PC   (RESET_PC),
+    .BTB_ENTRIES(`RVP_FORMAL_BTB),
     .FETCH_DEPTH(FETCH_DEPTH)
   ) dut (
     .clk_i, .rst_ni,
@@ -180,6 +186,7 @@ module core_props (
   (* hierconn *) wire [$bits(mr)-1:0] \dut.u_rvfi.wb_q ;
   (* hierconn *) wire [31:0]                \dut.u_rvfi.ex_insn_q ;
   (* hierconn *) wire                       \dut.redir_done_q ;
+  (* hierconn *) wire                       \dut.redirect ;
   (* hierconn *) wire                       \dut.ex_ct_taken ;
   (* hierconn *) wire [31:0]                \dut.ex_target ;
   (* hierconn *) wire [31:0]                \dut.ex_rs1_val ;
@@ -200,6 +207,10 @@ module core_props (
   (* hierconn *) wire                       \dut.u_fetch.fetch_en_q ;
   (* hierconn *) wire [32*FETCH_DEPTH-1:0]  \dut.u_fetch.word_q ;
   (* hierconn *) wire [FETCH_DEPTH-1:0]     \dut.u_fetch.err_q ;
+  (* hierconn *) wire                       \dut.u_fetch.follow_q ;
+  (* hierconn *) wire                       \dut.u_fetch.jump_q ;
+  (* hierconn *) wire                       \dut.u_fetch.jump_head_q ;
+  (* hierconn *) wire [31:2]                \dut.u_fetch.jump_pc_q ;
   (* hierconn *) wire [30*FETCH_DEPTH-1:0]  \dut.u_fetch.a_out_addr_q ;
   (* hierconn *) wire                       \dut.u_fetch.a_prev_wait_q ;
   (* hierconn *) wire [31:2]                \dut.u_fetch.a_prev_addr_q ;
@@ -220,6 +231,19 @@ module core_props (
   assign f_out     = \dut.u_fetch.out_q ;
   assign f_disc    = \dut.u_fetch.disc_q ;
   assign f_head_pc = \dut.u_fetch.head_pc_q ;
+
+  logic [CW-1:0] f_jump_pos;       // place of the jumper in the FIFO, the head is 1
+  assign f_jump_pos = \dut.u_fetch.jump_head_q ? CW'(1) : CW'(2);
+
+  // The PC of the instruction that has i kept ones before it in the FIFO and on the way to it. Behind
+  // the jumper (docs/predictor.md section 3) they go on at the predicted address.
+  function automatic logic [31:2] pc_at(input logic [CW-1:0] i, input logic [31:2] head, input logic jump,
+                                        input logic [CW-1:0] pos, input logic [31:2] to);
+    pc_at = (jump && (i >= pos)) ? (to + 30'(i - pos)) : (head + 30'(i));
+  endfunction
+  // The address that is requested next, or is waiting for ready
+  logic [31:2] f_next;
+  assign f_next = (\dut.u_fetch.held_q && !\dut.u_fetch.stale_q ) ? \dut.u_fetch.hold_addr_q : \dut.u_fetch.fetch_pc_q ;
 
   // Flush-class instructions: nothing younger will commit.
   logic e_fl, m_fl, w_fl, m_mem, w_wr, e_irq, m_irq, w_irq;
@@ -267,9 +291,18 @@ module core_props (
       i_f_wait:      assert (\dut.u_fetch.a_prev_wait_q == \dut.u_fetch.held_q );
       i_f_wait_addr: assert (!\dut.u_fetch.held_q || (\dut.u_fetch.a_prev_addr_q == \dut.u_fetch.hold_addr_q ));
       i_f_target:    assert (!\dut.u_fetch.a_after_redirect_q || (f_head_pc == \dut.u_fetch.a_target_q ));
-      i_f_held_addr: assert (!\dut.u_fetch.held_q || \dut.u_fetch.stale_q ||
+      i_f_held_addr: assert (!\dut.u_fetch.held_q || \dut.u_fetch.stale_q || (`RVP_FORMAL_BTB != 0) ||
                              (\dut.u_fetch.hold_addr_q == \dut.u_fetch.fetch_pc_q ));
-      i_f_next:      assert (\dut.u_fetch.fetch_pc_q == f_head_pc + 30'(f_count) + 30'(f_out - f_disc));
+      i_f_next:      assert (f_next == pc_at(f_count + f_out - f_disc, f_head_pc, \dut.u_fetch.jump_q ,
+                                             f_jump_pos, \dut.u_fetch.jump_pc_q ));
+      i_f_jump:      assert (!\dut.u_fetch.jump_q || (f_jump_pos <= f_count + f_out - f_disc));
+      // A jumper with no kept instruction behind it: the request for the predicted address waits.
+      i_f_jump_last: assert (!\dut.u_fetch.jump_q || (f_jump_pos!= f_count + f_out - f_disc) ||
+                             (\dut.u_fetch.held_q && !\dut.u_fetch.stale_q ));
+      // A redirect forgets the instruction whose successor was still to be chosen.
+      i_f_follow:    assert (!(\dut.u_fetch.follow_q && \dut.u_fetch.stale_q ));
+      // Answers come in order, so nothing is left to discard once an instruction is in the FIFO.
+      i_f_disc_none: assert ((f_count == '0) || (f_disc == '0));
       // A held request, kept or stale, was granted a place in the FIFO.
       i_f_held_room: assert (!\dut.u_fetch.held_q || (8'(f_count) + 8'(f_out) < 8'(FETCH_DEPTH)));
     end
@@ -300,11 +333,12 @@ module core_props (
                            !(m.valid && (m.rd == e.rs2)));
     end
   end
-  // The outstanding requests that are not discarded are for consecutive addresses.
+  // The outstanding requests that are not discarded are for the addresses in this order.
   for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_out
     always @(posedge clk_i) begin
       if (rst_ni) i_f_out_addr: assert (!((CW'(i) >= f_disc) && (CW'(i) < f_out)) ||
-        (\dut.u_fetch.a_out_addr_q [30*i +: 30] == f_head_pc + 30'(f_count) + 30'(CW'(i) - f_disc)));
+        (\dut.u_fetch.a_out_addr_q [30*i +: 30] == pc_at(f_count + CW'(i) - f_disc, f_head_pc, \dut.u_fetch.jump_q ,
+                                                         f_jump_pos, \dut.u_fetch.jump_pc_q )));
     end
   end
 
@@ -477,7 +511,9 @@ module core_props (
       i_c_align:  assert (c_next[1:0] == 2'b00);
       i_m_pc:     assert (!(m.valid && !w_fl) || (m.pc == c_mem));
       i_e_pc:     assert (!(e.valid && !w_fl && !m_fl) || (e.pc == c_ex));
-      i_id_pc:    assert (w_fl || m_fl || e_fl || (e_ct_ok && !\dut.redir_done_q ) ||
+      // Unless EX redirects now, the FIFO holds what comes next. Without a target buffer EX does that for
+      // every aligned transfer; with one, whenever IF went somewhere else.
+      i_id_pc:    assert (w_fl || m_fl || e_fl || \dut.redirect ||
                           (\dut.ex_ct_taken && \dut.ex_target [1]) || (f_head_pc == c_id));
     end
   end
@@ -504,7 +540,8 @@ module core_props (
 
   for (genvar i = 0; i < FETCH_DEPTH; i++) begin : g_fifo
     always @(posedge clk_i) begin
-      if (rst_ni) i_fifo_word: assert (!((CW'(i) < f_count) && (f_head_pc + 30'(i) == a_addr)) ||
+      if (rst_ni) i_fifo_word: assert (!((CW'(i) < f_count) && (pc_at(CW'(i), f_head_pc, \dut.u_fetch.jump_q , f_jump_pos,
+                                                                           \dut.u_fetch.jump_pc_q ) == a_addr)) ||
         ((\dut.u_fetch.word_q [32*i +: 32] == a_seen) && (\dut.u_fetch.err_q [i] == a_err)));
     end
   end
@@ -1273,8 +1310,105 @@ module core_props (
 `endif
 `endif
 
+`ifdef PROPS_GUESS
+  // --- Predictions are used and learned from (docs/predictor.md sections 2 to 4) ----------------
+  // A core that undoes right predictions, asks for nothing while it could, or tells the buffer something wrong still executes
+  // every instruction as it should: only time is lost, and no other group sees it.
+  // p_redirect: EX redirects exactly in the cases of the table in docs/predictor.md section 4. p_jumped: whether IF went on at a predicted
+  // address is what the requests on the bus say, not only what the core claims. p_wr_*: the buffer hears of every
+  // instruction that can still commit once, in its first cycle in EX, and hears the truth. p_request, p_follow: IF asks for the next word
+  // whenever there is a place for it, at the predicted address if there is a hit that it can follow. p_target: in the cycle in which
+  // the program counter is set the new address is asked for at once, if the memory still takes a request.
+  (* hierconn *) wire        \dut.flush ;
+  (* hierconn *) wire        \dut.id_jumped ;
+  (* hierconn *) wire        \dut.btb_hit ;
+  (* hierconn *) wire [31:2] \dut.btb_target ;
+  (* hierconn *) wire [31:2] \dut.redirect_target ;
+  (* hierconn *) wire [31:2] \dut.flush_target ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_valid_i ;
+  (* hierconn *) wire [31:2] \dut.g_btb.u_btb.wr_seq_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_jumped_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_right_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_taken_i ;
+  (* hierconn *) wire [31:2] \dut.g_btb.u_btb.wr_target_i ;
+
+  logic g_redir;                   // the program counter is set by EX or WB
+  logic g_new;                     // the instruction in EX came there at the last edge
+  logic g_open;                    // a request that is kept was transferred, and none behind it
+  assign g_redir = \dut.redirect || \dut.flush ;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      g_new  <= 1'b0;
+      g_open <= 1'b0;
+    end else begin
+      g_new <= \dut.id_adv && !g_redir;
+      if (imem_req_valid && imem_req_ready && !(\dut.u_fetch.held_q && (\dut.u_fetch.stale_q || g_redir))) g_open <= 1'b1;
+      else if (g_redir) g_open <= 1'b0;
+    end
+  end
+
+  // A bit for each instruction that was asked for and is not in EX yet, the oldest in bit 0: the word behind it was asked for at a
+  // predicted address. The bit of the instruction that enters EX goes along.
+  logic [2:0]    g_marks, g_marks_now;
+  logic [CW-1:0] g_young;          // the number of the youngest, when a request is made behind it
+  logic          g_guessed, g_mark_ex;
+  assign g_young     = f_count + f_out - f_disc - CW'(1);
+  assign g_guessed   = g_open && \dut.btb_hit && imem_req_valid && !\dut.u_fetch.held_q && !g_redir;
+  assign g_marks_now = g_marks | (3'(g_guessed) << g_young);
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      g_marks   <= '0;
+      g_mark_ex <= 1'b0;
+    end else begin
+      g_marks   <= g_redir ? '0 : \dut.id_adv ? g_marks_now >> 1 : g_marks_now;
+      g_mark_ex <= \dut.id_adv && !g_redir && g_marks_now[0];
+    end
+  end
+
+  logic        g_first, g_branch, g_goes, g_there;
+  logic [31:2] g_next;
+  // An instruction that may commit, in its first cycle in EX, and not a carrier, FENCE.I or MRET
+  assign g_first  = e.valid && g_new && !e_fl && !m_fl && !w_fl;
+  assign g_goes   = \dut.ex_ct_taken && !\dut.ex_target [1];                      // a transfer to an aligned target
+  assign g_branch = g_goes && (e.ctrl.ct != rvp_pkg::CT_JALR);                     // that the buffer may learn
+  assign g_next   = g_goes ? \dut.ex_target [31:2] : e.pc + 30'd1;
+  // IF went on where the instruction goes. For JALR that does not count, and a taken transfer to a misaligned address goes nowhere.
+  assign g_there  = !g_goes ? !g_mark_ex : (g_branch && g_mark_ex && (f_head_pc == g_next));
+
+  logic g_room, g_blocked, g_space;
+  assign g_space   = \dut.u_fetch.fetch_en_q && !\dut.u_fetch.held_q && (8'(f_out) < 8'(FETCH_DEPTH));
+  assign g_room    = \dut.u_fetch.fetch_en_q && !\dut.u_fetch.held_q && (8'(f_count) + 8'(f_out) < 8'(FETCH_DEPTH));
+  assign g_blocked = g_open && \dut.btb_hit && \dut.u_fetch.jump_q ;
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_new:         assert (!e.valid || (g_new == !\dut.redir_done_q ));
+      p_open:        assert (g_open == \dut.u_fetch.follow_q );
+      p_redirect:    assert (\dut.redirect == (g_first && !g_there && !(\dut.ex_ct_taken && \dut.ex_target [1])));
+      i_marks:       assert (g_marks == (3'(\dut.u_fetch.jump_q ) << (f_jump_pos - 1)));
+      p_jumped:      assert (!g_first || (\dut.id_jumped == g_mark_ex));
+      p_straight:    assert (!g_first || g_mark_ex || (f_head_pc == e.pc + 30'd1));
+      p_wr_once:     assert (\dut.g_btb.u_btb.wr_valid_i == g_first);
+      p_wr_seq:      assert (!g_first || (\dut.g_btb.u_btb.wr_seq_i == e.pc + 30'd1));
+      p_wr_jumped:   assert (!g_first || (\dut.g_btb.u_btb.wr_jumped_i == g_mark_ex));
+      p_wr_taken:    assert (!g_first || (\dut.g_btb.u_btb.wr_taken_i == g_branch));
+      p_wr_target:   assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_target_i == g_next));
+      p_wr_right:    assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_right_i == g_there));
+      p_request:     assert (!(g_room && !g_redir && !g_blocked) || imem_req_valid);
+      p_blocked:     assert (!(g_room && !g_redir && g_blocked) || !imem_req_valid);
+      p_follow:      assert (!(g_room && !g_redir && !g_blocked && g_open && \dut.btb_hit ) || (imem_req_addr[31:2] == \dut.btb_target ));
+      p_target:      assert (!(g_redir && g_space) ||
+                             (imem_req_valid && (imem_req_addr[31:2] == (\dut.flush ? \dut.flush_target : \dut.redirect_target ))));
+      p_target_ex:   assert (!(\dut.redirect && !\dut.u_fetch.held_q ) || g_space);
+    end
+  end
+`endif
+
   // --- The interesting cases can happen (separate cover run) ----------------------------------
 `ifdef PROPS_COVER
+  (* hierconn *) wire \dut.id_jumped ;
+  logic e_ct;
+  assign e_ct = e.valid && (e.ctrl.ct != rvp_pkg::CT_NONE);
   // The step at which the n-th record can first appear; the depths of the bounded checks in
   // formal/rvfi are chosen from these.
   logic [3:0] n_rec;
@@ -1302,6 +1436,16 @@ module core_props (
       c_after_trap:  cover (rvfi_valid && rvfi_intr && !rvfi_trap);
       c_discard:     cover (32'(f_disc) == FETCH_DEPTH);
       c_stale:       cover (\dut.u_fetch.stale_q );
+`ifdef RVP_FORMAL_BTB_ON
+      c_jumper1:     cover (\dut.u_fetch.jump_q && (32'(f_jump_pos) == 1));
+      c_jumper2:     cover (\dut.u_fetch.jump_q && (32'(f_jump_pos) == 2));
+      c_right:       cover (\dut.id_jumped && e_ct && \dut.ex_ct_taken && !\dut.redirect && !m_fl && !w_fl);
+      c_wrong_to:    cover (\dut.id_jumped && e_ct && \dut.ex_ct_taken && \dut.redirect );
+      c_wrong_not:   cover (\dut.id_jumped && e_ct && !\dut.ex_ct_taken && \dut.redirect );
+      c_wrong_kind:  cover (\dut.id_jumped && e.valid && !e_ct && \dut.redirect );
+      c_held_guess:  cover (\dut.u_fetch.held_q && \dut.u_fetch.jump_q && (\dut.u_fetch.hold_addr_q == \dut.u_fetch.jump_pc_q ) &&
+                            (\dut.u_fetch.jump_pc_q != \dut.u_fetch.fetch_pc_q ));
+`endif
       c_full_pipe:   cover (e.valid && m.valid && w.valid && ((FETCH_DEPTH == 1) || (f_count != '0)) && (e.rs1 != 5'd0) && (e.rs1 == m.rd) &&
                             (e.rs2 != 5'd0) && (e.rs2 == w.rd) && (e.rs1 != e.rs2));
       c_overlap:     cover (dmem_req_valid && dmem_rsp_valid && m_mem);

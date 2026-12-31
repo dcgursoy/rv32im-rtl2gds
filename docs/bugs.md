@@ -372,3 +372,50 @@ are recorded in the changelog at the end of `docs/spec.md`.
   so does every script that takes the core from `RVP_RTL_DIR`.
 - **Caught by:** the reviewer's run: the same faulty copy now fails.
 - **Recorded results:** not affected. The campaigns with faults give each copy a folder of its own, and all results of the caches are recorded again but the FPGA build, which uses no simulator.
+
+## 27. The checks around the branch target buffer had a false alarm and two blind spots (2026-12-30, branch prediction)
+
+- **Symptom:** three points from the review of the design, before the RTL was reviewed. None is an error of the RTL.
+  - `tb/irq_latency.sv` stops a correct core: an interrupt that becomes visible while a CSR instruction in EX is redirected, because IF had taken it for a jump, is handled after 6 cycles. The monitor demanded 5.
+  - No proof and no test failed for a core that undoes every right prediction, or tells the buffer something wrong, or lets IF idle. Such a core computes the right results, only later.
+  - Apart from a branch that is not taken this time, and from code that was changed, the real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, and what they overwrite is never a jump, so in them every wrong prediction was of the first kind.
+- **Root cause:** the monitor treated "EX redirects" and "taken transfer" as the same thing, which they were until now. The properties were about what instructions do, and a prediction does nothing.
+- **Fix:** the CSR instruction keeps its row in the monitor. The group `guess` of `formal/props/core_props.sv` states when EX redirects, what the buffer hears and when IF asks. In the configuration `btbx`
+  `tb/btb_random.sv` takes the place of the buffer and answers at random, so ordinary programs meet every kind of wrong prediction.
+- **Caught by:** `p03_predict_irq` fails with the old monitor and passes with the new one. Seven of the planted faults cost only time, and `guess` finds them.
+- **Recorded results:** not affected. The monitor was too strict and never too lenient, and nothing with a buffer had been recorded.
+
+## 28. A property asked the core where it had gone (2026-12-30, branch prediction)
+
+- **Symptom:** none in a run. The review of the predictor's RTL planted a fault in a copy: the mark "IF went on at a predicted address behind this instruction"
+  also stood at the instruction ahead of the jump. EX then undoes a right path, two cycles each time, 3 % of the cycles over eight programs. Every group of
+  properties passed, and so did the directed and random programs. The review's second fault, a request that comes a cycle late after a redirect, passed the proofs as well.
+- **Root cause:** group `guess` says when EX redirects, and that depends on where IF had gone. What it took for the place where IF had gone was
+  the mark itself, checked in one direction only. And its statements about requests left out the cycle of a redirect, which the documents did not mention.
+- **Fix:** the group keeps its own mark for each instruction, made from the requests on the bus and the answers of the buffer, and compares. Two more statements
+  demand the request for the new address in the very cycle of a redirect or flush (commit `bb477d4`). They hold for the core as it is.
+- **Caught by:** both faults are now planted for this group (`btb_flag_early` and `btb_late_target`), and it finds them. `p01_predict` finds the first one too, with a jump
+  behind an instruction that waits in ID.
+- **Why it escaped:** the faults planted before were all of the kind the author had thought of when writing the statements. The unit test of the fetch stage and the model behind
+  `scripts/predictor.py cycles` did find the first fault, so the RTL was not open, but the documents claimed the proof.
+
+## 29. Four counterexamples were not recognised (2026-12-30, branch prediction)
+
+- **Symptom:** `props.sh --mutants` on a hosted runner: "89 runs, 85 as required". Four faults in the buffer had the verdict FAIL, as they should, but "none" in place of the statement that failed.
+- **Root cause:** the script takes the name of the statement from the log. These statements are in a generate loop, and the log writes its name with a space in it, which the pattern did not allow.
+- **Fix:** the pattern allows it (commit `bb477d4`).
+- **Caught by:** the complete run, which counts a fault only with the name of the statement; the review reported it at the same time.
+- **Why it escaped:** the faults had been tried in groups before, and the verdict FAIL was read, not the last line.
+
+## 30. Two commands that rebuild the layout results stopped half way (2026-12-30, branch prediction)
+
+- **Symptom:** none, because nobody had run them since the change. `make gds` would have emptied `results/full/final/` and stopped before the proof of the netlist, and `make layouts` would have
+  stopped before it wrote the table of runs. `make reproduce` calls both.
+- **Root cause:** two leftovers of the target buffer. The reported layout is made from an older commit since then, but `scripts/equiv.py` refused to record a proof for any other RTL
+  than the one checked out. And the step that measures the depth of the logic made up its own list of arguments, in which the size of the buffer was missing.
+- **Fix:** the proof takes the RTL of the layout and names it in its result, as it had read it from there all along. The depth step gets its arguments from the parser of the `run` command,
+  so that a new option cannot be forgotten there (commit `e16077c` and the one of this entry).
+- **The repair broke another step.** The same commit replaced the list of the older RTL's layouts in the 16 ns comparison, where it had to add to it. One of five was lost, and the comparison refuses lists that
+  do not match, so `make layouts` still stopped. The last readers found it by replaying the step on the list of layouts. It is corrected (commit `d5b6e4e`), and the report step was then run from start to end: all its result files came out as they were recorded.
+- **Caught by:** a reader of the scripts, who compared the ids and the names of the arguments. Both steps were run after that, the first with the layout that has a target buffer, but the second only in parts. That is how its other error stayed.
+- **Why it escaped:** these commands take hours to days, so they are not part of `make test`, and the results they write were still the right ones.

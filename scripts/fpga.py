@@ -9,10 +9,12 @@
                                     --save writes results/fpga/faults.txt
   fpga.py image PROGRAM --mhz F     only build a memory image (selftest, coremark or freertos) and print its path
   fpga.py run BOARD PROGRAM F       one Vivado build at F MHz
-  fpga.py sweep BOARD F... [--save] the CoreMark build at each clock; --save writes results/fpga/BOARD.txt
+  fpga.py sweep BOARD F... [--save] the CoreMark build at each clock; --save writes results/fpga/BOARD.txt.
+                                    With --btb N the core has a branch target buffer of N entries, 0 for none (docs/predictor.md),
+                                    and the file is results/predictor/BOARD_btbN.txt
   fpga.py final BOARD F [--save]    both programs at one clock, and the routed self-test netlist simulated with
                                     its delays; --save copies reports and bitstream to results/fpga/BOARD/
-  fpga.py all [--save]              every result in results/fpga/
+  fpga.py all [--save]              every result in results/fpga/, and the sweeps for the target buffer, results/predictor/BOARD_btbN.txt
 
 Vivado is not among the tools that scripts/setup.sh installs. VIVADO names its program, by default the
 Windows one of the version in fpga/README.md, called from WSL. Run through scripts/fpga.sh.
@@ -44,6 +46,7 @@ VIVADO = os.environ.get("VIVADO", "/mnt/c/AMDDesignTools/2025.2.1/Vivado/bin/viv
 BOARD = "arty_a7_35"
 PROGRAMS = ("selftest", "coremark", "freertos")
 SWEEPS = {"arty_a7_35": [75, 90, 92.5, 95, 97.5, 100, 102.5, 105, 107.5, 110], "nexys_a7_100": [90, 100, 105, 107.5]}      # MHz
+PREDICTOR = {n: [100, 102.5, 105, 107.5, 110] for n in (0, 16, 32)}      # entries of the target buffer on BOARD: MHz, the same for each
 FINAL_MHZ = 107.5               # the highest clock of the sweep on BOARD that meets timing
 CONTROL_NS = 8.0                # period of the 10 ns oscillator in the run that has to fail
 VIVADO_JOBS = int(os.environ.get("RVP_VIVADO_JOBS", "1"))      # each takes about 2 GB
@@ -327,14 +330,14 @@ def build_inputs(board, words, *settings):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def implement(board, program, mhz, netlist=False, threads=4):
+def implement(board, program, mhz, netlist=False, threads=4, btb=None):
     """One run from the sources to the bitstream, or the finished run if there is one with the same inputs.
     Returns its directory and its summary."""
     mult8, div8 = clock(mhz)
-    out = vivado_work() / f"{board}_{program}_{mhz:g}"
+    out = vivado_work() / (f"{board}_{program}_{mhz:g}" + (f"_btb{btb}" if btb is not None else ""))
     with image_lock:                    # builds at two clocks can share an image
         words = image(program, mhz).read_bytes()
-    inputs = build_inputs(board, words, mult8, div8, threads)
+    inputs = build_inputs(board, words, mult8, div8, threads, *([btb] if btb is not None else []))
     done = out / "inputs.txt"           # written last
     if done.exists() and done.read_text() == inputs and (not netlist or (out / "netlist.v").exists()):
         s = dict(line.split(" ", 1) for line in (out / "summary.txt").read_text().splitlines())
@@ -346,7 +349,7 @@ def implement(board, program, mhz, netlist=False, threads=4):
     hexfile.write_bytes(words)
     start = time.time()
     ok = sim.sh(vivado("vivado", "-mode", "batch", "-nojournal", "-log", "vivado.log", "-source", place(FPGA / "build.tcl"), "-tclargs", "board", board,
-                 "hex", place(hexfile), "out", place(out), "mult8", mult8, "div8", div8, "netlist", int(netlist), "threads", threads),
+                 "hex", place(hexfile), "out", place(out), "mult8", mult8, "div8", div8, "netlist", int(netlist), "threads", threads, "btb", btb or 0),
                 out / "console.log", timeout=7200, cwd=out)
     text = (out / "console.log").read_text(errors="replace")
     if not ok or "BUILD DONE" not in text:
@@ -363,7 +366,7 @@ def sweep(args):
     """The CoreMark build at several clocks."""
     sources = source_ids()
     with cf.ThreadPoolExecutor(VIVADO_JOBS) as pool:
-        runs = [s for _, s in pool.map(lambda f: implement(args.board, "coremark", f), sorted(args.mhz))]
+        runs = [s for _, s in pool.map(lambda f: implement(args.board, "coremark", f, btb=args.btb), sorted(args.mhz))]
     lines = [f"{'MHz':>6} {'timing':7} {'setup':>7} {'hold':>7} {'pulse':>7} {'LUTs':>5} {'flops':>5} {'path':>7} {'logic':>7} levels  slowest path (setup, hold, pulse, path and its logic part in ns)"]
     for s in runs:
         lines.append(f"{float(s['clock_mhz']):6g} {'met' if s['met'] == '1' else 'MISSED':7} {s['setup_slack_ns']:>7} {s['hold_slack_ns']:>7} {s['pulse_width_slack_ns']:>7} "
@@ -379,9 +382,10 @@ def sweep(args):
         lines.append("none of these clocks meets timing")
     print("\n".join(lines))
     if args.save:
-        write_result(RESULTS / f"{args.board}.txt",
+        write_result(REPO / f"results/predictor/{args.board}_btb{args.btb}.txt" if args.btb is not None else RESULTS / f"{args.board}.txt",
                      f"# Written by scripts/fpga.py. The FPGA system with the CoreMark image on {args.board} ({runs[0]['part']}), Vivado {runs[0]['vivado']},\n"
-                     "# placed and routed once at each clock. Timing analysis at the slow and the fast corner of the part, not a measurement on a board.",
+                     "# placed and routed once at each clock. Timing analysis at the slow and the fast corner of the part, not a measurement on a board."
+                     + (f"\n# With a branch target buffer of {args.btb} entries." if args.btb else "\n# Without a branch target buffer, from the RTL that can have one." if args.btb == 0 else ""),
                      "\n".join(lines), sources)
     return 0
 
@@ -493,7 +497,10 @@ def final(args):
 def everything(args):
     """The recorded results, in the order in which they depend on each other."""
     for board, clocks in SWEEPS.items():
-        if sweep(argparse.Namespace(board=board, mhz=clocks, save=args.save)):
+        if sweep(argparse.Namespace(board=board, mhz=clocks, btb=None, save=args.save)):
+            return 1
+    for entries, clocks in PREDICTOR.items():
+        if sweep(argparse.Namespace(board=BOARD, mhz=clocks, btb=entries, save=args.save)):
             return 1
     f = FINAL_MHZ
     return faults(args) or final(argparse.Namespace(board=BOARD, mhz=f, save=args.save)) or coremark(argparse.Namespace(mhz=f, save=args.save))
@@ -514,6 +521,7 @@ def main():
     p = sub.add_parser("sweep")
     p.add_argument("board")
     p.add_argument("mhz", type=float, nargs="+")
+    p.add_argument("--btb", type=int, metavar="N")
     p.add_argument("--save", action="store_true")
     p = sub.add_parser("final")
     p.add_argument("board")

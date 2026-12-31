@@ -73,6 +73,7 @@ jobs:
             "make tt-rv32e")        stages="$stages nix librelane pdk venv tt" ;;
             "make test")            stages="$stages freertos nix librelane pdk sail venv act tt" ;;    # everything, from a clean checkout
             "make synth")           stages="$stages nix librelane pdk" ;;
+            "make cache"*|"make freertos") stages="$stages freertos" ;;
             "make regression"|"make coverage"|"make act4") stages="$stages sail venv act" ;;
           esac
           case "$stages" in

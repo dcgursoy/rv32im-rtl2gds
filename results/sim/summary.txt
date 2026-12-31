@@ -1,12 +1,12 @@
 # Written by scripts/regression.py: every simulation suite and its own result lines.
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 lint: lint.sh
-  lint: 114 runs, all clean
+  lint: 139 runs, all clean
 unit: unit.sh
-  unit: 72 runs, all pass
+  unit: 80 runs, all pass
 directed: sim.sh directed
-  directed: interrupt latency checked 8826 times in zero-wait runs
-  directed: 2939 runs, 0 failed, 9440492 instructions compared with Spike, 50867 exceptions, 99554 interrupts
+  directed: interrupt latency checked 11273 times in zero-wait runs
+  directed: 4049 runs, 0 failed, 13403356 instructions compared with Spike, 69098 exceptions, 139134 interrupts
 random: sim.sh random --seeds 1:201
   random: seeds 1 to 200, every memory timing, on full, full@core, tiny1, tiny1@core, tiny2, tiny2@core
   random: 1200 runs, 0 failed, 13328880 instructions compared with Spike, 58995 exceptions, 106798 interrupts
@@ -15,12 +15,23 @@ sweep-random: sim.sh random --configs full_i full_d1 full_d2 full_rst tiny1_nrst
   random: 120 runs, 0 failed, 1332470 instructions compared with Spike, 4540 exceptions, 7728 interrupts
 rvtests: sim.sh rvtests
   rvtests: 126 runs, 0 failed, 39612 instructions compared with Spike, 658 exceptions
+btb-random: sim.sh random --configs btb btb@core btb4 btbx btbx@core --seeds 1:201
+  random: seeds 1 to 200, every memory timing, on btb, btb@core, btb4, btbx, btbx@core
+  random: 1000 runs, 0 failed, 11393658 instructions compared with Spike, 48071 exceptions, 88031 interrupts
+btb-rvtests: sim.sh rvtests --configs btb btbx
+  rvtests: 252 runs, 0 failed, 79216 instructions compared with Spike, 1316 exceptions
+btb-xsim: sim.sh xsim --configs btb
+  xsim: 10 runs, 0 failed, 19869 retirements identical in both simulators
+btb-pins: sim.sh pins --configs btb
+  pins: 54 runs, 0 failed, 205458 cycles with identical pins
+btb-midreset: sim.sh midreset --configs btb
+  midreset: 28 runs, 0 failed, 1022505 cycles after a reset in mid-run with the pins of a fresh run
 act4-full: act4.sh full
   act4_full: 202 runs, 0 failed, 976289 instructions compared with Spike, 4220 exceptions, 46 interrupts
 act4-tiny: act4.sh tiny
   act4_tiny: 156 runs, 0 failed, 388158 instructions compared with Spike
 compiled: bench.sh lockstep
-  compiled: 54 runs, 0 failed, 7806067 instructions compared with Spike
+  compiled: 72 runs, 0 failed, 9635532 instructions compared with Spike
 inject: sim.sh inject
   inject: 20 corrupted records, 20 reported at the right place
 xsim: sim.sh xsim
@@ -34,4 +45,4 @@ system: sim.sh system
 system-random: sim.sh random --configs sys1 sys2 --seeds 1:31
   random: seeds 1 to 30, every memory timing, on sys1, sys2
   random: 60 runs, 0 failed, 636882 instructions compared with Spike, 4500 exceptions, 5589 interrupts
-15 suites, 0 failed
+20 suites, 0 failed

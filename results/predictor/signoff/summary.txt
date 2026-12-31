@@ -1,0 +1,15 @@
+# Written by scripts/harden.py. git tree of rtl/: 2a6b3deb20bc
+f_btb16: period 16.0 ns, utilisation 45.0 %, full flow, rtl 2a6b3deb20bc, netlist d77459b8157a, target buffer of 16 entries
+  43 min, largest process 1024 MB, timing step run 2 times
+  core area 332364 um^2, die 0.0 0.0 587.805 598.525, utilisation reached 0.596177
+  r2r    needs  15.93 ns ( 62.8 MHz): slack 0.070 at max_ss_100C_1v60, 22 cells and 15 buffers, _27224_ -> _27330_
+  in2r   needs  14.84 ns ( 67.4 MHz): slack 0.930 at max_ss_100C_1v60, 13 cells and 13 buffers, dmem_rsp_valid_i -> _28424_
+  r2out  needs  15.08 ns ( 66.3 MHz): slack 0.740 at max_ss_100C_1v60, 22 cells and 9 buffers, _27224_ -> imem_req_addr_o[31]
+  in2out needs   7.59 ns (131.7 MHz): slack 5.044 at max_ss_100C_1v60, 5 cells and 6 buffers, dmem_rsp_valid_i -> dmem_req_valid_o
+  reset  needs   9.90 ns (101.1 MHz): slack 6.104 at max_ss_100C_1v60, 0 cells and 18 buffers, _29647_ -> _28449_
+  worst removal slack 0.232 ns at min_ff_n40C_1v95
+  1 pins above the fanout limit of 10, at most 11: wire8506/X 11
+  worst hold slack 0.047 ns at min_ff_n40C_1v95
+  CLEAN
+  flops of the synthesised netlist: 1095 dfrtp, 67 dfstp, 1312 edfxtp, 320 of them tags and targets of the 16 entries of the target buffer; without a reset outside the register file: 0
+  the GDS, which is not in the repository: 35112336 bytes, sha256 8463df06e8bf76dce3eb4ea0eb2693a7e8ef6459b54594a0ab65ee240172fd94

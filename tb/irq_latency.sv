@@ -15,7 +15,7 @@ module irq_latency (
   input logic            irq_req,
   input logic            id_valid,
   input logic            load_use,      // the instruction in decode needs the load in EX
-  input logic            redirect,      // taken transfer in its first cycle in EX
+  input logic            redirect,      // EX redirects: a taken transfer, or a prediction that is undone
   input logic            ex_valid,
   input rvp_pkg::class_e ex_cls,
   input logic            ex_md_wait,    // multiply or divide that is not done
@@ -41,6 +41,8 @@ module irq_latency (
     else if (mem_valid && refetch(mem_cls)) begin row = 6; bit_no = 7; end
     else if (ex_valid && refetch(ex_cls))   begin row = 7; bit_no = 8; end
     else if (ex_md_wait)                    begin row = 0; bit_no = 10; end
+    // A CSR instruction redirects only if IF had taken it for a jump. Its hold is longer than the way to the target.
+    else if (redirect && (ex_cls == rvp_pkg::CLS_CSR)) begin row = 6; bit_no = 4; end
     else if (redirect)                      begin row = 5; bit_no = 5; end
     else if (!id_valid)                     begin row = 0; bit_no = 9; end
     else if (wb_valid && (wb_cls == rvp_pkg::CLS_CSR))   begin row = 4; bit_no = 2; end

@@ -1,0 +1,121 @@
+review	id	severity given	verdict	place; document section	finding	resolution
+design: rules	P-1	major	confirmed	predictor.md 3	Nowhere is it said that fetch_pc becomes the predicted address + 4. Built literally, words run under a wrong PC.	Fixed in the text. The RTL did it right.
+design: rules	P-2	major	confirmed	cache.md 2, predictor.md 5	Code four words in front of a register with read side effects is no longer safe: a prediction can go anywhere in the 16 KiB block.	Fixed: the rule now promises no distance and asks for devices that answer fetches with an error.
+design: rules	P-3	minor	confirmed	predictor.md 4	A right prediction directly behind a right prediction loses a cycle; the text said none is lost.	Fixed; measured by p01_predict.
+design: rules	P-4	minor	confirmed	predictor.md 2	Transfers that can never be predicted right are entered and fetch a wild address each time.	Design changed: only targets in the block of A + 4 are entered.
+design: rules	P-5	minor	confirmed	predictor.md 3	'In that same cycle' can be read as a combinational path from ID to the request.	Reworded.
+design: rules	P-6	minor	confirmed	predictor.md 2, 3	What carriers, FENCE.I and MRET write, and the reset values, were left open.	Specified.
+design: rules	P-7	minor	confirmed	predictor.md 6	The interrupt latency table and the cost table of the specification change and were not named.	Added to section 6.
+design: choice	P-8	major	confirmed	predictor.md 1	'1024 entries and a return stack: about the limit' is not a limit.	Replaced by the exact limits: every branch and JAL right, and every transfer right.
+design: choice	P-9	major	confirmed	predictor.md 1	About half of the JALRs are calls with a fixed target, there because the benchmarks are linked without relaxation; that hides what 32 entries bring.	Runs with relaxation added as a column.
+design: choice	P-10	minor	confirmed	predictor.md 1	Better variants for the same storage were left out, first of all JAL redirected in ID on a miss.	Added to the table, with the reason why it is not built.
+design: choice	P-11	minor	confirmed	predictor.md 2	A target in another block costs two cycles whenever the branch is not taken.	The same change as for P-4.
+design: choice	P-12	minor	confirmed	predictor.md 1, 4	The cycle lost between two predicted jumps.	The same as P-3.
+design: choice	P-13	minor	confirmed	predictor.md 1	Two programs left out, the kind of mean not named, flops of the fetch stage not counted.	All 16 runs in the mean, the mean named, the 34 flops named.
+design: choice	P-14	minor	confirmed	predictor.md 10	How the gain falls with larger code was not said.	Section 10, with this reader's figures.
+design: effects and checks	P-15	major	confirmed	tb/irq_latency.sv	False alarm when an interrupt meets a CSR instruction that was taken for a jump.	Fixed. docs/bugs.md entry 27.
+design: effects and checks	P-16	major	confirmed	predictor.md 5	The rule for devices is one block too narrow.	The same as P-2, after R-1.
+design: effects and checks	P-17	major	confirmed	props, unit	Nothing looks at what the core writes into the buffer; two faults there passed every check.	Property group guess and its faults. docs/bugs.md entry 27.
+design: effects and checks	P-18	major	confirmed	predictor.md 6	The list of what changes in the specification was not complete.	Completed, again after R-3 and R-7.
+design: effects and checks	P-19	minor	confirmed	scripts/comb_paths.py	The number of flops without a reset is printed and compared with nothing.	Compared with the number that the parameters give.
+design: effects and checks	P-20	minor	confirmed	predictor.md 4	'Two cycles, whatever the instruction is' is wrong for instructions that wait anyway.	Fixed; measured by p01_predict.
+design: effects and checks	P-21	major	confirmed	docs	Results were quoted that were not recorded yet.	Recorded. scripts/docs_check.py finds names of result files that do not exist.
+design: effects and checks	P-22	minor	confirmed	tb/hazard_cover.sv	Row 7 of the hazard table would count a prediction that is undone.	Fixed.
+design: effects and checks	P-23	minor	confirmed	scripts/gls.py	The parameter of the netlist was not checked.	Checked.
+design: effects and checks	P-24	minor	confirmed	README, interview.md	Texts that say there is no predictor.	Changed.
+design: effects and checks	P-25	minor	confirmed	scripts/cpi.py	Does not know the buffer.	It runs only without one and says so; predictor.py cycles does this job with a buffer.
+design: effects and checks	P-26	minor	confirmed	scripts/sim.py midreset	The test of a reset in mid-run did not use the program that fills the buffer.	p01_predict added.
+design: effects and checks	P-27	major	confirmed	docs	Every recorded result names the RTL from before.	Proofs, simulation, coverage and faults recorded again; the rest rests on the proof of section 7.
+design: effects and checks	P-28	minor	confirmed	scripts/btb_off.sh	The proof covered three circuits, and its negative control only the fetch stage.	Seven circuits and three changed copies.
+design: effects and checks	P-29	minor	confirmed	scripts/tt_export.sh	The file list of TINY gets a file that it does not need.	Accepted: one list of files for both, and the module is not instantiated.
+design: effects and checks	P-30	minor	confirmed	props.py	26 faults proposed, and how to test: a buffer with free answers, time as a property, the buffer alone, programs that reach wrong predictions.	Done: formal/props/btb_oracle.sv, btb_props.sv, group guess, configuration btbx, 26 btb_ faults in props.py.
+RTL: fetch stage and buffer	R-1	major	confirmed	predictor.md 5	The fetch stage can reach three blocks behind the last instruction, not one. The second reader: with a load that faults even further.	The rule promises no distance any more.
+RTL: fetch stage and buffer	R-2	minor	confirmed	predictor.md 3	Two registers are described differently from what they are.	Text fixed.
+RTL: fetch stage and buffer	R-3	note	confirmed	predictor.md 6	The rule for a request of spec 5.3 changes too.	Added.
+RTL: execute stage and core	R-4	major	confirmed	predictor.md 5	The same as R-1, found with another program.	See R-1.
+RTL: execute stage and core	R-5	minor	confirmed	tb/irq_latency.sv	The same as P-15, on the copy from before the fix.	See P-15.
+RTL: execute stage and core	R-6	major	confirmed as minor	predictor.md 4	The cost of a wrong prediction behind a multiply depends on MUL_STEP.	Text fixed, and the model in predictor.py.
+RTL: execute stage and core	R-7	minor	confirmed	predictor.md 6	Four more statements of the specification read differently: redirects in 5.8 and the hazard table, flops without a reset, what a squashed instruction can do.	Added.
+RTL: execute stage and core	R-8	minor	confirmed	predictor.md 3	The same as R-2.	See R-2.
+RTL: proofs, tests and texts	R-9	major	confirmed	core_props.sv, guess	The group takes the core's own mark as the truth about where IF had gone. A fault that costs 3 % of the cycles passes ten groups and all programs.	Fixed: the mark is compared with one made from the bus. docs/bugs.md entry 28.
+RTL: proofs, tests and texts	R-10	major	confirmed	core_props.sv, guess	The request in the cycle of a redirect is not covered, and the documents do not say so.	Two statements added. docs/bugs.md entry 28.
+RTL: proofs, tests and texts	R-11	minor	confirmed	p01_predict	Does not measure every row of the cost table, and no jump behind an instruction that waits.	Cases added; the text names what is not measured.
+RTL: proofs, tests and texts	R-12	minor	confirmed	scripts/predictor.py	Accepts a lost cycle at every link of a chain of jumps.	At every second link at most; no recorded number changed.
+RTL: proofs, tests and texts	R-13	minor	confirmed, and worse	results/formal	Results quoted that were recorded without the buffer. The second reader: the script would not have counted four of the faults.	Recorded. docs/bugs.md entry 29.
+RTL: proofs, tests and texts	R-14	minor	confirmed	predictor.md 1	'What is left is mostly calls and returns' is true for Dhrystone only.	Fixed: a third.
+RTL: proofs, tests and texts	R-15	minor	confirmed	README	Says there is no branch prediction.	Changed.
+RTL: proofs, tests and texts	R-16	note	confirmed	choice.txt	The file names an RTL that already had the buffer.	The text says that it was made again.
+RTL: proofs, tests and texts	R-17	note	confirmed	scripts/btb_off.sh	One register has another name today and is no pair.	Comment fixed, and a changed reset value as a third copy.
+RTL: proofs, tests and texts	R-18	note	confirmed	predictor.md 1	The 34 flops of the fetch stage are not named.	Named.
+measurement: scripts	M-1	major	confirmed	equiv.py, layouts.py final	`make gds` could not finish: the reported layout is pinned to an older commit, and the proof refused to write a result for any RTL but the one checked out.	Fixed: the proof reads the RTL of the run and names it in the file; the gate-level result names both.
+measurement: scripts	M-2	major	confirmed	layouts_16ns.txt	The sizes were compared with the row before and with the RTL from before, not with no buffer, which section 7 calls the valid comparison.	Fixed: no buffer is the first row.
+measurement: scripts	M-3	major	confirmed, minor	layouts_16ns.txt, speed.txt	Every layout with 32 entries has capacitance violations, and the tables did not say so.	Fixed: violations of every cluster in the comparison, and a remark in the speed table.
+measurement: scripts	M-4	minor	confirmed	predictor.py speed	After `make fpga` the row for the RTL from before would have been today's RTL.	Fixed: the row is left out if the file names the same RTL.
+measurement: scripts	M-5	minor	confirmed, major	Makefile, harden.py depth	Nothing wrote results/predictor/signoff/ again, and `make layouts` stopped in the depth step, where an argument was missing since the buffer came.	Fixed.
+measurement: scripts	M-6	minor	confirmed, note	gls.py, harden.py power	The power with and without a buffer was taken over the same cycles and so over other instructions.	Fixed: the window of a core with a buffer covers the instructions of the other one, and power.txt names it.
+measurement: scripts	M-7	minor	confirmed, note	harden.py	The size of the buffer was only in the name of a run.	Fixed: a column in runs.tsv, and a cluster with two sizes is refused.
+measurement: scripts	M-8	minor	confirmed	fpga.py, predictor.py speed	The speed table failed if a size met none of the clocks tried.	Fixed: it uses the period that the builds need.
+measurement: scripts	M-9	note	confirmed	predictor.md 7	It points to section 9 for clock and area, which were not there.	Written.
+measurement: method	N-1	major	confirmed, minor	predictor.md 9, draft	"The ranges overlap" rested on one layout with other gates. The five layouts were two results of synthesis.	A new comparison of eight members with eight orders of the files; the older one stays in the tables, with the number of cells after synthesis.
+measurement: method	N-2	major	confirmed	predictor.md 9, draft	At 16 ns most of the layouts meet the clock and the flow stops repairing, so the periods are only upper bounds.	The new comparison is at 14.5 ns. It was written down before the first layout was built.
+measurement: method	N-3	major	confirmed, minor	predictor.py speed	The table would have counted the better clock with 32 entries as a gain, without its scatter.	Fixed: the range with the worst and the best clocks, and the remark of M-3.
+measurement: method	N-4	major	confirmed, minor	predictor.md 9	"No program got slower" is true for cycles only.	Reworded, and the speed with the clock is given.
+measurement: method	N-5	major	confirmed, minor	fpga.py	Steps of 2.5 MHz with one placement each are as coarse as the effect.	The period needed is compared instead of the clock met, and the text says what one placement is worth.
+measurement: method	N-6	minor	confirmed	predictor.md 9, draft	2.5 % came from rounded clocks; it is 2.6 %.	Fixed: periods are used.
+measurement: method	N-7	minor	confirmed	predictor.md 9, draft	The members differ in utilisation as well.	Written.
+measurement: method	N-8	minor	confirmed	physical.md 5, improvements.md	The scatter of the pins grew too, and synthesis is part of the scatter now.	Written.
+measurement: method	N-9	minor	confirmed	predictor.md 9, draft	The areas include tap and antenna cells, those of physical.md do not.	Written.
+measurement: method	N-10	minor	confirmed	predictor.md 9, draft	The complete layout with 16 entries has 0.07 ns left and not "as little as" the reported one, which has 0.18. It is no further sample.	Written.
+measurement: method	N-11	minor	confirmed, note	predictor.py speed	Two layouts signed off at the same clock give a ratio of 1 by construction.	Kept, and the heading says it.
+measurement: method	N-12	minor	confirmed	predictor.md 9	The gains behind the caches belong to the tuned build.	Fixed.
+measurement: method	N-13	minor	confirmed	predictor.py speed	The table named the RTL that is checked out and not the one its numbers belong to.	Fixed: the id comes from cycles.txt, and other sources have to have the same.
+measurement: method	N-14	note	confirmed	predictor.md 9	Whether the buffer is on the slowest path, and whether it is worth its area, was not answered.	Written.
+measurement: method	N-15	note	confirmed	predictor.md 9, draft	The two rows without a buffer are the same circuit from two texts, which shows the scatter better than anything else.	Written.
+measurement: method	N-16	note	confirmed	predictor.md 10	The gains of larger programs come from a model that is not in the repository.	Only their range is given now.
+final: numbers	NUM-1	minor	confirmed	verification.md 5	The number of interrupts checked by the directed tests was the one from before the predictor.	Fixed: 11,273.
+final: numbers	NUM-2	minor	confirmed	interview.md	It says twenty-three questions, there are twenty-four.	Fixed.
+final: numbers	NUM-3	minor	confirmed, note	PROGRESS.md	The rows of milestones M4 and M5 name result files that hold more by now.	The rows stay as history. The row of the branch prediction names the present numbers.
+final: numbers	NUM-4	minor	confirmed	physical.md 5	At most six pins over the fanout limit in one layout; two layouts with 32 entries have seven.	Fixed.
+final: numbers	NUM-5	minor	confirmed	predictor.md 10	A speed-up of 1.16 given as 16 % of the cycles.	Fixed: about 14 %, and the other two numbers as well.
+final: numbers	NUM-6	minor	confirmed	predictor.md 7, PROGRESS.md	"Everything was recorded again" is not true of the simulated faults of the caches and of FreeRTOS.	Fixed: both texts name what is older.
+final: numbers	NUM-7	minor	confirmed	spec.md 8.2, verification.md 5	The core with a buffer does not run all suites of FULL, and with 4 entries only two.	Fixed: the suites are named.
+final: numbers	NUM-8	minor	confirmed	Makefile	The fault campaign takes about 40 hours and not "an hour or more".	Fixed.
+final: numbers	NUM-9	minor	confirmed	improvements.md, interview.md 16	2.5 ns where the section referred to says 2.7, and a reference to a question that does not mention it.	Fixed.
+final: numbers	NUM-10	note	confirmed	interview.md 24	The 3 % belong to one fault and not to both.	Fixed.
+final: claims	W-1	minor	confirmed	predictor.md 9	A reason given for the lower clock is not one: the branch decision selected the fetch address before as well, and paths without the buffer grew as much.	Rewritten: what is new on that path, and what speaks against it as the cause.
+final: claims	W-2	major	confirmed	predictor.md 9	"CoreMark is faster in any case" is false for the tuned build, 0.99 in the worst pairing.	Fixed.
+final: claims	W-3	major	confirmed	verification.md 5.9, spec.md 8.2, predictor.md 8	"Everything runs with the buffer as well": the architecture tests, FreeRTOS and `inject` do not.	Fixed: the texts say what runs and what does not.
+final: claims	W-4	minor	confirmed	predictor.md 9, README	The older text of the same circuit loses nearly as much clock as the buffer, and the text left that out.	Written. The README says what the medians are and not what the buffer costs.
+final: claims	W-5	minor	confirmed	predictor.md 9	The reason why eight builds are slower does not fit three of them.	Rewritten from the counts of each build.
+final: claims	W-6	note	confirmed	predictor.md 8, interview.md 24	"Every check would see it": only if a program meets the case.	Fixed.
+final: claims	W-7	minor	confirmed	predictor.md 8, formal.md 2	"EX redirects exactly when IF went somewhere else" is neither what the RTL does nor what the property says.	Fixed: the cases of the table in section 4.
+final: claims	W-8	minor	confirmed	README, interview.md 24, verification.md 6	The unit tests and the cycle model see some faults that only cost time.	Fixed: the statements are about the layers of the campaign.
+final: claims	W-9	minor	confirmed	predictor.md 9	The layouts with 32 entries are set aside for violations, and it is not said that the others have some too.	Fixed: which violations, in how many layouts of each size.
+final: claims	W-10	minor	confirmed	predictor.md 9	No file says which pins break the capacitance limit, or why.	`harden.py compare` names the pins. The reason that was given is gone.
+final: claims	W-11	minor	confirmed	predictor.md 1	The third that goes through registers is a share of all lost cycles and not of those of taken transfers.	Fixed.
+final: claims	W-12	minor	confirmed	predictor.md 8, bugs.md 27	The real buffer is also wrong about a branch that is not taken this time and about changed code.	Fixed.
+final: claims	W-13	minor	confirmed	interview.md 16, improvements.md	As NUM-9. At 16 ns the gain of the multiplier is only just larger than such luck.	Written.
+final: claims	W-14	minor	confirmed	predictor.md 6, 8 and 10	The bound of 7 cycles without its conditions.	Fixed in all three places.
+final: claims	W-15	note	confirmed	predictor.md 7	The proof of the core without a buffer does not cover other values of MUL_STEP.	Fixed: the parameters are named.
+final: claims	W-16	minor	confirmed	predictor.md 8	Behind two right predictions in a row the cycle model accepts two gaps.	Written.
+final: claims	W-17	minor	confirmed	README, interview.md	1.10 times is the `-O2` build; the tuned one gains 1.08 times.	Fixed.
+final: claims	W-18	minor	confirmed	predictor.md 10	The three larger programs of a reviewer are seven in one binary and two more.	Fixed.
+final: claims	W-19	note	confirmed	predictor.md 8 and 9	The twenty programs are 20 builds of eight.	Fixed.
+final: claims	W-20	note	confirmed, minor	verification.md 5	As NUM-1.	Fixed.
+final: claims	W-21	note	refuted	predictor.md 9	The text does not answer why 32 entries are not the recommended size.	It does. A sentence on the row that the table leaves out was added.
+final: scripts	S-1	major	confirmed	layouts.py	`make layouts` still stopped: the repair of M-5 lost one layout of the 16 ns comparison.	Fixed, and the report was then run from start to end.
+final: scripts	S-2	note	confirmed	harden.py compare	The older RTL has one source file fewer, so its members are no pairs with the others.	No pairs are printed for it.
+final: scripts	S-3	note	confirmed	Makefile	15 FPGA builds and not 9, so five hours more and not three.	Fixed, in the README and PROGRESS.md as well.
+final: scripts	S-4	note	confirmed	Makefile, fpga.py	The FPGA builds with a buffer were missing among the results that need Vivado.	Fixed.
+final: scripts	S-5	note	confirmed	harden.py	The usage text of `depth` did not name the size of the buffer.	Fixed.
+final, second round: texts	D-1	major	confirmed	predictor.md 9, interview.md 24	The slowest path was said to end in the fetch address in 8 of 10 FPGA builds with a buffer and 1 of 15 without. The address pins of the memory are the fetch address too: 10 of 10 and 9 of 15.	Fixed, and the conclusion that the buffer is the cause is gone.
+final, second round: texts	D-2	minor	confirmed, note	predictor.md 9	The complete layout is not one of the five at 16 ns.	Fixed: it differs from the first of them in small details of the wiring.
+final, second round: texts	D-3	minor	confirmed	predictor.md 9	The older text is the slower one, so the change of the text cost nothing.	Fixed.
+final, second round: texts	D-4	minor	confirmed, note	bugs.md 27	Of the two exceptions of W-12 only one was added there.	Fixed.
+final, second round: texts	D-5	note	confirmed	interview.md 24	An inserted sentence made "they" point to the wrong thing.	Fixed.
+final, second round: texts	D-6	note	confirmed	docs/review/README.md	The reviewers of the measurement did have a draft, and the two commands are M-1 and M-5.	Fixed.
+final, second round: texts	D-7	note	confirmed	predictor.md 9	The slew violations were not counted for each size, against the resolution of W-9.	Written.
+final, second round: texts	D-8	note	confirmed	spec.md 16	The change of section 13 was missing in the list of changes.	Written.
+final, second round: texts	D-9	note	confirmed	spec.md 8.2	`inject` and FreeRTOS were missing among what runs without the buffer only.	Fixed.
+final, second round: texts	D-10	note	confirmed	core_props.sv	The comment of p_redirect still had the statement of W-7.	Fixed. The statement itself was right.
+final, second round: scripts	SC-1	minor	confirmed, note	docs_check.py	Without the program git the script stops instead of taking the files on disk.	Fixed.

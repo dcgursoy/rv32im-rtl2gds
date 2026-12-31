@@ -57,7 +57,14 @@ CONFIGS = {
     "full_rst":   dict(RV32E=0, EXT_M=1, MUL_STEP=32, FETCH_DEPTH=3, RF_RESET=1, RESET_PC=0x80000000),
     "tiny1_nrst": dict(RV32E=1, EXT_M=0, MUL_STEP=8,  FETCH_DEPTH=1, RF_RESET=0, RESET_PC=0),
     "tiny2_m":    dict(RV32E=1, EXT_M=1, MUL_STEP=1,  FETCH_DEPTH=2, RF_RESET=1, RESET_PC=0),
+    # The core with a branch target buffer (docs/predictor.md), and with the smallest one, in which
+    # entries are replaced all the time.
+    "btb":        dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=16),
+    "btb4":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=4),
+    # The same core with tb/btb_random.sv in place of the buffer: it predicts anything at any time. Without cost checks.
+    "btbx":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=16),
 }
+STAND_IN = {"btbx": {"rvp_btb.sv": "btb_random.sv"}}      # configuration: files of rtl/ that a file of tb/ replaces
 MAIN = ["full", "tiny1", "tiny2"]
 # The TINY system with its serial memories, both fetch depths (tb/tb_tiny_sys.sv). "real" has the
 # start-up wait of the product, not a short one, and the flash part whose quad-enable bit is fixed.
@@ -72,7 +79,7 @@ def params_of(config):
     name, _, device = config.partition("@")
     return {**CONFIGS[name], "TOP": 0 if device == "core" else 1}
 
-RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_fetch.sv",
+RTL = ["rvp_pkg.sv", "rvp_alu.sv", "rvp_decode.sv", "rvp_regfile.sv", "rvp_btb.sv", "rvp_fetch.sv",
        "rvp_muldiv.sv", "rvp_csr.sv", "rvp_rvfi.sv", "rvp_core.sv", "rvp_timer.sv",
        "rvp_rst_sync.sv", "rvp_sync2.sv", "rvp_full_top.sv"]
 TB = ["bus_checker.sv", "mem_port.sv", "tb_top.sv"]
@@ -80,7 +87,7 @@ RTL_SYSTEM = [f for f in RTL if f != "rvp_full_top.sv"] + ["rvp_qspi_bridge.sv",
 TB_SYSTEM = ["bus_checker.sv", "bridge_pin_props.sv", "models/spi_flash_model.sv", "models/spi_psram_model.sv",
              "tb_tiny_sys.sv"]
 TB_VERILATOR = ["hazard_cover.sv", "irq_latency.sv", "hazard_bind.sv"]
-TB_COVERAGE = ["func_cover.sv", "func_cover.cc", "coverage.vlt"]
+TB_COVERAGE = ["func_cover.sv", "predict_cover.sv", "func_cover.cc", "coverage.vlt"]
 
 # --- Hazard rows that cannot occur ----------------------------------------------------------------
 # The applicability table of section 8.2: rows that need wait states, and rows that need two or
@@ -129,7 +136,9 @@ def build_sim(sim, config, rvfi=True):
     out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
     exe = out / ("sim" if sim == "verilator" else "sim.vvp")
     system = config in SYSTEMS
-    files = [RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)] + [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
+    other = STAND_IN.get(config.partition("@")[0], {})
+    files = [REPO / "tb" / other[f] if f in other else RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)]
+    files += [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
     deps = files + [REPO / "tb" / f for f in ([] if system else TB_VERILATOR) + (TB_COVERAGE if COVERAGE else [])]
     deps += [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
     # Compared by content, because RVP_RTL_DIR can name a copy that is older than the last build.
@@ -162,7 +171,7 @@ def build_sim(sim, config, rvfi=True):
             cmd += ["--coverage", "src/coverage.vlt"]
         cmd += files
         if COVERAGE and rvfi:
-            cmd += ["src/func_cover.sv", out / "src/func_cover.cc"]
+            cmd += ["src/func_cover.sv", "src/predict_cover.sv", out / "src/func_cover.cc"]
         if rvfi:
             cmd += ([] if system else [f"src/{f}" for f in TB_VERILATOR]) + [out / "src/lockstep.cc"]
     else:
@@ -204,6 +213,7 @@ def directives(src):
     """The comment lines of a directed test that say how it is run:
          needs: M       only where the M extension exists       needs: E   only on RV32E
          needs: timer   only on rvp_full_top                    device: core   on rvp_core alone
+         needs: btb     only with a branch target buffer
          lockstep: off  without the reference model; a row of the table in section 8.1 says why
          sweep: drsp A B  as well with every data response delay from A to B, the rest zero-wait"""
     return set(re.findall(r"^// (needs|device|lockstep): (\w+)$", src.read_text(), re.M))
@@ -212,6 +222,8 @@ def directives(src):
 def applies(src, config):
     d = directives(src)
     if ("needs", "M") in d and not params_of(config)["EXT_M"]:
+        return False
+    if ("needs", "btb") in d and not params_of(config).get("BTB_ENTRIES"):
         return False
     return not (("needs", "E") in d and not params_of(config)["RV32E"])
 
@@ -358,8 +370,10 @@ def directed(args):
         for lo, hi in re.findall(r"^// sweep: drsp (\d+) (\d+)$", src.read_text(encoding="utf-8"), re.M):
             for n in range(int(lo), int(hi) + 1):
                 modes[f"drsp{n}s"] = (["+imode=0", "+dmode=3", "+drdy=0", f"+drsp={n}"], [1])
+        stand_in = config.partition("@")[0] in STAND_IN
         for mode, (plus, seeds) in modes.items():
             for seed in seeds:
+                plus = [p for p in plus if not (stand_in and p == "+cycles")]
                 for sim in ("verilator", "iverilog"):
                     if (sim, device) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
                         continue
@@ -378,6 +392,8 @@ def directed(args):
     latency = {}
     for r in results:
         config, test, mode, _ = r.name.split("/")
+        if config.partition("@")[0] in STAND_IN:      # what the predictions do to the timing is a matter of chance
+            continue
         m = re.search(r"TB rows needed=(\w+) hit=(\w+)", r.text)
         if m:
             e = rows.setdefault((config, test, "zero" if mode == "zero1" else "waits"), [0, 0])
@@ -435,24 +451,24 @@ def rvtests_program(src, elf):
 
 def rvtests(args):
     """rv32ui, rv32um and rv32mi in the suite's own environment, FULL in zero-wait and random timing."""
-    exe = build_sims([("verilator", "full")])[("verilator", "full")]
-    out = WORK / "rvtests"
+    configs = args.configs or ["full"]             # or with the target buffer: "btb", "btbx"
+    exe = build_sims([("verilator", c) for c in configs])
 
-    def one(suite, src, mode, plus, seed):
-        elf = out / f"{suite}-{src.stem}-{mode}.elf"
+    def one(config, suite, src, mode, plus, seed):
+        elf = WORK / "rvtests" / config / f"{suite}-{src.stem}-{mode}.elf"
         hexfile = rvtests_program(src, elf)
         if hexfile is None:
             return Result("", False, "did not assemble", elf.with_suffix(".log"), "", 0)
-        return run("verilator", exe, hexfile, elf.with_suffix(".log"), plus + ["+timeout=300000"], seed)
+        return run("verilator", exe[("verilator", config)], hexfile, elf.with_suffix(".log"), plus + ["+timeout=300000"], seed)
 
     jobs, tests = [], {}
     for suite, src in rvtests_sources():
         tests[suite] = tests.get(suite, 0) + 1
         alone = ["+nolockstep"] if src.stem in RVTESTS_ALONE else []
         for mode, plus, seed in (("zero", ["+mode=0"], 1), ("random", ["+mode=1"], 7)):
-            plus = plus + alone
-            jobs.append((f"{suite}/{src.stem}/{mode}",
-                         lambda a=(suite, src, mode, plus, seed): one(*a)))
+            for config in configs:
+                jobs.append((f"{suite}/{src.stem}/{mode}" + (f"/{config}" if len(configs) > 1 else ""),
+                             lambda a=(config, suite, src, mode, plus + alone, seed): one(*a)))
     for suite, na in RVTESTS_NA.items():
         print(f"{suite}: {tests[suite]} tests; not applicable: {', '.join(na) or 'none'}")
     print("without lockstep: " + ", ".join(f"{t} ({why})" for t, why in RVTESTS_ALONE.items()))
@@ -684,7 +700,7 @@ def midreset(args):
     """A reset in the middle of a run leaves nothing behind: afterwards every pin does, cycle by
     cycle, what it does in a run that was never interrupted (section 6, check 3)."""
     configs = args.configs or MAIN
-    names = ("h08_muldiv", "h13_csr", "h15_exceptions", "h16_irq_top", "h26_fetch", "counters")
+    names = ("h08_muldiv", "h13_csr", "h15_exceptions", "h16_irq_top", "h26_fetch", "counters", "p01_predict")
     pairs = [(s, c) for c in configs for s in ("verilator", "iverilog")]
     with cf.ThreadPoolExecutor(max(1, JOBS // 2)) as pool:
         exes = dict(zip(pairs, pool.map(lambda p: build_sim(*p, rvfi=False), pairs)))

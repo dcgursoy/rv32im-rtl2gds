@@ -1,38 +1,39 @@
 # Properties of the caches and the AXI4 port alone (cache/formal). Two sets; w: ways, l: words of a line.
 # PASS: proven without a depth limit, by induction with the stated k; comb is a check of the netlist. In the group cover it means that
 # every case is reached within k cycles. REACHED: the case was found, at the step named.
-# git trees: rtl/ daa8cb2881b1, tb/ 835694abaab1, cache/rtl/ 3e0b9447c74e, cache/tb/ 9399b0aac3a8, cache/formal/ ddcb9622544b
+# git trees: rtl/ 2a6b3deb20bc, tb/ b24598acc04e, cache/rtl/ 9df99e9dd08c, cache/tb/ ff9a2bca67b4, cache/formal/ 1f8f76dd73d7
 # group      shape engine             k statements result   seconds
-  bus        w1l2  smtbmc boolector   2        137 PASS          11
-  bus        w2l2  smtbmc boolector   2        146 PASS          17
-  bus        w1l4  smtbmc boolector   2        143 PASS          13
-  bus        w2l4  smtbmc boolector   2        152 PASS          16
-  coh        w1l2  smtbmc boolector   2        143 PASS          10
-  coh        w2l2  smtbmc boolector   2        152 PASS          16
-  coh        w1l4  smtbmc boolector   2        149 PASS          13
-  coh        w2l4  smtbmc boolector   2        158 PASS          19
-  err        w1l2  smtbmc boolector   2        149 PASS          11
-  err        w2l2  smtbmc boolector   2        158 PASS          13
-  err        w1l4  smtbmc boolector   2        155 PASS          10
-  err        w2l4  smtbmc boolector   2        164 PASS          15
-  data       w1l2  smtbmc boolector   2        169 PASS          15
-  data       w2l2  smtbmc boolector   2        182 PASS          30
-  data       w1l4  smtbmc boolector   2        175 PASS          19
-  data       w2l4  smtbmc boolector   2        188 PASS          45
-  live       w1l2  smtbmc boolector   2        147 PASS          12
-  live       w2l2  smtbmc boolector   2        156 PASS          17
-  live       w1l4  smtbmc boolector   2        153 PASS          13
-  live       w2l4  smtbmc boolector   2        162 PASS          17
-  fair       w1l2  smtbmc boolector   3          6 PASS           4
-  comb       w1l2  yosys              0         31 PASS           1
-  comb       w2l2  yosys              0         31 PASS           1
-  comb       w1l4  yosys              0         31 PASS           1
-  comb       w2l4  yosys              0         31 PASS           1
-  cover      w1l2  smtbmc boolector  22         29 PASS         107
+  bus        w1l2  smtbmc boolector   2        137 PASS           3
+  bus        w2l2  smtbmc boolector   2        146 PASS           4
+  bus        w1l4  smtbmc boolector   2        143 PASS           3
+  bus        w2l4  smtbmc boolector   2        152 PASS           4
+  coh        w1l2  smtbmc boolector   2        143 PASS           3
+  coh        w2l2  smtbmc boolector   2        152 PASS           4
+  coh        w1l4  smtbmc boolector   2        149 PASS           3
+  coh        w2l4  smtbmc boolector   2        158 PASS           5
+  err        w1l2  smtbmc boolector   2        149 PASS           3
+  err        w2l2  smtbmc boolector   2        158 PASS           4
+  err        w1l4  smtbmc boolector   2        155 PASS           3
+  err        w2l4  smtbmc boolector   2        164 PASS           4
+  data       w1l2  smtbmc boolector   2        169 PASS           4
+  data       w2l2  smtbmc boolector   2        182 PASS           7
+  data       w1l4  smtbmc boolector   2        175 PASS           5
+  data       w2l4  smtbmc boolector   2        188 PASS          10
+  live       w1l2  smtbmc boolector   2        147 PASS           3
+  live       w2l2  smtbmc boolector   2        156 PASS           4
+  live       w1l4  smtbmc boolector   2        153 PASS           4
+  live       w2l4  smtbmc boolector   2        162 PASS           5
+  fair       w1l2  smtbmc boolector   3          6 PASS           1
+  fair_btb   w1l2  smtbmc boolector   3          6 PASS           1
+  comb       w1l2  yosys              0         31 PASS           0
+  comb       w2l2  yosys              0         31 PASS           0
+  comb       w1l4  yosys              0         31 PASS           0
+  comb       w2l4  yosys              0         31 PASS           0
+  cover      w1l2  smtbmc boolector  22         29 PASS          23
 #   first step: c_inv_clean 6, c_clean_waits 7, c_err_dev 8, c_dev_fetch 8, c_err_fetch 8, c_dev_store 8, c_dev_load 9, c_both_read 9, c_err_load 9, c_store_merge 10, c_err_store 10, c_inv_fill 10, c_served_got 11, c_inv_last 11, c_load_hit 12, c_inv_hit 12, c_mixed 13, c_probe 14, c_victim 15, c_told_served 16, c_other_line 17, c_err_clean 20, c_clean_dirty 20, c_clean_out 20, c_victim_wait 21, c_err_wb 21, c_err_victim 21, c_both_wait 21, c_back_again 21
-  new_load   w1l2  abc bmc3          40          1 REACHED       17  x_new_load at step 25
-  new_fetch  w1l2  abc bmc3          40          1 REACHED       29  x_new_fetch at step 25
-  retry      w1l2  abc bmc3          40          1 REACHED       26  x_retry at step 35
-  slow_data  w1l2  abc bmc3          64          1 REACHED       51  x_slow_data at step 59
-  slow_fetch w1l2  abc bmc3          80          1 REACHED       37  x_slow_fetch at step 62
-# 31 runs, 31 as required
+  new_load   w1l2  abc bmc3          40          1 REACHED        4  x_new_load at step 25
+  new_fetch  w1l2  abc bmc3          40          1 REACHED        6  x_new_fetch at step 25
+  retry      w1l2  abc bmc3          40          1 REACHED        6  x_retry at step 35
+  slow_data  w1l2  abc bmc3          64          1 REACHED       10  x_slow_data at step 59
+  slow_fetch w1l2  abc bmc3          80          1 REACHED        7  x_slow_fetch at step 62
+# 32 runs, 32 as required

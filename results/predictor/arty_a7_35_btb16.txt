@@ -1,0 +1,12 @@
+# Written by scripts/fpga.py. The FPGA system with the CoreMark image on arty_a7_35 (xc7a35ticsg324-1L), Vivado 2025.2.1,
+# placed and routed once at each clock. Timing analysis at the slow and the fast corner of the part, not a measurement on a board.
+# With a branch target buffer of 16 entries.
+# git ids of the sources: rtl 2a6b3deb20bc, fpga/rtl e3d406d8eefd, fpga/boards 95d1db5d4ee2, fpga/sw 955775cd94fa, fpga/tb 278f4c0797e0, fpga/build.tcl 76447226b562, sw/bench cfa62710e71b
+   MHz timing    setup    hold   pulse  LUTs flops    path   logic levels  slowest path (setup, hold, pulse, path and its logic part in ns)
+   100 met       0.099   0.097   3.000  3439  2228   9.836   3.927     19  u_sys/u_full/u_core/memwb_q_reg[result][1]/C to u_sys/u_full/u_core/u_fetch/fetch_pc_q_reg[31]/D
+ 102.5 MISSED   -0.072   0.041   3.000  3529  2255   9.719   3.871     18  u_sys/u_full/u_core/fwd1_wb_q_reg/C to u_sys/u_full/u_core/u_fetch/fetch_pc_q_reg[28]/D
+   105 MISSED   -0.242   0.050   3.000  3530  2261   9.612   3.955     18  u_sys/u_full/u_core/exmem_q_reg[result][2]_replica/C to u_sys/u_full/u_core/u_fetch/fetch_pc_q_reg[28]/D
+ 107.5 MISSED   -0.099   0.027   3.000  3568  2256   9.250   4.018     16  u_sys/u_full/u_core/exmem_q_reg[result][17]/C to u_sys/u_full/u_core/u_fetch/fetch_pc_q_reg[28]/D
+   110 MISSED   -0.164   0.027   3.000  3572  2260   8.556   2.092     10  u_sys/u_full/u_core/exmem_q_reg[result][2]/C to u_sys/u_ram/mem_reg_0_0_7/ADDRBWRADDR[6]
+highest of these clocks that meets timing: 100 MHz, next one tried: 102.5 MHz, missed
+its size: 3439 (16.53 %) LUTs, 2228 (5.36 %) flops, 32 (64.00 %) block RAMs, 0 (0.00 %) DSPs

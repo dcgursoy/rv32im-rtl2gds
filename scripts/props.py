@@ -33,8 +33,10 @@ CONFIGS = {
     "full":  "-DRVP_FORMAL_DEPTH=3",
     "tiny1": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=1",
     "tiny2": "-DRVP_FORMAL_TINY -DRVP_FORMAL_DEPTH=2",
+    # FULL with a branch target buffer, which formal/props/btb_oracle.sv stands in for
+    "btb":   "-DRVP_FORMAL_DEPTH=3 -DRVP_FORMAL_BTB=16 -DRVP_FORMAL_BTB_ON",
 }
-RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_rvfi", "rvp_core"]
+RTL = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_rvfi", "rvp_core"]
 GROUPS = {                            # group: (k, macro)
     "rtl":   (3, "PROPS_RTL"),
     "reg":   (3, "PROPS_REG"),
@@ -55,6 +57,9 @@ GROUPS = {                            # group: (k, macro)
     "top":   (3, "PROPS_TOP"),
     "bridge": (2, "PROPS_BRIDGE"),
     "bcov":  (330, "FV_COVER"),
+    "btb":   (2, "PROPS_BTB"),
+    "btbcov": (12, "PROPS_COVER_BTB"),
+    "guess": (3, "PROPS_GUESS"),
 }
 # Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
 OTHER = {
@@ -62,23 +67,26 @@ OTHER = {
     "top":   ("top_props", ["rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"], "full"),
     "bridge": ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
     "bcov":  ("bridge_props", ["rvp_qspi_bridge"], "tiny1"),
+    "btb":   ("btb_props", ["rvp_btb"], "btb"),               # the buffer itself, not what stands in for it
+    "btbcov": ("btb_props", ["rvp_btb"], "btb"),
 }
-CORE_OWN = ("reg", "pc", "insn", "bus", "trap", "csr", "lat", "sem", "live")     # groups with statements of their own in core_props.sv
-COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov")
+BTB_ONLY = ("guess",)                 # groups of the core that only the configuration btb has
+CORE_OWN = ("reg", "pc", "insn", "bus", "trap", "csr", "lat", "sem", "live", "guess")     # groups with statements of their own in core_props.sv
+COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov", "btbcov")
 # Group "live": the most cycles without a commit, outside a multiply or divide, when a request waits
 # at most two cycles and a response takes at most three. Group "vcov" reaches each of them.
-LIVE_MAX = {"full": 17, "tiny1": 17, "tiny2": 14}
+LIVE_MAX = {"full": 17, "tiny1": 17, "tiny2": 14, "btb": 17}
 # name: (file, original text, faulty text, group that has to find it)
 MUTANTS = {
     "fwd_priority":   ("rvp_core", "if (fwd1_mem_q) begin", "if (fwd1_mem_q && !fwd1_wb_q) begin", "reg"),
     "no_load_use":    ("rvp_core", "assign id_wait = load_use_hold || csr_hold;", "assign id_wait = csr_hold;", "reg"),
     "no_capture":     ("rvp_core", "idex_d.op1 = ex_rs1_val;", "idex_d.op1 = idex_q.op1;", "reg"),
     "no_wb_bypass":   ("rvp_regfile", "if (we_i && (raddr2_i != 5'd0) && (raddr2_i == waddr_i)) rdata2_o = byp_data_i;", "", "reg"),
-    "redirect_twice": ("rvp_core", "!older_flush && !redir_done_q;", "!older_flush;", "rtl"),
+    "redirect_twice": ("rvp_core", "ex_first = !older_flush && !redir_done_q;", "ex_first = !older_flush;", "rtl"),
     "redirect_flag":  ("rvp_core", "redir_done_q <= idex_q.valid && !ex_adv && !flush;", "redir_done_q <= 1'b0;", "rtl"),
     "x0_operand":     ("rvp_core", "(id_rs1 == 5'd0) ? 32'd0 : rf_rdata1", "rf_rdata1", "sem"),
     "x0_forward":     ("rvp_core", "assign fwd1_mem = idex_q.valid  && (idex_q.rd  != 5'd0) &&", "assign fwd1_mem = idex_q.valid  &&", "sem"),
-    "redirect_wrong": ("rvp_core", "!ex_target[1] && !older_flush && !redir_done_q;", "!ex_target[1] && !redir_done_q;", "rtl"),
+    "redirect_wrong": ("rvp_core", "ex_first = !older_flush && !redir_done_q;", "ex_first = !redir_done_q;", "rtl"),
     "keep_discarded": ("rvp_fetch", "disc_d = out_q - CW'(rsp_take) + CW'(xfer_disc);", "disc_d = out_q - CW'(rsp_take);", "insn"),
     "keep_stale":     ("rvp_fetch", "assign push      = rsp_take && (disc_q == '0) && !redirect;", "assign push      = rsp_take && !redirect;", "insn"),
     "wrong_head_pc":  ("rvp_fetch", "head_pc_d = target;", "head_pc_d = fetch_pc_q;", "pc"),
@@ -139,10 +147,38 @@ MUTANTS = {
     "wrap_short":     ("rvp_qspi_bridge", "((op_q == OP_F16) || (op_q == OP_WRAP)) ? 5'd15", "(op_q == OP_F16) ? 5'd15", "bridge"),
     "write_length":   ("rvp_qspi_bridge", "(d_req_strb_i[3:2] == 2'b11)) ? 5'd3 : 5'd1);", "(d_req_strb_i[3:2] == 2'b11)) ? 5'd3 : 5'd3);", "bridge"),
     "read_lane":      ("rvp_qspi_bridge", "smp_first = rd_single ? (cnt_q[2:0] == 3'd0) : !cnt_q[0];", "smp_first = rd_single ? (cnt_q[2:0] == 3'd0) : cnt_q[0];", "bridge"),
+    # The branch target buffer, first in the core (the buffer is formal/props/btb_oracle.sv), then on its own
+    "btb_no_undo":    ("rvp_core", "redirect = ex_check && id_jumped;", "redirect = 1'b0;", "pc"),
+    "btb_any_target": ("rvp_core", "ex_right = id_jumped && (id_pc == idex_q.imm[31:2]);", "ex_right = id_jumped;", "pc"),
+    "btb_undo_where": ("rvp_core", "redirect_target = ex_ct_taken ? ex_target[31:2] : ex_seq;", "redirect_target = ex_target[31:2];", "pc"),
+    "btb_jalr_guess": ("rvp_core", "ex_ct_taken && (idex_q.ctrl.ct != rvp_pkg::CT_JALR) && !ex_target[1];", "ex_ct_taken && !ex_target[1];", "pc"),
+    "btb_two_jumps":  ("rvp_fetch", "(room && !(hit && jump_q))", "room", "insn"),
+    "btb_jump_lost":  ("rvp_fetch", "jump_leaves = jump_now && jump_head && id_pop_i;", "jump_leaves = jump_q && jump_head && id_pop_i;", "insn"),
+    "btb_jump_early": ("rvp_fetch", "((count_q + out_q - disc_q) == CW'(1));", "1'b1;", "insn"),
+    "btb_jump_stays": ("rvp_fetch", "jump_q      <= jump_now && !jump_leaves && !redirect;", "jump_q      <= jump_now && !jump_leaves;", "insn"),
+    "btb_follow_old": ("rvp_fetch", "follow_q    <= xfer_kept || (follow_q && !redirect);", "follow_q    <= xfer_kept || follow_q;", "rtl"),
+    "btb_held_moves": ("rvp_fetch", "predict  = new_req && hit && !held_q && !redirect;", "predict  = new_req && hit && !redirect;", "rtl"),
+    "btb_low_bits":   ("rvp_core", "(id_pc == idex_q.imm[31:2])", "(id_pc[13:2] == idex_q.imm[13:2])", "pc"),
+    "btb_flag_lost":  ("rvp_fetch", "jumped_q    <= jump_leaves;", "jumped_q    <= jump_leaves && jump_q;", "pc"),
+    "btb_disc_count": ("rvp_fetch", "((count_q + out_q - disc_q) == CW'(1))", "((count_q + out_q) == CW'(1))", "insn"),
+    # Of these only the time suffers
+    "btb_undo_right": ("rvp_core", "redirect = ex_check && !ex_target[1] && !(ex_go && ex_right);", "redirect = ex_check && !ex_target[1];", "guess"),
+    "btb_wr_always":  ("rvp_core", ".wr_valid_i (ex_check),", ".wr_valid_i (idex_q.valid && !is_flush_class(idex_q.ctrl.cls) && !older_flush),", "guess"),
+    "btb_wr_dropped": ("rvp_core", ".wr_valid_i (ex_check),", ".wr_valid_i (idex_q.valid && !is_flush_class(idex_q.ctrl.cls) && !redir_done_q),", "guess"),
+    "btb_wr_where":   ("rvp_core", ".wr_seq_i   (ex_seq),", ".wr_seq_i   (idex_q.pc),", "guess"),
+    "btb_wr_right":   ("rvp_core", ".wr_right_i (ex_right),", ".wr_right_i (1'b0),", "guess"),
+    "btb_idle":       ("rvp_fetch", "(room && !(hit && jump_q))", "(room && !(follow_q && jump_q))", "guess"),
+    "btb_after_wait": ("rvp_fetch", "follow_q    <= xfer_kept || (follow_q && !redirect);", "follow_q    <= (xfer_kept && !held_q) || (follow_q && !xfer_kept && !redirect);", "guess"),
+    "btb_flag_early": ("rvp_fetch", "jumped_q    <= jump_leaves;", "jumped_q    <= jump_leaves || (jump_q && id_pop_i);", "guess"),
+    "btb_late_target": ("rvp_fetch", "assign out_room = out_q < CW'(FETCH_DEPTH);", "assign out_room = out_q < CW'(FETCH_DEPTH - 1);", "guess"),
+    "btb_tag":        ("rvp_btb", "valid_q[rd_idx] && (tag == rd_tag);", "valid_q[rd_idx];", "btb"),
+    "btb_far":        ("rvp_btb", "!wr_right_i && near;", "!wr_right_i;", "btb"),
+    "btb_strong":     ("rvp_btb", "replace = enter && !strong_q[wr_idx];", "replace = enter;", "btb"),
+    "btb_kept":       ("rvp_btb", "if (!strong_q[wr_idx]) valid_q[wr_idx] <= enter;", "if (enter) valid_q[wr_idx] <= 1'b1;", "btb"),
     "answer_unasked": ("rvp_qspi_bridge", "d_rsp_valid_q <= d_done && d_req_valid_i;", "d_rsp_valid_q <= d_done || (i_done && d_req_valid_i);", "bridge"),
 }
 TIMEOUT = 900
-TIMEOUTS = {"scov": 3600, "live": 3600}   # a divide needs 42 cycles from reset
+TIMEOUTS = {"scov": 3600, "live": 10800}  # a divide needs 42 cycles from reset; live takes ten minutes, but on a busy machine it has been stopped after an hour, in its last step
 LISTENER = ("a_fl_frame", "a_fl_word", "a_ram_frame", "a_ram_word", "a_rdata_i", "a_rdata_d")     # formal/bridge/bridge_props.sv
 LISTENER_FAULTS = ("wrap_short", "write_length", "read_lane")
 MUTANT_DEPTH = 24
@@ -152,10 +188,11 @@ BRIDGE_DEPTH = 400                        # the start-up alone takes some 210 cy
 # How many assertions (covers in the group "cover") the elaborated design holds. A wrong macro
 # name or a file left out would otherwise remove some without a sound.
 COUNTS = {(c, g): n for c, row in {
-    "full":  (76, 120, 84, 95, 86, 101, 164, 80, 133, 82, 17, 18, 5, 49, 1, 8, 24),
-    "tiny1": (68, 96, 76, 85, 78, 93, 156, 72, 123, 74, 17, 18, 5, 41, 1),
-    "tiny2": (70, 98, 78, 88, 80, 95, 158, 74, 125, 76, 17, 18, 5, 41, 1),
-}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7}
+    "full":  (83, 127, 91, 102, 93, 108, 171, 87, 140, 89, 17, 18, 5, 49, 1, 8, 24),
+    "tiny1": (75, 103, 83, 92, 85, 100, 163, 79, 130, 81, 17, 18, 5, 41, 1),
+    "tiny2": (77, 105, 85, 95, 87, 102, 165, 81, 132, 83, 17, 18, 5, 41, 1),
+    "btb":   (83, 127, 91, 102, 93, 108, 171, 87, 140, 89, 24, 18, 5, 49, 1),
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7, ("btb", "btb"): 35, ("btb", "btbcov"): 30, ("btb", "guess"): 100}
 
 
 def put(path, data):
@@ -227,15 +264,19 @@ def run(config, group, mutant=None, reuse=False):
     d.mkdir(parents=True, exist_ok=True)
     name = f"{group}"
     top, rtl, _ = OTHER.get(group, ("core_props", RTL, None))
-    files = [REPO / "rtl" / f"{m}.sv" for m in rtl] + [REPO / "tb/bus_checker.sv"]
+    files = [REPO / "formal/props/btb_oracle.sv" if config == "btb" and m == "rvp_btb" and group not in OTHER else REPO / "rtl" / f"{m}.sv" for m in rtl]
+    files += [REPO / "tb/bus_checker.sv"]
     files += [REPO / "tb/bridge_pin_props.sv", REPO / "formal/bridge/bridge_props.sv"] if top == "bridge_props" else [REPO / f"formal/props/{top}.sv"]
     src = d / "src"
     src.mkdir(exist_ok=True)
     for f in files:
         put(src / f.name, f.read_bytes())
     files, extra = [f.name for f in files], []
+    if top == "btb_props":              # its statements look inside the module, see there
+        inside = (REPO / "formal/props/btb_inside.svh").read_text()
+        put(src / "rvp_btb.sv", (REPO / "rtl/rvp_btb.sv").read_text().replace("\nendmodule\n", "\n" + inside + "endmodule\n").encode())
     if group in ("sem", "scov"):
-        isa = "rv32im" if config == "full" else "rv32i"
+        isa = "rv32i" if config.startswith("tiny") else "rv32im"
         extra = isa_model(src, isa)
         files.insert(0, "isa_model.sv")
         macro += f" -DRISCV_FORMAL_ALTOPS -DPROPS_ISA_MODEL=rvfi_isa_{isa}"
@@ -312,10 +353,10 @@ def main():
     head = provenance.rtl_tree()
     lines, bad = [], 0
     if args.mutants:
-        jobs = [("tiny2" if m.startswith("e_") else "full", v[3], m) for m, v in MUTANTS.items() if m in args.only]
+        jobs = [("tiny2" if m.startswith("e_") else "btb" if m.startswith("btb_") else "full", v[3], m) for m, v in MUTANTS.items() if m in args.only]
         lines.append(f"# {'fault':16s} {'group':6s} {'result':8s} first counterexample")
     else:
-        jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c]
+        jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c and (g not in BTB_ONLY or c == "btb")]
         lines.append(f"# {'config':6s} {'group':6s} {'k':>3s} {'statements':>10s} {'result':8s} {'seconds':>7s}")
     with cf.ThreadPoolExecutor(args.jobs) as pool:
         rows = list(pool.map(lambda a: run(*a, reuse=args.reuse), jobs))
@@ -325,7 +366,7 @@ def main():
         if mutant:
             # A property of this project by its name, one of riscv-formal's check by its line.
             hit = (re.search(r"failed assertion core_props\._witness_\S* at rvfi_(insn_check\.sv:\d+)\S* step (\d+)", log) or
-                   re.search(r"failed assertion \S*?([ap]_\w+) at .*? step (\d+)", log))
+                   re.search(r"failed assertion .*?\b([ap]_\w+) at .*? step (\d+)", log))
             ok = verdict == "FAIL" and hit is not None
             lines.append(f"  {mutant:16s} {g:6s} {verdict:8s} " + (f"{hit.group(1)} at step {hit.group(2)}" if hit else "none"))
         else:

@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Place and route of the FULL macro with LibreLane (docs/spec.md section 9.1).
 
-  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--latency FILE]
+  harden.py run NAME --period NS --util PCT [--density PCT] [--rtl DIR or COMMIT] [--btb N] [--latency FILE]
                      [--variant N] [--with timing] [--set KEY=VALUE...] [--timing-only]
-                                    --with adds the settings of flow/full/timing.json
+                                    --with adds the settings of flow/full/timing.json; --btb is the number of
+                                    entries of the branch target buffer (docs/predictor.md), 0 if it is not given
   harden.py resume NAME             goes on with a run that was interrupted
   harden.py show NAME...            the summary of finished runs
   harden.py table NAME...           one line per run
   harden.py cluster NAME...         median and range of a noise cluster
-  harden.py compare LABEL=NAME,NAME... ...
+  harden.py compare LABEL=NAME,NAME... ... [--save FILE]
                                     results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
-                                    of the changes, and which differences the ranges support
-  harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
+                                    of the changes, and which differences the ranges support; --save names another file
+  harden.py depth LABEL=COMMIT[+N] ...
+                                    results/full/depth.txt: how deep the logic of each version is after synthesis, with a
+                                    target buffer of N entries if +N is given
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics, summary, paths, power and GDS of the reported run
+  harden.py save NAME --to DIR      only its summary, paths and power, in another folder
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
@@ -60,7 +64,7 @@ import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "full"
-SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
            "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
 CORNERS = [f"{i}_{c}" for i in ("nom", "min", "max") for c in ("tt_025C_1v80", "ss_100C_1v60", "ff_n40C_1v95")]
 STA = "OpenROAD.STAPostPNR"
@@ -328,7 +332,8 @@ def summarise(d, info):
 
 def show(r):
     out = [f"{r['name']}: period {r['period']} ns, utilisation {r['util']} %, "
-           f"{'post-route timing only' if r['timing_only'] else 'full flow'}, rtl {r['rtl_tree']}, netlist {r['netlist']}"]
+           f"{'post-route timing only' if r['timing_only'] else 'full flow'}, rtl {r['rtl_tree']}, netlist {r['netlist']}"
+           + (f", target buffer of {r['btb']} entries" if r.get("btb") else "")]
     out.append(f"  {r['seconds'] / 60:.0f} min, largest process {r['peak_mb']} MB, timing step run {r['sta_runs']} times")
     out.append(f"  core area {r['core_area']} um^2, die {r['die']}, utilisation reached {r['utilisation']}")
     for name, limit in r["period_limits"].items():
@@ -395,21 +400,21 @@ def paths(d, corner, step=None):
         print("\n".join(lines))
 
 
-def make_variant(d, n):
+def make_variant(d, n, sources):
     """An equivalent of the RTL in directory d; returns the order of its source files. The package
     has to stay first."""
     rng = random.Random(n)
-    order = SOURCES[1:]
+    order = sources[1:]
     rng.shuffle(order)
     prefix = "".join(rng.choice("abcdefghjkmnpqrstvwxyz") for _ in range(3))
-    names = {m for s in SOURCES for m in re.findall(r"\bu_[a-z]\w*(?=\s*\()", (d / f"{s}.sv").read_text(encoding="utf-8"))}
-    for s in SOURCES:
+    names = {m for s in sources for m in re.findall(r"\bu_[a-z]\w*(?=\s*\()", (d / f"{s}.sv").read_text(encoding="utf-8"))}
+    for s in sources:
         f = d / f"{s}.sv"
         text = f.read_text(encoding="utf-8")
         for name in names:
             text = re.sub(rf"\b{name}\b", f"{prefix}_{name[2:]}", text)
         f.write_text(text, encoding="utf-8")
-    return [SOURCES[0], *order]
+    return [sources[0], *order]
 
 
 def prepare(args):
@@ -426,9 +431,11 @@ def prepare(args):
             tree = subprocess.run(["git", "-C", REPO, "rev-parse", "--short=12", f"{args.rtl}:rtl"], capture_output=True, text=True, check=True).stdout.strip()
             subprocess.run(f"git -C '{REPO}' archive {tree} | tar -x -C {tmp}", shell=True, check=True)
             rtl = pathlib.Path(tmp)
-        for s in SOURCES:
+        sources = [s for s in SOURCES if s != "rvp_btb" or (rtl / f"{s}.sv").exists()]      # older versions have no buffer
+        for s in sources:
             shutil.copy(rtl / f"{s}.sv", d / "rtl")
-    sources = make_variant(d / "rtl", args.variant) if args.variant else SOURCES
+    if args.variant:
+        sources = make_variant(d / "rtl", args.variant, sources)
     for f in (REPO / "flow/full").iterdir():
         shutil.copy(f, d)
     if args.latency:
@@ -437,6 +444,8 @@ def prepare(args):
     config.update({"VERILOG_FILES": [f"dir::rtl/{s}.sv" for s in sources], "CLOCK_PERIOD": args.period, "FP_CORE_UTIL": args.util})
     if args.density:
         config["PL_TARGET_DENSITY_PCT"] = args.density
+    if args.btb:
+        config["SYNTH_PARAMETERS"] = [f"BTB_ENTRIES={args.btb}"]
     if args.more:
         config.update(json.loads((d / f"{args.more}.json").read_text()))
     for item in args.set:
@@ -447,23 +456,25 @@ def prepare(args):
             config[key] = value
     (d / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     info = {"name": args.name, "period": args.period, "util": args.util, "settings": [f"{args.more}.json"] * bool(args.more) + args.set, "variant": args.variant, "timing_only": args.timing_only,
-            "rtl_tree": str(tree or provenance.rtl_tree())}
+            "rtl_tree": str(tree or provenance.rtl_tree()), "btb": args.btb}
     (d / "info.json").write_text(json.dumps(info, indent=1) + "\n")
     return d, info
 
 
 def depth(versions):
-    """How deep the mapper makes the logic of each version (LABEL=COMMIT), with its own estimate of the delay. Three of the
-    renamed variants of each, to see whether the mapper reacts to names as place and route does."""
+    """How deep the mapper makes the logic of each version (LABEL=COMMIT, or COMMIT+N with a target buffer of N entries), with
+    its own estimate of the delay. Three of the renamed variants of each, to see whether the mapper reacts to names as place and route does."""
     lines = []
     for version in versions:
         label, ref = version.split("=")
+        ref, _, btb = ref.partition("+")
         found = []
         for variant in (1, 2, 4):
             d = WORK / "depth" / f"{label}_{variant}"
             shutil.rmtree(d, ignore_errors=True)
-            d, info = prepare(argparse.Namespace(name=f"depth/{label}_{variant}", rtl=ref, period=17.0, util=45.0, density=None, latency=None,
-                                                 more=None, set=[], variant=variant, timing_only=True))
+            # Through the parser, so that no argument of `run` can be forgotten here
+            d, info = prepare(parser().parse_args(["run", f"depth/{label}_{variant}", "--rtl", ref, "--period", "17", "--util", "45",
+                                                   "--btb", btb or "0", "--variant", str(variant), "--timing-only"]))
             if flow(d, "--to Yosys.Synthesis"):
                 raise SystemExit(f"harden.py: synthesis failed, see {d}/log.txt")
             log = (step_dirs(d, "yosys-synthesis")[-1] / "yosys-synthesis.log").read_text()
@@ -537,7 +548,7 @@ def record(names):
         area = r["cells"]["design__instance__area__stdcell"] - cls["tap_cell"][1] - cls["antenna_cell"][1]
         lim = r["period_limits"]
         r2r, ports = lim["r2r"], max(v for k, v in lim.items() if k != "r2r")
-        row = {"run": n, "rtl": r["rtl_tree"], "netlist": r["netlist"], "variant": r["variant"], "settings": " ".join(r["settings"]) or "-",
+        row = {"run": n, "rtl": r["rtl_tree"], "netlist": r["netlist"], "target buffer": r.get("btb", 0), "variant": r["variant"], "settings": " ".join(r["settings"]) or "-",
                "period": r["period"], "util asked": r["util"], "util reached": round(100 * r["utilisation"], 1), "die area": round(r["die_area"]),
                "core area": round(r["core_area"]), "logic cells": count, "logic area": round(area),
                **{f"{x.split('_')[0]} cells": f"{c[0]} ({c[1]:.0f})" for x, c in cls.items()},
@@ -556,17 +567,25 @@ def record(names):
     print(f"{out}: {len(rows)} runs")
 
 
-def save(name):
-    d, out = WORK / name, REPO / "results/full/final"
-    r = summarise(d, json.loads((d / "info.json").read_text()))
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    last = last_state(d)
-    metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
-    shutil.copy(d / "config.json", out)
-    shutil.copy(d / "latency.tcl", out)
+def save(name, to=None):
+    d, out = WORK / name, pathlib.Path(to) if to else REPO / "results/full/final"
+    info = json.loads((d / "info.json").read_text())
+    r = summarise(d, info)
+    if to:
+        out.mkdir(parents=True, exist_ok=True)
+    else:
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        last = last_state(d)
+        metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
+        (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
+        shutil.copy(d / "config.json", out)
+        shutil.copy(d / "latency.tcl", out)
     kinds, odd = flops(d)
+    entries = info.get("btb", 0)            # tag and target of an entry have no reset (docs/predictor.md section 6)
+    if entries and len(odd) == 20 * entries:
+        kinds[f"of them tags and targets of the {entries} entries of the target buffer"] = len(odd)
+        odd = []
     (out / "summary.txt").write_text(f"# Written by scripts/harden.py. git tree of rtl/: {r['rtl_tree']}\n{show(r)}\n"
                                      "  flops of the synthesised netlist: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
                                      + f"; without a reset outside the register file: {len(odd)}\n")
@@ -579,10 +598,11 @@ def save(name):
         (out / "power.txt").write_text(f"# Written by scripts/harden.py: CoreMark at {r['period']:g} ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.\n"
                                        + (d / "power.txt").read_text())
     gds = next((d / "runs/run/final/gds").glob("*.gds")).read_bytes()
-    with open(out / "rvp_full_top.gds.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:    # the same bytes every time
-        z.write(gds)
+    if not to:
+        with open(out / "rvp_full_top.gds.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:    # the same bytes every time
+            z.write(gds)
     with open(out / "summary.txt", "a") as f:
-        f.write(f"  rvp_full_top.gds.gz: {len(gds)} bytes unpacked, sha256 {hashlib.sha256(gds).hexdigest()}\n")
+        f.write(f"  {'the GDS, which is not in the repository' if to else 'rvp_full_top.gds.gz'}: {len(gds)} bytes{'' if to else ' unpacked'}, sha256 {hashlib.sha256(gds).hexdigest()}\n")
     print((out / "summary.txt").read_text(), end="")
     return 0 if r["clean"] and not odd else 1
 
@@ -602,7 +622,19 @@ def cluster(names):
         print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells and {p['buffers']} buffers, {p['from']} -> {p['to']}")
 
 
-def compare(groups):
+def logic_cells(d):
+    """Cells of the synthesised netlist that are not flops. Two members with the same number had the same result of synthesis."""
+    synth = next((d / "runs/run").glob("*-yosys-synthesis/*.nl.v")).read_text()
+    return sum("df" not in k for k in re.findall(r"^\s*sky130_fd_sc_hd__(\w+?)_\d+ ", synth, re.M))
+
+
+def over_capacitance(d):
+    """The pins that drive more capacitance than their cell may, at any corner."""
+    return {p for f in (d / "runs/run").glob("*-openroad-stapostpnr/*/checks.rpt")
+            for t in re.findall(r"^Pin +Limit +Cap +Slack\n(.*?)^=", f.read_text(), re.M | re.S) for p in re.findall(r"^(\S+) .*VIOLATED", t, re.M)}
+
+
+def compare(groups, save=None):
     """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
     keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
     data, out, distances = [], [], []
@@ -611,8 +643,8 @@ def compare(groups):
         runs = [summarise(WORK / n, json.loads((WORK / n / "info.json").read_text())) for n in names.split(",")]
         around = [neighbourhoods(WORK / n) for n in names.split(",")]
         apart = min((difference(a, b) for i, a in enumerate(around) for b in around[i + 1:]), default=100)
-        if len({r["rtl_tree"] for r in runs}) != 1 or apart < DIFFERENT:
-            raise SystemExit(f"harden.py: {label}: two members share all but {apart:.1f} % of their cells, or the RTL is not the same")
+        if len({(r["rtl_tree"], r.get("btb", 0)) for r in runs}) != 1 or apart < DIFFERENT:
+            raise SystemExit(f"harden.py: {label}: two members share all but {apart:.1f} % of their cells, or the RTL or its target buffer is not the same")
         distances.append(f"{label} {apart:.0f} %")
         v = {"r2r": [r["period_limits"]["r2r"] for r in runs],
              "ports": [max(x for k, x in r["period_limits"].items() if k != "r2r") for r in runs]}
@@ -636,7 +668,26 @@ def compare(groups):
                 apart = max(v[key]) < min(other[key]) or min(v[key]) > max(other[key])
                 row += f"   {gain:+6.1f} % {'ranges apart' if apart else 'overlap':>13s}"
             out.append(row)
-    out += ["", "standard cell area (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]
+    if len(data) > 1:
+        out += ["", "each member against the same member of the first row, the larger of the two (ns more)", f"  {'rtl':22s}{'median':>8s}{'lowest':>8s}{'highest':>8s}"]
+        order = lambda runs: [json.loads((WORK / r["name"] / "config.json").read_text())["VERILOG_FILES"] for r in runs]
+        for label, runs, v in data[1:]:
+            if order(runs) != order(data[0][1]):      # another list of files: the same variant number stands for another order and other names
+                out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}no pairs: another list of source files, so a variant is another order of them")
+                continue
+            more = [a - b for a, b in zip(v["headline"], data[0][2]["headline"])]
+            out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{statistics.median(more):+8.2f}{min(more):+8.2f}{max(more):+8.2f}   slower in {sum(x > 0 for x in more)} of {len(more)}")
+    out += ["", f"violations at this clock{'':8s}setup      slew  capacitance   (layouts that have them, most pins in one of them)"]
+    for label, runs, _ in data:
+        many = [[-min(0, min(x for x in r["setup"].values() if x is not None)) for r in runs], *([r["violations"][k] for r in runs] for k in ("max_slew", "max_cap"))]
+        out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{sum(x > 0 for x in many[0]):6d} of {len(runs)}" + "".join(f"{sum(x > 0 for x in m):5d} ({max(m)})" for m in many[1:]))
+    for label, runs, _ in data:
+        if any(r["violations"]["max_cap"] for r in runs):
+            pins = collections.Counter(p for r in runs for p in over_capacitance(WORK / r["name"]))
+            out.append(f"  {label}: over the capacitance limit are " + ", ".join(f"{p} in {n}" for p, n in sorted(pins.items())))
+    out += ["", "cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)"]
+    out += [f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}" + "".join(f"{logic_cells(WORK / r['name']):7d}" for r in runs) for label, runs, _ in data]
+    out += ["", "standard cell area with tap and antenna cells (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]
     out += ["", "slowest path of every member at the slow corner"]
     for label, runs, _ in data:
         for r in runs:
@@ -647,7 +698,7 @@ def compare(groups):
                            f"{names.get(p['from'], p['from'])} -> {names.get(p['to'], p['to'])}")
     text = "\n".join(out) + "\n"
     print(text, end="")
-    f = REPO / f"results/full/clusters_{period:g}ns.txt"
+    f = pathlib.Path(save or REPO / f"results/full/clusters_{period:g}ns.txt")
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("# Written by scripts/harden.py compare. Percentages are changes of the clock frequency (medians).\n"
                  "# Post-route timing with extracted wires; 'ranges apart' is the condition of section 9.1 of docs/spec.md for a claim.\n" + text)
@@ -696,7 +747,7 @@ def power(name):
     if "=== end" not in r.stdout or odd:
         print(r.stdout[-3000:] + r.stderr[-1000:], *odd[:5], sep="\n")
         return 1
-    text = r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
+    text = "=== window\n" + vcd.with_suffix(".window").read_text() + r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
     (d / "power.txt").write_text(text)
     vcd.unlink()
     print(text)
@@ -720,7 +771,7 @@ def pack(name, out):
     print(f"{out}: {pathlib.Path(out).stat().st_size / 1e6:.0f} MB")
 
 
-def main():
+def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run")
@@ -732,12 +783,15 @@ def main():
     p.add_argument("--latency")
     p.add_argument("--with", dest="more", choices=["timing"])
     p.add_argument("--set", nargs="*", default=[])
+    p.add_argument("--btb", type=int, default=0, metavar="N")
     p.add_argument("--timing-only", action="store_true")
     p.add_argument("--variant", type=int, default=0)
     for name in ("show", "table", "cluster", "record"):
         sub.add_parser(name).add_argument("names", nargs="+")
-    sub.add_parser("compare").add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
-    sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT")
+    p = sub.add_parser("compare")
+    p.add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
+    p.add_argument("--save")
+    sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT[+N]")
     p = sub.add_parser("path")
     p.add_argument("name")
     p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
@@ -745,8 +799,14 @@ def main():
     p.add_argument("name")
     p.add_argument("file")
     for name in ("power", "resume", "save"):
-        sub.add_parser(name).add_argument("name")
-    args = ap.parse_args()
+        p = sub.add_parser(name)
+        p.add_argument("name")
+    p.add_argument("--to", metavar="DIR")
+    return ap
+
+
+def main():
+    args = parser().parse_args()
     if args.command == "power":
         return power(args.name)
     if args.command == "run":
@@ -757,14 +817,14 @@ def main():
     if args.command == "resume":
         return finish(WORK / args.name, json.loads((WORK / args.name / "info.json").read_text()))
     if args.command == "compare":
-        return compare(args.groups)
+        return compare(args.groups, args.save)
     if args.command == "depth":
         depth(args.versions)
         return 0
     if args.command == "record":
         return record(args.names)
     if args.command == "save":
-        return save(args.name)
+        return save(args.name, args.to)
     if args.command == "pack":
         return pack(args.name, args.file)
     if args.command == "cluster":

@@ -22,6 +22,7 @@ module rvp_core #(
   parameter int unsigned MUL_STEP    = 8,
   parameter int unsigned FETCH_DEPTH = 3,
   parameter int unsigned RF_RESET    = 0,
+  parameter int unsigned BTB_ENTRIES = 0,
   parameter logic [31:0] RESET_PC    = 32'h8000_0000
 ) (
   // clock and reset (section 4.1)
@@ -152,6 +153,9 @@ module rvp_core #(
   end
   if (RESET_PC[1:0] != 2'b00) begin : g_bad_reset_pc
     $error("rvp_core: RESET_PC must have bits 1:0 zero");
+  end
+  if ((BTB_ENTRIES != 0) && (FETCH_DEPTH != 3)) begin : g_bad_btb
+    $error("rvp_core: BTB_ENTRIES other than 0 needs a FETCH_DEPTH of 3");
   end
   // MUL_STEP is ignored without the multiply/divide unit.
   if ((EXT_M == 1) && (MUL_STEP != 1) && (MUL_STEP != 2) && (MUL_STEP != 4) && (MUL_STEP != 8) &&
@@ -461,10 +465,63 @@ module rvp_core #(
 
   // The redirect is raised once, in the first cycle the instruction spends in EX. The flag is
   // set at the end of that cycle whether the redirect was raised or suppressed.
-  logic redir_done_q;
-  logic redirect;
+  logic        redir_done_q;
+  logic        ex_first;
+  logic        redirect;
+  logic [31:2] redirect_target;
 
-  assign redirect = ex_ct_taken && !ex_target[1] && !older_flush && !redir_done_q;
+  // From IF: the PC of the instruction in ID, and whether the one that left ID at the last clock
+  // edge was followed by a predicted address (docs/predictor.md section 3).
+  logic [31:2] id_pc;
+  logic        id_jumped;
+  logic [31:2] btb_seq, btb_target;
+  logic        btb_hit;
+
+  assign ex_first = !older_flush && !redir_done_q;
+
+  if (BTB_ENTRIES != 0) begin : g_btb
+    // In the first cycle of an instruction in EX id_pc is the address at which IF went on behind
+    // it. The redirect goes where the instruction really goes, unless IF went there already.
+    logic        ex_check, ex_go, ex_right;
+    logic [31:2] ex_seq;
+
+    assign ex_check = idex_q.valid && !is_flush_class(idex_q.ctrl.cls) && ex_first;
+    assign ex_seq   = idex_q.pc + 30'd1;
+    assign ex_go    = ex_ct_taken && (idex_q.ctrl.ct != rvp_pkg::CT_JALR) && !ex_target[1];
+    assign ex_right = id_jumped && (id_pc == idex_q.imm[31:2]);
+
+    always_comb begin
+      if (ex_ct_taken) begin
+        redirect = ex_check && !ex_target[1] && !(ex_go && ex_right);
+      end else begin
+        redirect = ex_check && id_jumped;
+      end
+    end
+    assign redirect_target = ex_ct_taken ? ex_target[31:2] : ex_seq;
+
+    rvp_btb #(
+      .ENTRIES(BTB_ENTRIES)
+    ) u_btb (
+      .clk_i,
+      .rst_ni,
+      .rd_seq_i   (btb_seq),
+      .rd_hit_o   (btb_hit),
+      .rd_target_o(btb_target),
+      .wr_valid_i (ex_check),
+      .wr_seq_i   (ex_seq),
+      .wr_jumped_i(id_jumped),
+      .wr_right_i (ex_right),
+      .wr_taken_i (ex_go),
+      .wr_target_i(idex_q.imm[31:2])
+    );
+  end else begin : g_no_btb
+    assign redirect        = ex_ct_taken && !ex_target[1] && ex_first;
+    assign redirect_target = ex_target[31:2];
+    assign btb_hit         = 1'b0;
+    assign btb_target      = '0;
+    logic unused;
+    assign unused = &{1'b0, id_jumped, btb_seq};
+  end
 
   // --- EX: data request (sections 4.4 and 5.5, rule S1) ---------------------------------------
   logic       ex_is_mem, ex_misaligned;
@@ -577,7 +634,6 @@ module rvp_core #(
 
   // --- ID: decode, register read, holds (sections 5.4 and 5.8) --------------------------------
   logic           id_valid, id_err;
-  logic [31:2]    id_pc;
   logic [31:0]    id_insn;
   rvp_pkg::ctrl_t id_ctrl;
   rvp_pkg::csr_acc_t id_csr;
@@ -710,6 +766,7 @@ module rvp_core #(
   // --- IF (section 5.3) -----------------------------------------------------------------------
   rvp_fetch #(
     .FETCH_DEPTH(FETCH_DEPTH),
+    .PREDICT    ((BTB_ENTRIES != 0) ? 1 : 0),
     .RESET_PC   (RESET_PC)
   ) u_fetch (
     .clk_i,
@@ -721,14 +778,18 @@ module rvp_core #(
     .imem_rsp_rdata_i,
     .imem_rsp_err_i,
     .ex_redirect_i(redirect),
-    .ex_target_i  (ex_target[31:2]),
+    .ex_target_i  (redirect_target),
     .wb_flush_i   (flush),
     .wb_target_i  (flush_target),
+    .btb_seq_o    (btb_seq),
+    .btb_hit_i    (btb_hit),
+    .btb_target_i (btb_target),
     .id_valid_o   (id_valid),
     .id_pc_o      (id_pc),
     .id_insn_o    (id_insn),
     .id_err_o     (id_err),
-    .id_pop_i     (id_adv)
+    .id_pop_i     (id_adv),
+    .jumped_o     (id_jumped)
   );
 
   // --- Registers ------------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 
 NETLIST is the final netlist of a run of scripts/harden.py, or the name of the run. The testbench is
 tb/tb_top.sv, unchanged; the device is a module rvp_full_top around the netlist, whose own top
-module is renamed. Simulator: Icarus Verilog with the functional models of sky130_fd_sc_hd, in
+module is renamed. A run with a branch target buffer is compared with the RTL that has one of the same size. Simulator: Icarus Verilog with the functional models of sky130_fd_sc_hd, in
 which only flops have a delay (1 ns). Timing is not checked here; that is the job of the static
 analysis.
 
@@ -35,6 +35,7 @@ Run through scripts/gls.sh.
 import argparse
 import hashlib
 import itertools
+import json
 import os
 import pathlib
 import re
@@ -50,7 +51,18 @@ REPO = sim.REPO
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "gls"
 CELLS = pathlib.Path(os.environ["PDK_ROOT"]) / "sky130A/libs.ref/sky130_fd_sc_hd/verilog"
 SMOKE = ("h01_forward_mem", "h05_load_use", "h08_muldiv", "h15_exceptions", "h16_irq_top")
-CONFIG = "full"
+CONFIG = "full"            # that of the netlist: btb, btb4 if the run has a branch target buffer of 16 or 4 entries
+
+
+def config_of(arg):
+    """The configuration of scripts/sim.py for a run of scripts/harden.py or a netlist file in it. Any other file has no buffer."""
+    run = pathlib.Path(str(pathlib.Path(arg).resolve()).split("/runs/run/", 1)[0])
+    info = (run if run.is_dir() else pathlib.Path(os.environ["RVP_WORK"]) / "full" / arg) / "info.json"
+    entries = json.loads(info.read_text()).get("btb", 0) if info.exists() else 0
+    for config in ("full", "btb", "btb4"):
+        if sim.params_of(config).get("BTB_ENTRIES", 0) == entries:
+            return config
+    raise SystemExit(f"gls.py: no configuration with {entries} entries")
 
 
 def find_netlist(arg):
@@ -74,7 +86,7 @@ def wrapper(netlist_text):
     pins = re.search(r"^module rvp_full_top\w*\s*\((.*?)\);", netlist_text, re.M | re.S).group(1)
     if sorted(names) != sorted(p.strip() for p in pins.split(",")):
         raise SystemExit(f"gls.py: the ports of the netlist are not those of the RTL: {pins}")
-    wanted = {"RV32E": "0", "EXT_M": "1", "FETCH_DEPTH": "3", "RF_RESET": "0", "RESET_PC": "32'h80000000"}
+    wanted = {"RV32E": "0", "EXT_M": "1", "FETCH_DEPTH": "3", "RF_RESET": "0", "BTB_ENTRIES": str(sim.params_of(CONFIG).get("BTB_ENTRIES", 0)), "RESET_PC": "32'h80000000"}
     check = " || ".join(f"({k} != {v})" for k, v in wanted.items())
     return (f"module rvp_full_top #({params}) ({ports}\n);\n  if ({check}) begin : g_params\n"
             '    $error("the netlist has other parameters");\n  end\n  rvp_full_top_netlist u_netlist (\n'
@@ -84,12 +96,30 @@ def wrapper(netlist_text):
 WINDOW = "150000:5000"       # first cycle and length of the activity window
 
 
+def same_instructions(hexfile, window):
+    """The window for a core with a target buffer in which it retires the instructions that the core without one retires in the
+    window given: it reaches them earlier. From the RTL, which has the same pins as the netlist in every cycle."""
+    first, length = (int(x) for x in window.split(":"))
+    exe = sim.build_sims([("verilator", c) for c in ("full", CONFIG)])
+    cycles = {}
+    for c in ("full", CONFIG):
+        log = WORK / f"window.{c}.retire"
+        r = sim.run("verilator", exe[("verilator", c)], hexfile, log.with_suffix(".log"), ["+mode=0", "+zeroram", "+timeout=2000000", f"+retire={log}"], 1, bench.SHORT)
+        if not r.ok:
+            raise SystemExit(f"gls.py: the run that looks for the window failed, see {log.with_suffix('.log')}")
+        cycles[c] = [int(line.split()[0]) for line in log.read_text().splitlines()]
+    inside = [i for i, c in enumerate(cycles["full"]) if first <= c < first + length]
+    a, b = cycles[CONFIG][inside[0]], cycles[CONFIG][inside[-1]]
+    return f"{a}:{b - a + 1}", f"the {len(inside)} instructions that retire from cycle {first} to {first + length - 1} without a target buffer"
+
+
 def activity(netlist, out, period, window):
     """Dumps the window. The times of the dump are shifted to start at 0, because the power tool
     divides the number of transitions by the time of the last one."""
+    h = bench.compile_program("coremark", CONFIG, "-O2", 1)
+    window, what = (window or WINDOW, "") if window or CONFIG == "full" else same_instructions(h, WINDOW)
     first_cycle, length = (int(x) for x in window.split(":"))
     exe = build(netlist, ["-DRVP_DUMP"])
-    h = bench.compile_program("coremark", CONFIG, "-O2", 1)
     raw = WORK / "raw.vcd"
     log = WORK / "activity.log"
     ok = sim.sh(["vvp", exe, f"+hex={h}", *h.with_suffix(".args").read_text().split(), "+seed=1", "+mode=0", "+zeroram", "+timeout=2000000",
@@ -107,7 +137,9 @@ def activity(netlist, out, period, window):
                 line = f"#{t - first}\n"
             g.write(line)
     raw.unlink()
-    print(f"activity: {length} cycles from cycle {first_cycle} of CoreMark at {period} ns, {(last - first) / 1000:.1f} ns in the dump")
+    text = f"cycles {first_cycle} to {first_cycle + length - 1} of CoreMark" + (f", {what}" if what else "")
+    out.with_suffix(".window").write_text(text + "\n")
+    print(f"activity: {text}, at {period} ns, {(last - first) / 1000:.1f} ns in the dump")
     return 0
 
 
@@ -185,7 +217,7 @@ def header(netlist):
         import harden
         d = pathlib.Path(path.split("/runs/run/", 1)[0])
         if harden.netlist_file(d).read_bytes() == netlist.read_bytes():
-            text += f"\n# and is netlist {harden.netlist_hash(d)} of the layout {d.name}"
+            text += f"\n# and is netlist {harden.netlist_hash(d)} of the layout {d.name}, which was made from rtl {json.loads((d / 'info.json').read_text())['rtl_tree']}"
     return text + "\n"
 
 
@@ -197,8 +229,10 @@ def main():
     ap.add_argument("--save", type=pathlib.Path)
     ap.add_argument("--activity", type=pathlib.Path)
     ap.add_argument("--period", type=float)
-    ap.add_argument("--window", default=WINDOW, help="first cycle:number of cycles")
+    ap.add_argument("--window", help=f"first cycle:number of cycles; without it {WINDOW}, or the same instructions if the netlist has a target buffer")
     args = ap.parse_args()
+    global CONFIG
+    CONFIG = config_of(args.netlist)
     netlist, start = find_netlist(args.netlist), time.time()
     if args.activity:
         return activity(netlist, args.activity, args.period, args.window)

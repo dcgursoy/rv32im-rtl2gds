@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Compiled programs on the RTL (docs/spec.md sections 8.2 and 11).
 
-  bench.py score [--save]   CoreMark and Dhrystone on FULL with zero-wait memories, in lockstep with
-                            Spike; --save writes results/bench/scores.txt
+  bench.py score [--btb] [--save]
+                            CoreMark and Dhrystone on FULL with zero-wait memories, in lockstep with
+                            Spike; --save writes results/bench/scores.txt, or results/predictor/scores.txt with --btb,
+                            which gives the core a branch target buffer of 16 entries (docs/predictor.md)
   bench.py mulstep [--save] CoreMark on FULL for every width of the multiplier; results/bench/mul_step.txt
   bench.py lockstep         CoreMark, Dhrystone and small programs from riscv-tests on FULL and on
                             both TINY configurations, zero-wait and random memory timing, in lockstep
@@ -26,20 +28,20 @@ PORT = REPO / "sw/bench"
 SMALL = ["median", "multiply", "qsort", "rsort", "towers", "vvadd", "memcpy"]
 TUNED = "-O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series"
 FLAG_SETS = {"O2": "-O2", "tuned": TUNED}
-LOCKSTEP_CONFIGS = ["full", "tiny1", "tiny2"]
+LOCKSTEP_CONFIGS = ["full", "btb", "tiny1", "tiny2"]
 # CoreMark says this of the one-iteration lockstep runs, which are no score. A score needs its
 # "Correct operation validated" line, which it prints only after ten seconds by its own clock.
 SHORT = "ERROR! Must execute for at least 10 secs for a valid result!"
 
 
-def compile_program(name, config, flags, iterations=0):
-    """Returns the hex file of one program for one configuration."""
+def compile_program(name, config, flags, iterations=0, relax=False):
+    """Returns the hex file of one program for one configuration. relax: the linker may shorten calls to JAL."""
     c = sim.params_of(config)
-    out = WORK / config / f"{name}{flags.replace(' ', '')[:12]}"
+    out = WORK / config / f"{name}{flags.replace(' ', '')[:12]}{'_relax' if relax else ''}"
     out.mkdir(parents=True, exist_ok=True)
     elf = out / f"{name}.elf"
     base = [sim.PREFIX + "gcc", f"-march={sim.march(config)}", "-mabi=" + ("ilp32e" if c["RV32E"] else "ilp32"),
-            "-mcmodel=medany", "-mno-relax", *flags.split(), "-fno-common", "-ffunction-sections", "-fdata-sections"]
+            "-mcmodel=medany", *([] if relax else ["-mno-relax"]), *flags.split(), "-fno-common", "-ffunction-sections", "-fdata-sections"]
     port = [PORT / "crt0.S", PORT / "syscalls.c"]
     # Each file is compiled on its own, and there is no link-time optimisation.
     if name == "coremark":
@@ -99,14 +101,15 @@ def simulate(exe, hexfile, log, plus, seed=1, expected=None):
 
 def score(args):
     head = provenance.rtl_tree()
-    exe = sim.build_sims([("verilator", "full")])[("verilator", "full")]
+    config = "btb" if args.btb else "full"
+    exe = sim.build_sims([("verilator", config)])[("verilator", config)]
     gcc = subprocess.run([sim.PREFIX + "gcc", "--version"], capture_output=True, text=True).stdout.splitlines()[0]
     lines, bad, jobs, runs = [], 0, [], {}
     iterations, dhry_runs = 40, 20000
     for key, flags in FLAG_SETS.items():
         for name, n in (("coremark", iterations), ("dhrystone", dhry_runs)):
             hexfile = compile_program(name, "full", flags, n)
-            jobs.append((f"{name}/{key}", lambda a=(hexfile, name, key): simulate(exe, a[0], WORK / f"score_{a[1]}_{a[2]}.log", ["+mode=0"])))
+            jobs.append((f"{name}/{key}", lambda a=(hexfile, name, key): simulate(exe, a[0], WORK / f"score_{config}_{a[1]}_{a[2]}.log", ["+mode=0"])))
     for r in sim.run_all(jobs):
         runs[r.name] = r
     for key, flags in FLAG_SETS.items():
@@ -130,9 +133,9 @@ def score(args):
     text = "\n".join(lines) + "\n"
     print(text, end="")
     if args.save:
-        f = REPO / "results/bench/scores.txt"
+        f = REPO / "results" / ("predictor" if args.btb else "bench") / "scores.txt"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text("# Written by scripts/bench.py. FULL (rvp_full_top) in Verilator with one-cycle memories.\n"
+        f.write_text(f"# Written by scripts/bench.py. FULL (rvp_full_top){' with a branch target buffer of 16 entries' if args.btb else ''} in Verilator with one-cycle memories.\n"
                      "# Simulated, core only, not measured on silicon; the CoreMark figure is not certified by EEMBC.\n"
                      f"# Compiler: {gcc}\n# git tree of rtl/: {head}\n" + text)
     return 1 if bad else 0
@@ -193,8 +196,11 @@ def lockstep(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["score", "lockstep", "mulstep"])
+    ap.add_argument("--btb", action="store_true")
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
+    if args.btb and args.what != "score":
+        ap.error("--btb is for score only")
     return {"score": score, "lockstep": lockstep, "mulstep": mulstep}[args.what](args)
 
 

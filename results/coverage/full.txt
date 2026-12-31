@@ -1,23 +1,23 @@
 # Written by scripts/coverage.py: directed tests in all memory modes, random seeds 1:41, riscv-tests (FULL).
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 functional bins: 1022 planned, 1013 hit, 9 not hit
 file                                line              branch          expression              toggle
 rvp_alu.sv                       12 / 12               4 / 4               9 / 9           470 / 470
-rvp_core.sv                      54 / 54             42 / 42           181 / 182         3418 / 3434
+rvp_core.sv                      54 / 54             42 / 42           183 / 184         3540 / 3622
 rvp_csr.sv                       47 / 47             12 / 12             54 / 55         1623 / 1974
 rvp_decode.sv                    48 / 48             16 / 16             68 / 72           668 / 702
-rvp_fetch.sv                       7 / 7             30 / 30             55 / 55         1246 / 1250
+rvp_fetch.sv                       7 / 8             33 / 36             67 / 74         1308 / 1512
 rvp_full_top.sv                    1 / 1               6 / 6             23 / 23           504 / 508
 rvp_muldiv.sv                    21 / 21             26 / 26             36 / 36         1506 / 1510
 rvp_regfile.sv                     4 / 4             12 / 12               8 / 8           296 / 296
 rvp_rst_sync.sv                    1 / 1               2 / 2               2 / 2             10 / 10
 rvp_sync2.sv                       1 / 1               2 / 2               2 / 2             12 / 12
 rvp_timer.sv                     10 / 10             16 / 16               8 / 8           834 / 834
-total                          206 / 206           168 / 168           446 / 452       10587 / 11000
+total                          206 / 207           171 / 174           460 / 473       10771 / 11450
 bin holes, exclusive by construction: 9
 code holes, constant by design: 411
 code holes, exclusive by construction: 1
-code holes, parameter of this configuration: 7
+code holes, parameter of this configuration: 284
 
 Counts of the functional bins
 insn/lui                                     107804

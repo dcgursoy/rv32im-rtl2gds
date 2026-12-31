@@ -1,0 +1,18 @@
+# Written by scripts/harden.py: CoreMark at 16 ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.
+=== window
+cycles 128102 to 132513 of CoreMark, the 3460 instructions that retire from cycle 150000 to 154999 without a target buffer
+=== annotation
+vcd         70057
+unannotated   209
+=== power
+Group                    Internal    Switching      Leakage        Total
+                            Power        Power        Power        Power (Watts)
+------------------------------------------------------------------------
+Sequential           6.999289e-03 1.229721e-04 2.754599e-08 7.122288e-03  40.5%
+Combinational        1.620161e-03 2.992486e-03 4.955390e-08 4.612695e-03  26.2%
+Clock                3.318595e-03 2.527465e-03 4.840792e-08 5.846108e-03  33.3%
+Macro                0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+Pad                  0.000000e+00 0.000000e+00 0.000000e+00 0.000000e+00   0.0%
+------------------------------------------------------------------------
+Total                1.193801e-02 5.642928e-03 1.255063e-07 1.758106e-02 100.0%
+                            67.9%        32.1%         0.0%

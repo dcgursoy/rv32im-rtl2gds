@@ -1,0 +1,18 @@
+# Written by scripts/cache.py. The programs of results/cache/speed.txt with a branch target buffer of 16 entries in the core.
+# Simulated in Verilator, not measured on silicon; the CoreMark figures are not certified by EEMBC.
+# Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+# git ids of the sources: rtl 2a6b3deb20bc, cache/rtl 9df99e9dd08c, cache/tb ff9a2bca67b4
+Cycles without the buffer / with it. "one cycle": the core alone with one-cycle memories. The other columns: both caches of 4 KiB, and the
+latency of the memory behind them. Second line of a program: instruction cache misses without and with the buffer.
+
+                               one cycle                   latency 1                   latency 5                  latency 20                 latency 100
+coremark          1194785/1070057  1.117      1214908/1090343  1.114      1224578/1100029  1.113      1260923/1136434  1.110      1454763/1330594  1.093
+                                                    2391/2395                   2391/2395                   2391/2395                   2391/2395       
+dhrystone           231550/229550  1.009        232050/230100  1.008        232300/230300  1.009        233150/231200  1.008        237700/235800  1.008
+                                                        52/53                       52/53                       52/53                       52/53       
+qsort               190921/174610  1.093        204771/189198  1.082        209431/193858  1.080        226906/211333  1.074        320106/304533  1.051
+                                                        40/40                       40/40                       40/40                       40/40       
+rsort               194655/183877  1.059        309478/301554  1.026        344138/336214  1.024        474113/466189  1.017      1167313/1159389  1.007
+                                                        73/73                       73/73                       73/73                       73/73       
+memcpy                25354/24616  1.030          51693/50955  1.014          59809/59071  1.012          90244/89506  1.008        252564/251826  1.003
+                                                        28/28                       28/28                       28/28                       28/28       

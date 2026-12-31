@@ -5,9 +5,10 @@
 // and divides the product by DIV8/8.
 
 module rvp_fpga_top #(
-  parameter int unsigned MULT8    = 72,
-  parameter int unsigned DIV8     = 96,
-  parameter              RAM_INIT = ""
+  parameter int unsigned MULT8       = 72,
+  parameter int unsigned DIV8        = 96,
+  parameter              RAM_INIT    = "",
+  parameter int unsigned BTB_ENTRIES = 0
 ) (
   input  logic       clk100_i,
   input  logic       btn_rst_ni,          // 0 while the button is pressed
@@ -51,8 +52,9 @@ module rvp_fpga_top #(
   );
 
   rvp_fpga_sys #(
-    .CLK_HZ  (32'(CLK_HZ)),
-    .RAM_INIT(RAM_INIT)
+    .CLK_HZ     (32'(CLK_HZ)),
+    .RAM_INIT   (RAM_INIT),
+    .BTB_ENTRIES(BTB_ENTRIES)
   ) u_sys (
     .clk_i    (clk),
     .run_i    (locked && btn_rst_ni),

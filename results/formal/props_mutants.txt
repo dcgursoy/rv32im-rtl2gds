@@ -1,7 +1,7 @@
 # Faults put into copies of the RTL; each has to be found by the group named, with a
 # counterexample from reset within 24 cycles (400 for the bridge). In the groups of the core only
 # the statements of the group itself are checked, without the assertions in the RTL and in the protocol checker.
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 # fault            group  result   first counterexample
   fwd_priority     reg    FAIL     p_ex_rs1 at step 8
   no_load_use      reg    FAIL     p_ex_rs1 at step 8
@@ -10,7 +10,7 @@
   redirect_twice   rtl    FAIL     a_redirect_once at step 8
   redirect_flag    rtl    FAIL     a_redirect_once at step 8
   x0_operand       sem    FAIL     insn_check.sv:164 at step 7
-  x0_forward       sem    FAIL     insn_check.sv:152 at step 8
+  x0_forward       sem    FAIL     insn_check.sv:164 at step 8
   redirect_wrong   rtl    FAIL     a_redirect_not_flush at step 8
   keep_discarded   insn   FAIL     p_nferr at step 11
   keep_stale       insn   FAIL     p_nferr at step 11
@@ -29,7 +29,7 @@
   lh_half          sem    FAIL     insn_check.sv:177 at step 7
   sb_lane          sem    FAIL     insn_check.sv:186 at step 7
   wait_forgotten   rtl    FAIL     a_dreq_stable at step 7
-  bubble_valid     rtl    FAIL     a_csr_ex_bubble at step 7
+  bubble_valid     rtl    FAIL     a_fwd2_mem at step 7
   jal_offset       sem    FAIL     insn_check.sv:178 at step 7
   jalr_misalign    sem    FAIL     insn_check.sv:198 at step 7
   md_operand       sem    FAIL     insn_check.sv:177 at step 12
@@ -49,7 +49,7 @@
   irq_cause_late   csr    FAIL     p_s_mcause at step 17
   irq_mepc         pc     FAIL     p_irq_pc at step 16
   irq_executes     csr    FAIL     p_irq_next at step 16
-  irq_no_flush     pc     FAIL     p_pc at step 17
+  irq_no_flush     pc     FAIL     p_irq_pc at step 17
   timer_one_late   timer  FAIL     p_t_irq at step 5
   time_high_adds   timer  FAIL     p_t_rdata at step 4
   region_size      top    FAIL     p_t_pins at step 4
@@ -67,5 +67,31 @@
   wrap_short       bridge FAIL     a_fl_frame at step 189
   write_length     bridge FAIL     a_ram_frame at step 209
   read_lane        bridge FAIL     a_rdata_d at step 227
+  btb_no_undo      pc     FAIL     p_pc at step 9
+  btb_any_target   pc     FAIL     p_pc at step 9
+  btb_undo_where   pc     FAIL     p_pc at step 11
+  btb_jalr_guess   pc     FAIL     p_pc at step 9
+  btb_two_jumps    insn   FAIL     p_ferr at step 10
+  btb_jump_lost    insn   FAIL     p_insn at step 11
+  btb_jump_early   insn   FAIL     p_insn at step 9
+  btb_jump_stays   insn   FAIL     p_insn at step 12
+  btb_follow_old   rtl    FAIL     a_follow_kept at step 7
+  btb_held_moves   rtl    FAIL     a_push_addr at step 6
+  btb_low_bits     pc     FAIL     p_pc at step 9
+  btb_flag_lost    pc     FAIL     p_pc at step 11
+  btb_disc_count   insn   FAIL     p_insn at step 13
+  btb_undo_right   guess  FAIL     p_redirect at step 6
+  btb_wr_always    guess  FAIL     p_wr_once at step 7
+  btb_wr_dropped   guess  FAIL     p_wr_once at step 7
+  btb_wr_where     guess  FAIL     p_wr_seq at step 6
+  btb_wr_right     guess  FAIL     p_wr_right at step 6
+  btb_idle         guess  FAIL     p_request at step 5
+  btb_after_wait   guess  FAIL     p_follow at step 5
+  btb_flag_early   guess  FAIL     p_jumped at step 7
+  btb_late_target  guess  FAIL     p_target at step 6
+  btb_tag          btb    FAIL     p_hit at step 3
+  btb_far          btb    FAIL     p_hit at step 3
+  btb_strong       btb    FAIL     p_hit at step 5
+  btb_kept         btb    FAIL     p_hit at step 4
   answer_unasked   bridge FAIL     a_d_rsp at step 262
-# 65 runs, 65 as required
+# 91 runs, 91 as required

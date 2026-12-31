@@ -5,8 +5,8 @@ What is checked, with which tool, and what each result means. The plan is sectio
 State: the complete core on the final RTL: RV32IM in `full`, RV32E in `tiny1` and `tiny2`, both with
 CSRs, traps and interrupts, and the serial-memory bridge of TINY.
 
-Every result file names the git tree of `rtl/` it belongs to, and all of them belong to the final RTL:
-the timing changes of M6 are in it. riscv-formal has 191 checks for the three configurations (69, 61
+Every result file names the git tree of `rtl/` it belongs to, and all of them belong to the RTL of today:
+the timing changes of M6 and the optional branch target buffer are in it. riscv-formal has 260 checks for the four configurations (69, 69, 61
 and 61), and all of them pass at the depths in the tables.
 
 Two words are used strictly:
@@ -18,8 +18,11 @@ Two words are used strictly:
   states that take longer to reach.
 
 Tools: SBY 0.72, Yosys and Boolector from the pinned OSS CAD Suite; riscv-formal at the pinned
-commit (`scripts/versions.env`). The design is the unmodified RTL in three configurations:
-`full` (FULL, FIFO depth 3), `tiny1` and `tiny2` (RV32E, FIFO depth 1 and 2).
+commit (`scripts/versions.env`). The design is the unmodified RTL in four configurations:
+`full` (FULL, FIFO depth 3), `tiny1` and `tiny2` (RV32E, FIFO depth 1 and 2), and `btb`, which is FULL with a branch
+target buffer ([predictor.md](predictor.md)). In `btb` one module is not the RTL: in place of the buffer stands `formal/props/btb_oracle.sv`,
+which may claim any hit and any address in any cycle. So these results hold for the core with a buffer of any size and content, and the buffer has a proof of its own
+(group `btb`). Where a table says `full`, it is true of `btb` as well.
 
 ## 1. Assumptions
 
@@ -43,8 +46,8 @@ responses and interrupt inputs are free. Reset is active in the first cycle only
 
 ## 2. Proven by induction
 
-`formal/props/core_props.sv`, run by `scripts/props.sh`. All groups are proven in all three
-configurations, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The times are in
+`formal/props/core_props.sv`, run by `scripts/props.sh`. All groups are proven in all four
+configurations, but `guess`, which only `btb` has, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The times are in
 `results/formal/props.txt`.
 
 | Group | Statement |
@@ -60,15 +63,17 @@ configurations, with k = 3 except `lat` (k = 9) and `live` (k = bound + 2). The 
 | `lat` | With one-cycle memories and no multiply or divide in EX, a request that stays visible leads to the interrupt entry, and to the fetch request for the handler, at most 7 cycles after the first cycle in which it is visible. Cover runs reach each of the latencies 3 to 7, so 7 is the maximum |
 | `sem` | What the instructions compute. riscv-formal's own instruction check, unmodified, with its model of 37 RV32I instructions (`full`: and the eight of M), looks at every record of an instruction the model knows. FENCE, FENCE.I, ECALL, EBREAK, MRET, WFI and the CSR instructions are not among them; groups `trap` and `csr` state their effect with this project's own model. Compared are operand registers, result, next PC, address, lanes and data of an access, and whether the instruction traps. This is all `insn_*` checks without a bound. Multiply and divide appear with the substitute functions explained in section 3, so for them it says that the unit gets the right operands and its result reaches the right register, and not that the product is right |
 | `live` | The core never stops. With the assumption on the memories named in section 1, a stretch without a commit (an instruction or a trap entry) in which the multiply/divide unit does not work either lasts at most 17 cycles in `full` and `tiny1`, and at most 14 in `tiny2`. When the unit works the count starts again, so one stretch is possible before it and one after. That the unit always finishes, a divide after 35 cycles, is proven on the unit alone (section 4). Cover runs (`vcov`) reach 17, 17 and 14, so these are the maximum |
+| `guess` | `btb` only: a prediction is used and learned from. EX redirects exactly in the cases of the table in [predictor.md](predictor.md) section 4; whether IF followed a prediction is worked out from the requests on the bus and the answers of the buffer. The buffer hears of each instruction that may commit once, in its first cycle in EX, and whether it is taken, whereto and whether it was predicted right are the truth. IF asks for the next word whenever there is a place for it, at the predicted address if there is one to follow, and for the right address in the cycle of a redirect or flush, unless an older request still waits. A fault here costs only time, and no other group would see it |
 
-Three more property modules look at the blocks around the core: the first two in the configuration of
-the FULL macro, the third for TINY.
+Four more property modules look at other blocks: the first two in the configuration of
+the FULL macro, the third for TINY, the fourth for the branch target buffer.
 
 | Group | Statement |
 |---|---|
 | `timer` (k = 2) | `rvp_timer` equals a model of spec 5.13 for every sequence of requests: read data, error responses, both interrupt outputs |
 | `top` (k = 3) | The wrapper logic of `rvp_full_top`, with the core replaced by any core that keeps the interface rules. The reset is released at the second clock edge, also when the pad is pulled at arbitrary times. No request for the timer's region appears on the pins, every other one does, with the core's address, write enable, strobes and data. `msip`, written through the wrapper, arrives at the core's interrupt input and in a read. To the core the timer and the pins together look like one slave that keeps P4 and P5, which is what the proofs about the core assume. The external interrupt arrives two cycles late |
 | `bridge` (k = 2) | `rvp_qspi_bridge` with free data lines and with requests that are free within the assumptions. Both core interfaces keep the protocol, and each response comes one cycle after the transfer of its request. The word of every read answer is the one that was on the data lines at the falling edges of the serial clock, or one clock period of the chip later with the late sampling setting, in the right order of bits and bytes. After start-up at most one memory is selected. Every start-up frame is the command that belongs in its place, with the number of clocks it needs. Every later flash frame is a read, answered after 27 clocks with quad reads and 63 without, then after 8 or 32 for each further word, with no clock behind the last word. A RAM read has 28 clocks, a RAM write 14 and two for each byte. The chip selects stay high between frames, and the RAM is selected for at most 57 cycles. Once start-up is over, a data request is transferred within 115 cycles, or 259 with single-bit flash reads, and an instruction request with at most two data requests ahead of it within 180, or 396. Assumed for all of this: rules P2 and P8, and at most two data requests transferred while one fetch waits. An open flash read is not continued past the end of the flash, and the start-up takes at most two waits and 203 cycles. Each start-up wait is two cycles in the proof instead of 150 us. The proof does not know the modes of the flash; the unit test does. Cover runs (`bcov`) reach a fetch from an open read, and a fetch, a RAM read and a RAM write with each quad setting |
+| `btb` (k = 2) | `rvp_btb` with 4, 8, 16, 32 and 64 entries, for every sequence of reads and writes, with nothing assumed. A model follows one arbitrary entry by the table of [predictor.md](predictor.md) section 2: the buffer hits exactly when the model has a valid entry with the tag of the address, and names the address that was written with it. Cover runs (`btbcov`) reach a hit, a hit of an instruction that is not the one entered, an entry that survives another branch, and one that is dropped |
 
 **What the proofs say together.** For any program, any timing and any errors of the two memories
 and any behaviour of the interrupt inputs: the instructions are executed in program order from the
@@ -77,7 +82,7 @@ the values its predecessors wrote (`reg`); its effect is that of the ISA model (
 model of the CSR and system instructions (`csr`, `trap`) or a trap where it is not a legal instruction (`trap`); and its memory access happens on
 the bus exactly once (`bus`). Left open are the arithmetic of the 32-bit multiplier and divider
 (section 4) and the limits listed in section 6. All statements are about the RTL in simulation
-semantics with the parameters of the three configurations.
+semantics with the parameters of the four configurations.
 
 Where each property planned in spec 8.4 is:
 
@@ -118,7 +123,7 @@ n-th record can appear:
 
 ## 3. Bounded checks with riscv-formal
 
-`formal/rvfi/*.cfg` and `wrapper.sv`, run by `scripts/rvfi.sh`; 69 checks in `full`, 61 in each
+`formal/rvfi/*.cfg` and `wrapper.sv`, run by `scripts/rvfi.sh`; 69 checks in `full` and `btb`, 61 in each
 TINY configuration.
 Depth is the cycle at which the check looks, counted from reset. The depths come from a cover run
 (`scov`, no step skipped, all inputs free) that asks for the first step at which each instruction
@@ -189,7 +194,7 @@ architecture tests and the random programs against Spike.
 
 ## 5. Can the checks fail?
 
-- Each of 55 faults put into a copy of the core or the macro (`scripts/props.py`, `MUTANTS`) is found by the
+- Each of 81 faults put into a copy of the core, the macro or the branch target buffer (`scripts/props.py`, `MUTANTS`) is found by the
   property group it is meant for, with a counterexample from reset
   (`results/formal/props_mutants.txt`). For the groups of the core only the group's own statements count: the assertions in the RTL,
   which are group `rtl`, and the statements of other groups are removed from these runs. Until 2026-12-27 they were not, and for 12 of the faults an

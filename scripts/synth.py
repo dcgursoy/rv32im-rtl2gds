@@ -25,7 +25,7 @@ import provenance
 
 REPO = pathlib.Path(os.environ["RVP_REPO"])
 OUT = pathlib.Path(os.environ["RVP_WORK"]) / "synth"
-SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
+SOURCES = ["rvp_pkg", "rvp_alu", "rvp_decode", "rvp_regfile", "rvp_btb", "rvp_fetch", "rvp_muldiv", "rvp_csr", "rvp_core",
            "rvp_timer", "rvp_rst_sync", "rvp_sync2", "rvp_full_top"]
 RUNS = {                              # name: (module, PDK, clock period in ns, its parameters)
     "full": ("rvp_full_top", "sky130A", 10.0, {}),

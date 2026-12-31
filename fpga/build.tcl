@@ -6,6 +6,7 @@
 #   hex      the program, 32768 words in $readmemh syntax (scripts/fpga.py makes it)
 #   out      directory for reports, checkpoint and bitstream
 #   mult8, div8   clock of the system: 100 MHz * mult8 / div8 (fpga/rtl/rvp_fpga_top.sv)
+#   btb      entries of the branch target buffer (docs/predictor.md), 0 if it is not given
 #   netlist 1     also write the routed netlist and its delays for a simulation
 #
 # It ends with summary.txt in the output directory, and with an error if anything but the timing is not in
@@ -14,7 +15,7 @@
 
 set repo [file dirname [file dirname [file normalize [info script]]]]
 array set parts {arty_a7_35 xc7a35ticsg324-1L nexys_a7_100 xc7a100tcsg324-1}
-array set opt {board arty_a7_35 netlist 0 threads 4}
+array set opt {board arty_a7_35 netlist 0 threads 4 btb 0}
 array set opt $argv
 set out [file normalize $opt(out)]
 file mkdir $out
@@ -28,7 +29,7 @@ proc fail {text} { puts "BUILD ERROR: $text"; exit 1 }
 # Copied into the output directory first: Vivado takes a path with a space in it for two files.
 file mkdir src
 set files [list $repo/fpga/boards/$opt(board).xdc $repo/fpga/boards/timing.xdc]
-foreach m {pkg alu decode regfile fetch muldiv csr core timer rst_sync sync2 full_top} { lappend files $repo/rtl/rvp_$m.sv }
+foreach m {pkg alu decode regfile btb fetch muldiv csr core timer rst_sync sync2 full_top} { lappend files $repo/rtl/rvp_$m.sv }
 foreach m {ram uart_tx start sys top} { lappend files $repo/fpga/rtl/rvp_fpga_$m.sv }
 foreach f $files {
   set copy src/[file tail $f]
@@ -41,7 +42,7 @@ read_xdc src/timing.xdc
 
 # --- Implementation -------------------------------------------------------------------------------
 synth_design -top rvp_fpga_top -part $parts($opt(board)) \
-  -generic MULT8=$opt(mult8) -generic DIV8=$opt(div8) -generic RAM_INIT=program.hex
+  -generic MULT8=$opt(mult8) -generic DIV8=$opt(div8) -generic RAM_INIT=program.hex -generic BTB_ENTRIES=$opt(btb)
 write_checkpoint -force synth.dcp
 opt_design -directive Explore
 place_design -directive Explore

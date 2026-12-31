@@ -136,6 +136,8 @@ for every parameter combination listed.
 | `muldiv_w*_s*` | `rvp_muldiv` | widths 8, 16 and 32 with every legal `MUL_STEP` at 8 and 32 bits; at 8 bits under Verilator every operand pair of every operation, otherwise all pairs of corner values and random pairs, against the operators; the exact latency of spec 5.11; results held while the instruction cannot leave; aborts in random cycles |
 | `timer` | `rvp_timer` | 330,000 checks against a model written on whole 64-bit numbers: random reads and writes with every strobe pattern, offsets with and without a register, the compare walked across the 32-bit boundary, both interrupt outputs in every cycle |
 | `fetch_d*` | `rvp_fetch` | 240,000 cycles per depth in 12 phases of random ready, response, pop and redirect rates; every delivered instruction must have the expected PC, that address's word and its error bit; the protocol checker watches the interface; the delivery rate of spec 5.3 in the zero-wait phase |
+| `fetch_jump` | `rvp_fetch` with prediction | the same traffic, with a target buffer that claims hits at random addresses; the delivered instructions must follow the predicted addresses, and `jumped` must say where |
+| `btb_*` | `rvp_btb` | 4, 16 and 64 entries: random reads and writes on few addresses against a model with whole addresses |
 | `models` | the flash and RAM models of `tb/models` | every command and limit they model, from the data sheets; 109 deliberate violations (96 under Verilator, which has no unknown levels) are each reported with the right class |
 | `bridge_*` | `rvp_qspi_bridge` | random fetches and data accesses of every size against the flash and RAM models of `tb/models`, with resets at random points, on ten boards: quad reads, late sampling with a 44 ns round trip, single-bit reads, and seven on which the flash is in another mode before every start, as if another project had used it (continuous `EBh` in SPI and in QPI mode, continuous `BBh`, QPI mode, power-down, each also with burst wrap on): every word read, one response in the cycle after each transfer, the longest wait of a data request, the RAM contents at the end, no violation of a data-sheet rule, no line driven from two sides. After a reset inside a RAM write each byte of that word is old or new and no other word has changed |
 
@@ -162,7 +164,7 @@ the device instead of compared (reads of `mcycle`, `mip` and the timer) is count
 the request becomes visible, and any other cycle fails the run. The directed set also has to show
 each row of the table in each configuration, unless the row cannot occur there: with one fetch
 entry decode is empty while the instruction ahead is in EX or MEM, so there is no load-use hold
-and no CSR instruction in EX or MEM; without M there is no multiply. 8,826 interrupts are
+and no CSR instruction in EX or MEM; without M there is no multiply. 11,273 interrupts are
 checked in the directed set.
 
 Configurations:
@@ -174,6 +176,8 @@ Configurations:
 | `full_i`, `full_d1`, `full_d2`, `tiny1_nrst` | one parameter changed: no M, `FETCH_DEPTH` 1 and 2, `RF_RESET` inverted | the parameter sweep of spec 8.2: directed tests, and random programs with seeds 1 to 20 |
 | `full_rst` | FULL with `RF_RESET` 1 and `MUL_STEP` 32 | the same |
 | `tiny2_m` | `tiny2` with M and `MUL_STEP` 1 | the same |
+| `btbx` | `btb` with `tb/btb_random.sv` in place of the buffer: random answers, right and wrong, in every cycle | directed tests without the checks of cost and hazard rows, random programs, riscv-tests |
+| `btb`, `btb4` | FULL with a branch target buffer of 16 entries, and of 4, in which entries are replaced all the time ([predictor.md](predictor.md)) | directed tests; random programs, `btb` also on `rvp_core`; `btb` alone: riscv-tests, compiled programs, and `xsim`, `pins` and `midreset` of section 5.4 |
 
 ### 5.1 Directed tests
 
@@ -211,6 +215,9 @@ stages hold.
 | `h24_muldiv_wait` | H24 | an operation that finishes while the access ahead waits; the same when that access then faults (only where M exists) |
 | `h24_muldiv_abort` | 27 | an access that faults drops the multiply or divide behind it, and an operation of either kind follows; besides the memory modes with every response delay from 1 to 40 cycles, so that every phase of a divide is hit, the last cycle included (only where M exists) |
 | `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
+| `p01_predict` | | the exact cost of right and wrong predictions for every row of the tables in [predictor.md](predictor.md) but the instructions that trap (only with a target buffer) |
+| `p02_predict_traps` | | instructions that trap, and MRET, taken for a jump: the same trap with the same addresses as without the wrong prediction; a predicted address without memory (only with a target buffer) |
+| `p03_predict_irq` | H16 | an interrupt in each of 24 cycles around a wrong and a right prediction; it returns to the next instruction of the program (only with a target buffer) |
 
 Rows 27 and 28 are parts of H24 (abort) and H25 (a commit flush more than one cycle after a
 redirect) that get a cover point of their own.
@@ -237,7 +244,7 @@ the program also sets the timer and `msip`. The handlers return to the interrupt
 
 ### 5.3 Compiled programs
 
-`scripts/bench.sh lockstep` runs C compiled with `-O2` on `full`, `tiny1` and `tiny2`, with
+`scripts/bench.sh lockstep` runs C compiled with `-O2` on `full`, `btb`, `tiny1` and `tiny2`, with
 zero-wait and with random memory timing, every instruction compared with Spike: CoreMark (one
 iteration), Dhrystone (200 runs) and seven small programs of riscv-tests (`median`, `multiply`,
 `qsort`, `rsort`, `towers`, `vvadd`, `memcpy`). Besides the comparison the program's own verdict
@@ -328,26 +335,42 @@ check, the 33 faults that the kernel test was tried on, and the limits of both a
 The instruction and data cache with their AXI4 port ([cache.md](cache.md)) are tested alone with random traffic and around the core in lockstep with Spike. Section 8 of
 that document says what runs and what each checker looks at. `make cache-quick` is part of CI.
 
+### 5.9 Branch prediction
+
+The branch target buffer ([predictor.md](predictor.md)) is a parameter of the core. `btb` runs the directed tests, the random programs, riscv-tests, the compiled programs and, of section 5.4, `xsim`, `pins` and `midreset`; `btb4` runs the directed tests and the
+random programs. The architecture tests, `inject` and FreeRTOS have run without the buffer only, and TINY cannot have one. Section 8 of that document says
+what looks at which kind of error: lockstep and the proofs at a wrong prediction that is not undone, exact cycle counts and the property group `guess` at predictions that are only useless.
+`make predictor` runs what is specific to it.
+
 ## 6. Seeded faults: can the tests find a bug?
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on
 it, each on its own: the directed tests, the fixed-seed random programs, and all 69
-riscv-formal checks of FULL. The faults are small changes taken from the hazard table of spec section 5.10,
-such as swapped forwarding priority or a flush condition that misses one case. The project's own
-properties see the same faults in `scripts/props.sh --mutants`. The first entry of the table is a
-control: the RTL without a fault, on which every layer has to stay silent.
+riscv-formal checks of the configuration. 19 faults are small changes taken from the hazard table of spec section 5.10,
+such as swapped forwarding priority or a flush condition that misses one case. The other 26 are in the branch predictor ([predictor.md](predictor.md)), in a core with a
+buffer of 16 entries: 13 of them can change what a program does, and with the other 13 only time is lost. The project's own
+properties see the same faults in `scripts/props.sh --mutants`. Two more entries of the table are
+controls: the RTL without a fault, with and without a buffer, on which every layer has to stay silent.
 
-| Layer | Faults found, of 19 | Reports without a fault |
-|---|---|---|
-| Directed tests (337 runs) | 19 | 0 |
-| Random programs (seeds 1 to 200) | 19: 18 with the first seed, one with the second | 0 |
-| riscv-formal (69 checks) | 11 | 0 |
-| Own properties (`props.sh --mutants`) | 19 | 0 |
+| Layer | Core, of 19 | Predictor: wrong result possible, of 13 | Predictor: only time lost, of 13 | Reports on the two controls |
+|---|---|---|---|---|
+| Directed tests (337 runs, 370 with a buffer) | 19 | 12 | 9 | 0 |
+| Random programs (seeds 1 to 200) | 19: 18 with the first seed, one with the second | 10, all within three seeds | 0 | 0 |
+| riscv-formal (69 checks) | 11 | 13 | 0 | 0 |
+| Own properties (`props.sh --mutants`) | 19 | 13 | 13 | 0 |
 
 `results/faults.txt` says for each fault which tests and checks reported it. The random programs miss
-none, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
+none of the 19 in the core, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
 
-The eight faults that riscv-formal does not see are not a weakness of its solver, they are outside what it
+**Faults that only cost time** are invisible to every layer that asks whether results are right. The directed tests find nine of the 13, all through the exact cycle counts of `p01_predict`.
+The other four lose cycles in situations that this test does not have, for example in a redirect while two older requests still wait. Of the layers in the table only the properties of group `guess` find those: they say what the
+fetch stage has to ask for in which cycle and what the buffer has to be told. The unit tests are not one of these layers.
+
+**Faults of the predictor that the programs miss.** For three of them a prediction and the truth have to disagree in a special way: a jump that finds the entry of another one
+(`btb_any_target`), a jump through a register that is repeated (`btb_jalr_guess`), and two addresses that agree in their low 14 bits (`btb_low_bits`). The 200 random programs do not hit any of these, the directed tests hit the first two. In the
+proofs the buffer may answer anything, so there all three are ordinary.
+
+The eight faults in the core that riscv-formal does not see are not a weakness of its solver, they are outside what it
 asks. Five are in the entry to traps and interrupts (`mepc`, `mcause` and `mstatus.MPIE` on entry, an
 instruction counted although it trapped, a store that executes although an interrupt took its place):
 riscv-formal compares instructions with their definition, and has no check for what an interrupt does.

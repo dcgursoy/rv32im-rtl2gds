@@ -1,0 +1,102 @@
+# Written by scripts/harden.py: the slowest path of every class at max_ss_100C_1v60, time in ns from the clock
+# source, one line per cell; buffers in a row are one line.
+r2r: slack 0.069539 ns, u_core.fwd1_wb_q -> u_timer.mtime_q[31]
+    3.090  dfrtp_2   u_core.fwd1_wb_q
+    3.438  1 buffers
+    3.802  mux2i_1
+    4.082  o21ai_1
+    4.484  1 buffers
+    4.840  a31oi_4
+    5.058  o21ai_2
+    5.576  o2111a_1
+    5.831  1 buffers
+    6.133  nor3_4
+    6.372  o21bai_4
+    6.723  o2111a_2
+    7.175  2 buffers
+    7.566  a2111oi_4
+    7.926  1 buffers
+    8.009  nor2_4
+    8.366  o211ai_4
+    8.918  maj3_4
+    9.060  a21oi_4
+    9.793  maj3_4
+   10.519  maj3_4
+   11.305  maj3_4
+   11.601  1 buffers
+   12.822  or4b_1
+   13.184  o311a_4
+   14.019  or3_4
+   14.237  1 buffers   tmr_req_valid
+   14.549  nand3_4
+   16.673  6 buffers
+   17.007  a221oi_2
+   17.326  1 buffers
+   17.389  a21oi_2
+in2r: slack 0.929866 ns, dmem_rsp_valid_i -> u_core.id_pc[8]
+    6.711  2 buffers
+    7.002  a21oi_1
+    7.252  a21oi_2
+    7.580  1 buffers
+    7.791  o21ai_1
+    8.086  1 buffers
+    8.834  or2_2
+    9.127  a32oi_1
+    9.782  2 buffers
+   10.136  nand2_2
+   10.519  1 buffers
+   11.146  a311o_1
+   11.497  1 buffers
+   12.120  or2_4
+   13.069  or3_1
+   15.220  5 buffers
+   15.383  nor2_1
+   15.621  a21oi_1
+   15.860  o21ai_1
+   16.464  mux2_2
+r2out: slack 0.739812 ns, u_core.fwd1_wb_q -> imem_req_addr_o[31]
+    3.090  dfrtp_2   u_core.fwd1_wb_q
+    3.438  1 buffers
+    3.802  mux2i_1
+    4.082  o21ai_1
+    4.484  1 buffers
+    4.840  a31oi_4
+    5.058  o21ai_2
+    5.576  o2111a_1
+    5.831  1 buffers
+    6.133  nor3_4
+    6.372  o21bai_4
+    6.723  o2111a_2
+    7.175  2 buffers
+    7.566  a2111oi_4
+    7.926  1 buffers
+    8.009  nor2_4
+    8.366  o211ai_4
+    8.918  maj3_4
+    9.060  a21oi_4
+    9.793  maj3_4
+   10.519  maj3_4
+   11.305  maj3_4
+   11.546  o211ai_1
+   11.886  a31oi_2
+   12.297  a21oi_4
+   12.633  1 buffers
+   12.772  mux2i_4
+   13.099  1 buffers
+   13.332  nor2_4
+   13.514  nor2_4
+   13.819  1 buffers   imem_req_addr_o[31]
+in2out: slack 5.044086 ns, dmem_rsp_valid_i -> dmem_req_valid_o
+    6.711  2 buffers
+    7.002  a21oi_1
+    7.252  a21oi_2
+    7.580  1 buffers
+    7.791  o21ai_1
+    8.086  1 buffers
+    8.353  nor3_2
+    8.707  1 buffers
+    9.203  o31a_4
+    9.515  1 buffers   dmem_req_valid_o
+reset: slack 6.103996 ns, rst_sync_no -> u_core.btb_seq[3]
+    2.867  dfrtp_1
+   12.028  18 buffers

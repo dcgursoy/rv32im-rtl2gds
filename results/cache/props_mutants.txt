@@ -1,32 +1,32 @@
 # Faults put into copies of the RTL of the caches. Each has to be found by the property that the script names with it, with a
 # counterexample from reset within 60 cycles. No other statement is looked at.
-# git trees: rtl/ daa8cb2881b1, tb/ 835694abaab1, cache/rtl/ 3e0b9447c74e, cache/tb/ 9399b0aac3a8, cache/formal/ ddcb9622544b
+# git trees: rtl/ 2a6b3deb20bc, tb/ b24598acc04e, cache/rtl/ 9df99e9dd08c, cache/tb/ ff9a2bca67b4, cache/formal/ 1f8f76dd73d7
 # fault           group shape result   seconds  first counterexample
-  clean_races_wr  coh   w1l2  FAIL          15  p_c1 at step 21
-  no_inv_on_miss  coh   w1l2  FAIL           8  p_c1 at step 15
-  no_stale        coh   w1l2  FAIL           7  p_c1 at step 15
-  inv_last_beat   coh   w1l2  FAIL           7  p_c1 at step 16
-  inv_no_drop     coh   w2l2  FAIL          12  p_c1 at step 17
-  hit_one_way     coh   w2l2  FAIL          11  g_s[0].g_two.p_i_twice at step 20
-  clean_at_start  data  w1l2  FAIL         113  p_fencei at step 28
-  clean_err_lost  err   w1l2  FAIL           8  p_err_back at step 25
-  read_passes_wr  data  w1l2  FAIL          59  p_load at step 25
-  merge_twice     data  w1l2  FAIL           9  p_load at step 12
-  keep_bad_line   data  w1l2  FAIL           9  p_load at step 12
-  dev_err_lost    err   w1l2  FAIL           8  p_err_data at step 8
-  no_bypass       data  w1l2  FAIL          10  p_fencei at step 11
-  got_bad_beat    data  w1l2  FAIL           9  p_fencei at step 11
-  wlast_early     bus   w1l4  FAIL          10  u_axi.a_x4 at step 23
-  ready_early     bus   w1l2  FAIL           7  u_mchk.g_assert.a_p8_slave at step 1
-  dev_size        bus   w1l2  FAIL           7  p_dev_aw at step 6
-  w_after_aw      bus   w1l2  FAIL           9  p_x2_w at step 6
-  wait_awready    comb  w1l2  FAIL           1  an output depends on an input
-  extra_rsp_data  bus   w1l2  FAIL           6  u_mchk.g_assert.a_p4_p5 at step 10
-  extra_rsp_fetch bus   w1l2  FAIL           7  u_fchk.g_assert.a_p4_p5 at step 12
-  fetch_twice     bus   w1l2  FAIL           7  p_dev_fetch at step 14
-  second_err_lost err   w1l2  FAIL          38  p_err_back at step 32
-  bready_low      live  w1l2  FAIL          11  p_live_data at step 40
-  rready_low      live  w1l2  FAIL          10  p_live_data at step 40
-  both_half       live  w1l2  FAIL          11  p_live_data at step 43
-  inv_waits       live  w1l2  FAIL          11  p_live_data at step 48
+  clean_races_wr  coh   w1l2  FAIL           4  p_c1 at step 21
+  no_inv_on_miss  coh   w1l2  FAIL           2  p_c1 at step 15
+  no_stale        coh   w1l2  FAIL           2  p_c1 at step 15
+  inv_last_beat   coh   w1l2  FAIL           2  p_c1 at step 16
+  inv_no_drop     coh   w2l2  FAIL           3  p_c1 at step 17
+  hit_one_way     coh   w2l2  FAIL           3  g_s[0].g_two.p_i_twice at step 20
+  clean_at_start  data  w1l2  FAIL          22  p_fencei at step 28
+  clean_err_lost  err   w1l2  FAIL           2  p_err_back at step 25
+  read_passes_wr  data  w1l2  FAIL          11  p_load at step 25
+  merge_twice     data  w1l2  FAIL           3  p_load at step 12
+  keep_bad_line   data  w1l2  FAIL           3  p_load at step 12
+  dev_err_lost    err   w1l2  FAIL           2  p_err_data at step 8
+  no_bypass       data  w1l2  FAIL           3  p_fencei at step 11
+  got_bad_beat    data  w1l2  FAIL           3  p_fencei at step 11
+  wlast_early     bus   w1l4  FAIL           2  u_axi.a_x4 at step 23
+  ready_early     bus   w1l2  FAIL           2  u_mchk.g_assert.a_p8_slave at step 1
+  dev_size        bus   w1l2  FAIL           2  p_dev_aw at step 6
+  w_after_aw      bus   w1l2  FAIL           2  p_x2_w at step 6
+  wait_awready    comb  w1l2  FAIL           0  an output depends on an input
+  extra_rsp_data  bus   w1l2  FAIL           2  u_mchk.g_assert.a_p4_p5 at step 10
+  extra_rsp_fetch bus   w1l2  FAIL           2  u_fchk.g_assert.a_p4_p5 at step 12
+  fetch_twice     bus   w1l2  FAIL           2  p_dev_fetch at step 14
+  second_err_lost err   w1l2  FAIL           7  p_err_back at step 32
+  bready_low      live  w1l2  FAIL           3  p_live_data at step 40
+  rready_low      live  w1l2  FAIL           3  p_live_data at step 40
+  both_half       live  w1l2  FAIL           3  p_live_data at step 43
+  inv_waits       live  w1l2  FAIL           3  p_live_data at step 48
 # 27 runs, 27 as required

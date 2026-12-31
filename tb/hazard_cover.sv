@@ -127,7 +127,7 @@ module hazard_cover (
               ((ex_rd == id_rs1) || (ex_rd == id_rs2)) && !redirect && !flush;
     // H6: it leaves EX now, and a producer seen earlier has gone, so only the capture has it.
     now[6]  = ex_valid && ex_adv && ex_fwd_seen_q && !ex_uses_mem && !ex_uses_wb;
-    now[7]  = redirect;
+    now[7]  = redirect && ex_taken;     // not a wrong prediction that is undone; those are in predict_cover.sv
     now[8]  = ex_valid && ex_md && !ex_md_done;
     now[9]  = dreq_valid && !dreq_ready;
     now[10] = mem_wait;

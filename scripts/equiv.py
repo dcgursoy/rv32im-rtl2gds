@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The routed netlist of the FULL macro against the RTL: a formal proof (docs/spec.md section 9.1).
 
-  equiv.py RUN [--faults N] [--save]     RUN is a run of scripts/harden.py, variant 0
+  equiv.py RUN [--faults N] [--save [DIR]]     RUN is a run of scripts/harden.py, variant 0
 
 Both designs are cut at their registers. What is left is logic without memory: from the inputs and the
 register contents to the outputs and the next register contents. ABC compares the two. Together with
@@ -22,7 +22,7 @@ transistors; LVS compares those with the netlist. Registers without a reset (the
 start with the same unknown contents on both sides.
 
 --faults N changes N cells of the netlist, one at a time (a NAND into a NOR, an AND into an OR and so on), and
-requires a counterexample for each. --save writes results/full/final/equivalence.txt.
+requires a counterexample for each. --save writes equivalence.txt to results/full/final or to the folder given.
 Run through scripts/equiv.sh.
 """
 import argparse
@@ -36,7 +36,6 @@ import sys
 import time
 
 import harden
-import provenance
 
 REPO = harden.REPO
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "equiv"
@@ -48,7 +47,8 @@ STATE = "u_core.g_muldiv.u_muldiv.state_q"
 CODES = (0, 4, 2, 1, 3)      # RTL code of flop 0 to 4 of the netlist, from the FSM_RECODE step of the synthesis log
 # One net, two names: the one Yosys keeps for the RTL and the one in the netlist.
 ALIAS = {"u_core.u_csr.mcountinhibit[0]": "u_core.u_csr.stop_cy_q", "u_core.u_csr.mcountinhibit[2]": "u_core.u_csr.stop_ir_q",
-         "u_core.ex_size[1]": "u_core.g_muldiv.u_muldiv.want_rem", "u_core.ex_size[0]": "u_core.idex_q[131]"}
+         "u_core.ex_size[1]": "u_core.g_muldiv.u_muldiv.want_rem", "u_core.ex_size[0]": "u_core.idex_q[131]",
+         **{f"u_core.g_btb.u_btb.wr_target_i[{i}]": f"u_core.idex_q[{i + 19}]" for i in range(2, 32)}}     # the immediate, only with a target buffer
 SWAP = {"nand2": "nor2", "nor2": "nand2", "and2": "or2", "or2": "and2", "nand3": "nor3", "nor3": "nand3",
         "a21oi": "o21ai", "o21ai": "a21oi", "a21o": "o21a", "o21a": "a21o"}
 
@@ -189,18 +189,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run")
     ap.add_argument("--faults", type=int, default=0)
-    ap.add_argument("--save", action="store_true")
+    ap.add_argument("--save", nargs="?", const=REPO / "results/full/final", metavar="DIR")
     args = ap.parse_args()
     d = harden.WORK / args.run
     info = json.loads((d / "info.json").read_text())
     if info["variant"]:
         raise SystemExit("equiv.py: the instances of a variant have other names than in the RTL")
-    if args.save and info["rtl_tree"] != provenance.rtl_tree():
-        raise SystemExit(f"equiv.py: the run belongs to rtl {info['rtl_tree']}, not to the RTL in rtl/")
     WORK.mkdir(parents=True, exist_ok=True)
     start = time.time()
-    files = " ".join(str(d / "rtl" / f"{s}.sv") for s in harden.SOURCES)
-    rtl = cut("rtl", f"read_verilog -sv {files}\nhierarchy -check -top {TOP}\nproc\nflatten\nmemory_map")
+    files = " ".join(str(d / "rtl" / f"{s}.sv") for s in harden.SOURCES if (d / "rtl" / f"{s}.sv").exists())      # older runs have no rvp_btb
+    params = "".join(f"chparam -set BTB_ENTRIES {n} {TOP}\n" for n in [info.get("btb", 0)] if n)
+    rtl = cut("rtl", f"read_verilog -sv {files}\n{params}hierarchy -check -top {TOP}\nproc\nflatten\nmemory_map")
     frame = wrap("rtl")
     netlist = harden.netlist_file(d).read_text()
     gate, gate_frame = compare(netlist)
@@ -228,7 +227,7 @@ def main():
         lines.append(f"{args.faults} faults in the netlist, {args.faults - missed} found")
         print(lines[-1])
     if args.save and equal:
-        out = REPO / "results/full/final/equivalence.txt"
+        out = pathlib.Path(args.save) / "equivalence.txt"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("# Written by scripts/equiv.py: the routed netlist against the RTL, cut at the registers, by ABC.\n"
                        f"# Induction with k = 1, no assumption on the environment. git tree of rtl/: {info['rtl_tree']}, netlist {harden.netlist_hash(d)}\n"

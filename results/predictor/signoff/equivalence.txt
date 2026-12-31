@@ -1,0 +1,26 @@
+# Written by scripts/equiv.py: the routed netlist against the RTL, cut at the registers, by ABC.
+# Induction with k = 1, no assumption on the environment. git tree of rtl/: 2a6b3deb20bc, netlist d77459b8157a
+2476 registers in the RTL, 2474 flops in the netlist: 3 constant, 1 duplicate, 2 more for the state of the multiply/divide unit
+reset values: the same (1312 flops without a reset on both sides)
+2545 inputs and register bits, 6213 outputs, next values, clocks and resets compared: equivalent
+  fault: _15135_ a21oi -> o21ai: different, for example u_core.idex_q[74]/d
+  fault: _21890_ a21oi -> o21ai: different, for example u_core.exmem_q[53]/d
+  fault: _25778_ nand2 -> nor2: different, for example u_core.id_csr[3]/d
+  fault: _25115_ nor2 -> nand2: different, for example u_core.exmem_q[28]/d
+  fault: _24581_ a21oi -> o21ai: different, for example u_core.exmem_q[33]/d
+  fault: _14317_ a21oi -> o21ai: different, for example u_core.idex_q[56]/d
+  fault: _16695_ a21oi -> o21ai: different, for example u_core.idex_q[105]/d
+  fault: _14952_ a21oi -> o21ai: different, for example u_core.idex_q[70]/d
+  fault: _20760_ nor2 -> nand2: different, for example u_core.id_pc[11]/d
+  fault: _24543_ nor2 -> nand2: different, for example u_timer.mtime_q[15]/d
+  fault: _20015_ a21oi -> o21ai: different, for example u_core.btb_seq[28]/d
+  fault: _20412_ nor2 -> nand2: different, for example dmem_req_addr_o[10]
+  fault: _23108_ nor2 -> nand2: different, for example u_core.g_muldiv.u_muldiv.lo_q[29]/d
+  fault: _18715_ nand2 -> nor2: different, for example u_core.exmem_q[34]/d
+  fault: _24939_ o21ai -> a21oi: different, for example u_core.u_csr.mcycle_q[14]/d
+  fault: _16171_ nand2 -> nor2: different, for example u_core.g_muldiv.u_muldiv.lo_q[25]/d
+  fault: _14685_ a21oi -> o21ai: different, for example u_core.idex_q[64]/d
+  fault: _20655_ nand2 -> nor2: different, for example u_core.exmem_q[41]/d
+  fault: _13786_ nor2 -> nand2: different, for example u_core.u_fetch.out_q[1]/d
+  fault: _26369_ nor2 -> nand2: different, for example u_core.btb_seq[26]/d
+20 faults in the netlist, 20 found

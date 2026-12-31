@@ -89,6 +89,19 @@ def plan(config):
     rows = [r for r in range(1, 29) if md or r not in (8, 24, 27)]
     bins += [f"row/H{r}" for r in rows]
     bins += [f"latency/{n}" for n in sim.LATENCY_ROWS if n not in sim.latency_na(config)]
+    if c.get("BTB_ENTRIES"):                                            # tb/predict_cover.sv
+        bins += [f"predict/{i}/{t}/{k}" for i in BRANCHES for t in ("taken", "not_taken") for k in ("jumped", "went_on")]
+        bins += [f"predict/{i}/taken/{k}" for i in ("jal", "jalr") for k in ("jumped", "went_on")]
+        bins += [f"predict/{i}/{k}" for i in ("branch", "jal", "jalr") for k in ("right_place", "wrong_place")]
+        bins += [f"predict/not_a_transfer/{k}" for k in ("ordinary", "load", "store", "csr", "fence_i", "mret", "exception", "interrupt")]
+        bins += ["predict/misaligned_target/jumped", "predict/jumped/behind_a_flush", "predict/undone/flush_next", "predict/undone/then_interrupt",
+                 "predict/right/then_interrupt"]
+        bins += [f"follow/{k}" for k in ("jumper_is_oldest", "jumper_is_second", "jumper_leaves_at_once", "target_waits", "hit_while_held", "hit_without_room",
+                                         "hit_behind_a_jumper", "hit_in_a_redirect", "jumper_dropped", "hit_not_to_follow", "target_failed",
+                                         "target_ready", "target_not_there")]
+        bins += [f"table/right/{k}" for k in ("weak", "strong", "gone", "replaced")] + ["table/far/jumped", "table/far/went_on"]
+        bins += [f"table/enter/{k}" for k in ("empty", "own_weak", "own_strong", "other_weak", "other_strong")]
+        bins += [f"table/drop/{k}" for k in ("gone", "weak", "strong")]
     assert len(bins) == len(set(bins))
     return bins
 
@@ -203,7 +216,7 @@ def report(config, args, header):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--configs", nargs="*", default=sim.MAIN)
+    ap.add_argument("--configs", nargs="*", default=[*sim.MAIN, "btb"])
     ap.add_argument("--seeds", default="1:41")
     ap.add_argument("--save", action="store_true")
     ap.add_argument("--report-only", action="store_true", help="use the counts of the last run")
@@ -216,6 +229,7 @@ def main():
         ns.configs = [c + d for c in args.configs for d in ("", "@core")]
         bad += sim.random_suite(ns)
         if "full" in args.configs:
+            ns.configs = ["full"]
             bad += sim.rvtests(ns)
     header = (f"# Written by scripts/coverage.py: directed tests in all memory modes, random seeds {args.seeds}, riscv-tests (FULL).\n"
               f"# git tree of rtl/: {provenance.rtl_tree()}\n")

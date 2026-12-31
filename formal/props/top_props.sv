@@ -141,6 +141,7 @@ module rvp_core #(
   parameter int unsigned MUL_STEP    = 8,
   parameter int unsigned FETCH_DEPTH = 3,
   parameter int unsigned RF_RESET    = 0,
+  parameter int unsigned BTB_ENTRIES = 0,
   parameter logic [31:0] RESET_PC    = 32'h0000_0000
 ) (
   input  logic        clk_i,

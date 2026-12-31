@@ -111,8 +111,9 @@ The full account, path by path, with the changes that were not made, is in
 ## 5. Sweeps
 
 Every row is one layout, so differences of less than about a nanosecond mean nothing by themselves: the clusters
-moved by up to 1.5 ns between layouts of the same RTL, and the period of the pins alone by up to 2.4 ns. Pins above the fanout limit of 10 are not
-counted under "Violations"; `results/full/runs.tsv` has them (six at most in one layout), and the reported layout has none.
+moved by up to 1.5 ns between layouts of the same RTL, and the period of the pins alone by up to 2.4 ns. (Later ones, for the branch target buffer, moved by 3 ns, because another order of the source files
+gave another netlist: [predictor.md](predictor.md) section 9.) Pins above the fanout limit of 10 are not
+counted under "Violations"; `results/full/runs.tsv` has them (seven at most in one layout), and the reported layout has none.
 
 **Clock**, final RTL, 45 % utilisation:
 

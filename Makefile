@@ -5,9 +5,9 @@
 #   make test        run every test that exists at the current milestone
 #   make quick       the part of `make test` that finishes in a few minutes
 #   make ci          the part of `make quick` that a hosted runner does on every push
-#   make reproduce   regenerate every number under results/ (days, because of `make layouts`),
-#                    except results/fpga/ and results/cache/fpga.txt, which need Vivado: `make fpga`,
-#                    `bash scripts/cache.sh fpga --save`
+#   make reproduce   regenerate every number under results/ (days, because of `make layouts`), except
+#                    results/fpga/, results/predictor/arty*.txt and results/cache/fpga.txt, which need Vivado:
+#                    `make fpga` for the first two, `bash scripts/cache.sh fpga --save` for the third
 #
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
 # removed from them. PROGRESS.md says what exists.
@@ -16,7 +16,7 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 
-.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench cache-faults ci test quick reproduce
+.PHONY: help setup env selftest limits formal-smoke lint paths unit sim system rvtests act4 random compiled regression bench coverage faults props muldiv formal synth gds layouts tt-template tt-rv32e fpga-sim fpga freertos freertos-quick cache cache-quick cache-bench cache-faults predictor ci test quick reproduce
 
 help:
 	@sed -n '3,10p' Makefile | sed 's/^# //'
@@ -50,6 +50,7 @@ unit:
 # The RTL without a warning in every legal configuration.
 lint:
 	bash scripts/lint.sh
+	python3 scripts/docs_check.py
 
 # Combinational paths from inputs to outputs, taken from a netlist, are exactly the documented
 # ones (docs/spec.md sections 4.6 and 4.8). Writes results/synth/comb_paths.txt.
@@ -61,6 +62,7 @@ paths:
 sim:
 	bash scripts/sim.sh directed
 	bash scripts/sim.sh random --seeds 1:21
+	bash scripts/sim.sh random --configs btb btbx --seeds 1:21
 	bash scripts/sim.sh inject
 	bash scripts/sim.sh xsim
 	bash scripts/sim.sh pins
@@ -106,13 +108,15 @@ synth:
 gds:
 	bash scripts/layouts.sh final
 
-# Every other layout that a number in docs/physical.md or results/full/ rests on: the noise clusters
-# and the sweeps in flow/full/runs.txt. Finished ones are not repeated. More than a hundred runs of 30 to 90
+# Every other layout that a number in docs/physical.md, docs/predictor.md or results/full/ rests on: the noise clusters
+# and the sweeps in flow/full/runs.txt, and the checks of the complete layout with a target buffer. Finished ones are not repeated. More than a hundred runs of 30 to 90
 # minutes each, so days on one machine; .github/workflows/batch.yml builds the same files on hosted
-# runners. Writes the comparisons and results/full/runs.tsv.
+# runners. Writes the comparisons, results/full/runs.tsv, and how much the target buffer brings with the clock counted in.
 layouts:
 	bash scripts/layouts.sh run
 	bash scripts/layouts.sh report
+	bash scripts/layouts.sh predictor
+	bash scripts/predictor.sh speed --save
 
 # Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
 # minutes. Writes results/tiny/template.txt.
@@ -164,9 +168,10 @@ cache-bench:
 
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
 # routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
-# them for that simulation.
+# them for that simulation. Also the 15 builds for the target buffer (results/predictor/arty*.txt), which take about five hours more.
 fpga:
 	bash scripts/fpga.sh all --save
+	bash scripts/predictor.sh speed --save
 
 # The longer random run with fixed seeds.
 random:
@@ -187,13 +192,25 @@ bench:
 	bash scripts/cpi.sh --save
 	bash scripts/bench.sh mulstep --save
 
+# The branch target buffer (docs/predictor.md): the choice of its size, the cycles of every program with every
+# size, the proof that the core without it is the core from before, and its programs behind the caches.
+# Writes results/predictor/, but for the layouts (make layouts) and the FPGA builds, which need Vivado.
+predictor:
+	bash scripts/predictor.sh choice --save
+	bash scripts/predictor.sh cycles --save
+	bash scripts/bench.sh score --btb --save
+	bash scripts/btb_off.sh --save
+	bash scripts/cache.sh predictor --save
+	bash scripts/cache.sh random --btb 16 --seeds 1:21
+
 # Code and functional coverage of the directed, random and riscv-tests runs on all three
-# configurations; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
+# configurations and on FULL with the target buffer; every hole needs an explanation (docs/coverage.md). About a quarter of an hour.
 # Writes results/coverage/.
 coverage:
 	bash scripts/coverage.sh --save
 
-# Seeded faults against each layer on its own (docs/verification.md section 6). An hour or more.
+# Seeded faults against each layer on its own (docs/verification.md section 6). About 40 hours one after the other, most of it
+# riscv-formal on the faults of the predictor; scripts/faults.sh --only FAULT --part FILE runs one, and --join puts them together.
 # Writes results/faults.txt.
 faults:
 	bash scripts/faults.sh --save
@@ -204,7 +221,7 @@ ci: lint unit sim system fpga-sim freertos-quick cache-quick
 
 quick: env selftest ci paths rvtests props
 
-test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache synth
+test: env selftest limits formal-smoke paths regression fpga-sim coverage formal freertos cache predictor synth
 
-reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache cache-bench cache-faults coverage faults tt-template tt-rv32e gds layouts
-	@echo "reproduce: every file under results/ regenerated, except results/fpga/ and results/cache/fpga.txt, which need Vivado"
+reproduce: env selftest formal-smoke paths regression formal freertos synth bench cache cache-bench cache-faults predictor coverage faults tt-template tt-rv32e gds layouts
+	@echo "reproduce: every file under results/ regenerated, except results/fpga/, results/cache/fpga.txt and results/predictor/arty*.txt, which need Vivado"

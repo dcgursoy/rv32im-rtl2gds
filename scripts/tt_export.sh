@@ -24,7 +24,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/src" "$OUT/test" "$OUT/docs"
 cd "$RVP_REPO"
 
 # --- Sources: the RTL of TINY and the wrapper
-RTL=(rvp_pkg rvp_alu rvp_regfile rvp_decode rvp_fetch rvp_csr rvp_core rvp_rst_sync rvp_sync2 rvp_timer
+RTL=(rvp_pkg rvp_alu rvp_regfile rvp_decode rvp_btb rvp_fetch rvp_csr rvp_core rvp_rst_sync rvp_sync2 rvp_timer
      rvp_qspi_bridge rvp_tiny_sys)
 SOURCES=""
 for m in "${RTL[@]}"; do
