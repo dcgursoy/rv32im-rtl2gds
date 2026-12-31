@@ -1,17 +1,17 @@
 # Written by scripts/path_groups.py from the layouts of the clusters: the slowest path into each group of registers or pins.
 max_ss_100C_1v60, medians over the cluster: slack ns, delay ns, cells + buffers, start of the path in most members
-                      before                              none                                btb8                                btb16                               btb32
-fetch state             0.25 15.13 24 +11  ID/EX               0.91 14.17 20 +12  ID/EX              -0.01 15.44 21 +14  ID/EX               0.38 15.09 23 +11  ID/EX               1.22 14.09 16 +14  ID/EX
-EX/MEM                  0.06 15.37 23 +11  ID/EX               0.65 14.86 21 +11  ID/EX               0.12 15.17 21 +17  ID/EX               0.66 14.72 24 +10  ID/EX               0.77 14.68 20 +10  ID/EX
-timer                   0.57 14.96 21 +11  ID/EX               0.63 14.72 20 +10  ID/EX               0.60 14.74 21 +12  ID/EX               0.08 15.28 22 +13  ID/EX               1.06 14.37 15 +15  ID/EX
-interrupt flops         0.72 14.84 22 + 3  timer               1.72 13.82 21 + 3  timer               2.49 13.06 20 + 8  ID/EX               0.65 14.74 20 + 0  timer               2.22 13.22 19 + 2  timer
-dmem request pins       0.82 11.67 19 + 6  ID/EX               1.65 10.83 18 + 4  ID/EX               0.95 11.50 19 + 8  ID/EX               0.72 11.73 19 + 6  ID/EX               2.16 10.28 16 + 9  ID/EX
-IF/ID                   1.00 11.58 13 +14  dmem response and ready pins  0.76 11.47 12 +15  dmem response and ready pins  0.83 14.44 16 +18  ID/EX               0.93 14.24 16 +13  ID/EX               1.25 14.05 16 +14  ID/EX
-imem request pins       1.41 11.06 20 + 5  ID/EX               1.38 11.10 20 + 6  ID/EX               1.06 11.39 20 + 6  ID/EX               0.78 11.67 21 + 9  ID/EX               2.08 10.35 16 + 8  ID/EX
-mul/div state           1.05 14.36 23 + 7  mul/div state       1.07 14.31 21 + 8  mul/div state       0.78 14.74 22 +10  mul/div state       0.99 14.42 24 + 9  mul/div state       1.12 14.30 20 +13  mul/div state
-ID/EX                   1.06 14.26 23 + 7  IF/ID               1.38 13.97 20 + 6  IF/ID               1.07 14.41 22 + 7  IF/ID               0.90 14.47 24 + 5  IF/ID               2.05 10.62  8 +15  dmem response and ready pins
-target buffer         -                                   -                                     1.31 13.90 15 +20  ID/EX               1.13 14.11 16 +18  ID/EX               1.22 14.03 16 +16  ID/EX
-CSRs                    3.05 12.43 24 + 3  CSRs                4.36 11.15 19 + 5  CSRs                1.50 13.90 21 + 5  MEM/WB              2.35 12.97 23 + 5  MEM/WB              2.51 12.89 20 + 7  MEM/WB
-control                 4.36  7.89  6 +12  dmem response and ready pins  3.89  9.45  7 +14  dmem response and ready pins  5.97  8.83  7 +11  ID/EX               9.90  2.61  0 + 3  control             9.84  2.66  0 + 3  control
-register file           5.55  9.70  6 +12  MEM/WB              4.37 10.80  8 +14  MEM/WB              5.08 10.20  8 +15  MEM/WB              4.82 10.43  7 +13  MEM/WB            -
-MEM/WB                  6.33  5.92  7 + 7  dmem response and ready pins  5.24  7.01  6 + 8  dmem response and ready pins  6.09  6.06  8 + 6  dmem response and ready pins-                                   -
+                      none                                btb8                                btb16                               btb32                               earlier
+fetch state             0.91 14.17 20 +12  ID/EX              -0.01 15.44 21 +14  ID/EX               0.38 15.09 23 +11  ID/EX               1.22 14.09 16 +14  ID/EX               0.25 15.13 24 +11  ID/EX
+EX/MEM                  0.65 14.86 21 +11  ID/EX               0.12 15.17 21 +17  ID/EX               0.66 14.72 24 +10  ID/EX               0.77 14.68 20 +10  ID/EX               0.06 15.37 23 +11  ID/EX
+timer                   0.63 14.72 20 +10  ID/EX               0.60 14.74 21 +12  ID/EX               0.08 15.28 22 +13  ID/EX               1.06 14.37 15 +15  ID/EX               0.57 14.96 21 +11  ID/EX
+interrupt flops         1.72 13.82 21 + 3  timer               2.49 13.06 20 + 8  ID/EX               0.65 14.74 20 + 0  timer               2.22 13.22 19 + 2  timer               0.72 14.84 22 + 3  timer
+dmem request pins       1.65 10.83 18 + 4  ID/EX               0.95 11.50 19 + 8  ID/EX               0.72 11.73 19 + 6  ID/EX               2.16 10.28 16 + 9  ID/EX               0.82 11.67 19 + 6  ID/EX
+IF/ID                   0.76 11.47 12 +15  dmem response and ready pins  0.83 14.44 16 +18  ID/EX               0.93 14.24 16 +13  ID/EX               1.25 14.05 16 +14  ID/EX               1.00 11.58 13 +14  dmem response and ready pins
+imem request pins       1.38 11.10 20 + 6  ID/EX               1.06 11.39 20 + 6  ID/EX               0.78 11.67 21 + 9  ID/EX               2.08 10.35 16 + 8  ID/EX               1.41 11.06 20 + 5  ID/EX
+mul/div state           1.07 14.31 21 + 8  mul/div state       0.78 14.74 22 +10  mul/div state       0.99 14.42 24 + 9  mul/div state       1.12 14.30 20 +13  mul/div state       1.05 14.36 23 + 7  mul/div state
+ID/EX                   1.38 13.97 20 + 6  IF/ID               1.07 14.41 22 + 7  IF/ID               0.90 14.47 24 + 5  IF/ID               2.05 10.62  8 +15  dmem response and ready pins  1.06 14.26 23 + 7  IF/ID
+target buffer         -                                     1.31 13.90 15 +20  ID/EX               1.13 14.11 16 +18  ID/EX               1.22 14.03 16 +16  ID/EX             -
+CSRs                    4.36 11.15 19 + 5  CSRs                1.50 13.90 21 + 5  MEM/WB              2.35 12.97 23 + 5  MEM/WB              2.51 12.89 20 + 7  MEM/WB              3.05 12.43 24 + 3  CSRs
+control                 3.89  9.45  7 +14  dmem response and ready pins  5.97  8.83  7 +11  ID/EX               9.90  2.61  0 + 3  control             9.84  2.66  0 + 3  control             4.36  7.89  6 +12  dmem response and ready pins
+register file           4.37 10.80  8 +14  MEM/WB              5.08 10.20  8 +15  MEM/WB              4.82 10.43  7 +13  MEM/WB            -                                     5.55  9.70  6 +12  MEM/WB
+MEM/WB                  5.24  7.01  6 + 8  dmem response and ready pins  6.09  6.06  8 + 6  dmem response and ready pins-                                   -                                     6.33  5.92  7 + 7  dmem response and ready pins
