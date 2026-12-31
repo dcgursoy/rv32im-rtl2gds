@@ -26,7 +26,7 @@ the proofs follow from that.
 | Data request from EX, never speculative | One access per cycle, one bubble after a load, precise bus errors, safe device registers | A combinational path from the data response to the next request (section 4.6) | Request from MEM: registered outputs, two bubbles after a load |
 | CSR instructions hold decode | No CSR forwarding; interrupts are judged on settled state | 3 cycles per CSR instruction | Flush behind every CSR write: 4 cycles and a refetch |
 | An interrupt becomes a carrier in decode | The displaced instruction has done nothing yet, so there is nothing to cancel | The cause is fixed 3 cycles before entry; the input may drop in between | Take it at commit: a younger access may already be on the bus |
-| Branches resolved in EX, no predictor | One redirect source, small | 2 cycles per taken transfer | Resolve in ID: a register read and forwarding in front of the comparison, and one more stall |
+| Branches resolved in EX; prediction only as an option | One redirect source, small | 2 cycles per taken transfer without the option (question 24) | Resolve in ID: a register read and forwarding in front of the comparison, and one more stall |
 | Rigid stalls | The distance between producer and consumer is a fixed number of stages, which makes forwarding easy to argue about | A bubble is not squeezed out while a memory waits | Elastic stages |
 | Three-entry fetch FIFO | One instruction per cycle although the request depends on registers only | One more entry of 33 flops | Two entries and a request that looks at whether decode takes one: the stall logic ends up in front of the address pins |
 | Multiplier with 8 bits per cycle, divider with one | 5 and 35 cycles, the same for all operands | A small divide is as slow as a large one | Single-cycle multiplier: large, and the slowest path |
@@ -82,7 +82,7 @@ If the instruction waits in EX while its producers leave, the selected values ar
 operand register. This is row H6 of the hazard table, and it is easy to forget: a test with a one-cycle
 memory and no multiply or divide never reaches it.
 
-### 5. Where do the cycles go, and what would a branch predictor buy?
+### 5. Where do the cycles go?
 
 CoreMark at `-O2` runs at a CPI of 1.458 with a one-cycle memory: taken branches and jumps take 17.6 % of the cycles, multiplies 8.9 % and load-use stalls 4.9 %
 (`results/bench/cpi.txt`). So a perfect predictor could save at most the first share, and a one-cycle
@@ -91,9 +91,7 @@ the cost table of section 5.14 and fails on a gap that the table does not explai
 
 A taken branch costs two cycles: it is decided in EX, and the request for the target goes out in the same
 cycle. The target does not pass through the fetch unit's PC register first: it goes straight to the memory address,
-and the memory's own address register plays that part. JAL could be resolved in decode, and backward branches predicted taken, at the price of a
-misprediction path to verify. Such a change has to be judged in CoreMark per second, since it may gain
-cycles and lose clock.
+and the memory's own address register plays that part. This was the largest loss, so a predictor came next (question 24).
 
 ### 6. How do you take an interrupt between two instructions of a pipeline?
 
@@ -171,7 +169,7 @@ exactly that cycle. A proof by
 induction says that there is none at any depth. [formal.md](formal.md) calls only the second kind proven and
 gives the depth of the first.
 
-The 191 riscv-formal checks (69 on RV32IM and 61 on each of the two RV32E configurations) are bounded. The depths were not guessed: a cover run asks for the first
+The 260 riscv-formal checks (69 on RV32IM, 69 on RV32IM with a branch target buffer and 61 on each of the two RV32E configurations) are bounded. The depths were not guessed: a cover run asks for the first
 cycle in which each instruction can retire, which is 8 for a simple one and 42 for a divide, and the checks
 look 7 or more cycles further. A check of the divide at depth 40 would pass without having seen a divide.
 Separately, riscv-formal's instruction models are used inside an induction, which removes the limit for that
@@ -201,14 +199,15 @@ another parameter, covered by corner values, random operands and Spike.
 
 ### 14. How do you know that your tests would find a bug, and what does your coverage say?
 
-Bugs were put in on purpose. 65 faults, one at a time, in copies of the RTL: forwarding priority
+Bugs were put in on purpose. 91 faults, one at a time, in copies of the RTL: forwarding priority
 swapped, the load-use hold removed, a flush condition that misses a case. Each is found by the property group
 it is meant for, by a statement of that group. The assertions inside the RTL are a group of their own and are switched off for the others
 (`results/formal/props_mutants.txt`). That was not so at first: for 12 faults it was an assertion in the RTL that had fired,
 which says nothing about the group's own properties. Run again without the assertions, 11 were found by their group; the twelfth
 belongs to another group, which finds it, and was moved there (bug log, entry 16). The properties are proven by induction on the
-good RTL; the search for the counterexample in a faulty copy is bounded. A second campaign gives 19 of them to each of the
-other layers on its own: the directed tests, the random programs and the properties find each of them, riscv-formal 11 (`results/faults.txt`).
+good RTL; the search for the counterexample in a faulty copy is bounded. A second campaign gives 45 of them to each of the
+other layers on its own (`results/faults.txt`). The directed tests find 40, the random programs 29 and riscv-formal 24, and no
+fault escapes all of them. 13 of the faults in the branch predictor only cost time. A check that asks whether results are right cannot see those: a directed test with exact cycle counts finds 9, and the project's own properties find all 13.
 
 Coverage says that situations occurred while the checkers were looking. Code coverage and about a thousand
 functional bins are collected, and every hole needs a reason of one of three kinds: two conditions that
@@ -300,7 +299,7 @@ from the data response into IF/ID are about a nanosecond behind (`results/full/g
 - A wider multiplier is the wrong direction here. With 16 bits per cycle the score per MHz rises by 4.7 %, but its one layout
   is slower, and the product of the two is 4 % lower (`results/full/improvements.md`).
 - For performance rather than clock: taken branches and jumps are 17.6 % of CoreMark's cycles, so prediction has the most to
-  offer, up to that limit.
+  offer, up to that limit. This one was built later (question 24).
 
 In the flow, the largest lever is the mapper. It sees neither wires nor the late arrival of the input pins, and versions
 with less logic depth were not always faster after routing.
@@ -372,6 +371,26 @@ Without caches the core stands still: at a latency of 20 cycles CoreMark takes 7
 - **What it costs.** On the Artix-7 the caches take 1,772 lookup tables, more than half of what the core takes, and six small block RAMs. Vivado's timing analysis gives 102.5 MHz for the macro with the caches alone, not on a board and not as part of a system. The complete FPGA system
   without them reaches 107.5 in the same analysis. With one-cycle memory they only cost.
 
+### 24. You added branch prediction later. How did you choose it, and what did it bring?
+
+I measured first. Taken branches and jumps were the largest loss, 17.6 % of CoreMark's cycles. Before I wrote RTL I replayed the retired instructions of 20 program runs in a model of
+different predictors ([predictor.md](predictor.md)). Without a predictor the model had to give the measured number of cycles exactly.
+
+- **What it is.** A small table in the fetch stage, 16 entries of 22 bits. It is read with the address of the next word and says "the instruction before this address jumps, and there". Execute compares with the truth
+  and undoes a wrong guess, which costs the two cycles that every taken branch cost before.
+- **Why this one.** A decision in decode still loses a cycle for each taken branch. The table loses none, so with 16 entries it beats 256 two-bit counters in decode, 1.142 against 1.083 times on CoreMark. Tags of 8 bits and targets of 12 are enough,
+  because the table is only a hint: a wrong one costs time and never a wrong result.
+- **What it brings.** CoreMark at `-O2` needs 12 % fewer cycles, 2.71 per MHz instead of 2.37. But the clock pays for part of it. I compared eight layouts with the table and eight
+  without: the median clock is 3.7 % lower, so CoreMark per second gains 10 %, for 12 % more cell area. Dhrystone gets 2 to 3 % slower. My first comparison had shown no clear loss. It was made at a clock that most layouts
+  met anyway, a review pointed that out, and I repeated it at one that they miss.
+- **What it does not.** Returns and calls through a register are not predicted. Most of Dhrystone's jumps are of that kind, and it gains 1 to 2 %.
+- **How it is verified.** A wrong guess that is not undone changes results, and lockstep and the proofs see that. For the proofs the table is replaced by one that may answer anything, so they hold for every size and content.
+  A table that is merely useless changes nothing but time. So a directed test compares 61 calls with their exact cost, a model next to the core explains every gap between two instructions of 20 program runs, and a group of properties states what the table is told.
+- **What the reviews found.** Nothing wrong in the RTL. But my latency monitor raised a false alarm, and there were faults that cost 3 % of the cycles and passed every proof and every program: the properties had believed the core's own note of
+  where fetch had gone. Now they read it from the bus ([bugs.md](bugs.md), entries 27 and 28).
+- **Is the old core still the old core?** The size is a parameter, and with 0 the circuit is proven to have the same function as the one from before, net by net. So the layout and everything measured on it still count. Synthesis gives other gates for the changed text
+  all the same, so the cost of the table is measured against new layouts without it.
+
 ## Numbers to know
 
 | | |
@@ -386,10 +405,11 @@ Without caches the core stands still: at a latency of 20 cycles CoreMark takes 7
 | Caches, 4 KiB each, simulated | CoreMark at a latency of 20: 2.38 per MHz with tuned options (2.51 without caches on a one-cycle memory), 7.4 times faster than without; 0.98 times with one-cycle memory. 102.5 MHz on the Artix-7, out of context |
 | FreeRTOS V11.3.3, simulated | task switch 231 cycles, tick to the woken task 415 to 423, both with a one-cycle memory; 221.9 million instructions in lockstep |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
-| Lockstep with Spike | 34 million instructions over all configurations, FreeRTOS not counted; no difference left |
-| riscv-formal | 191 bounded checks over three configurations, 69 of them on RV32IM, all pass |
-| Seeded faults | 65 for the properties, all found; 19 of them for each other layer on its own, none missed by all |
+| Branch target buffer, 16 entries, simulated | CoreMark 2.71 and 2.80 per MHz, CPI 1.277 and 1.265; Dhrystone 1.23 and 1.24 DMIPS/MHz; 352 bits. Clock 3.7 % lower and cell area 12 % larger at the median of eight layouts, so 1.10 times the CoreMark per second. One complete layout, clean at 62.5 MHz, 17.6 mW |
+| Lockstep with Spike | 51 million instructions over all configurations, FreeRTOS not counted; no difference left |
+| riscv-formal | 260 bounded checks over four configurations, 69 of them on RV32IM and 69 on RV32IM with a branch target buffer, all pass |
+| Seeded faults | 91 for the properties, all found; 45 of them for each other layer on its own, none missed by all |
 
-The benchmark figures are from simulation with a one-cycle memory, except in the row of the caches. They are not certified by EEMBC and not
+The benchmark figures are from simulation with a one-cycle memory and without a branch target buffer, except in the rows of the caches and of the buffer. They are not certified by EEMBC and not
 measured on silicon. CoreMark at a clock frequency is a simulated number times one from timing analysis, and
 has to be quoted as that.

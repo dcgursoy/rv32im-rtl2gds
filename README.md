@@ -37,6 +37,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
 | FreeRTOS V11.3.3, simulated | runs on the unchanged core: 24 of its standard test modules at once and a kernel test of this project, in lockstep with Spike; a task switch takes 231 cycles | [`freertos/`](results/freertos) |
 | CoreMark with memory 20 cycles away, simulated | 2.38 per MHz with tuned options and two 4 KiB caches and an AXI4 port around the unchanged core, 7.4 times faster than without them | [`cache/speed.txt`](results/cache/speed.txt) |
+| CoreMark with the optional branch target buffer of 16 entries, simulated | 2.71 per MHz at `-O2`, 2.80 with tuned options, 1.14 and 1.12 times the scores without it. It costs 4 % of the clock and 12 % more cell area (medians of eight layouts), so 1.10 times the CoreMark per second is left | [`predictor/`](results/predictor) |
 | FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
 The benchmarks are simulated, where nothing else is said with a memory that answers in one cycle.
@@ -50,35 +51,39 @@ in this number.
 **What the layout reports changed.** Seven changes to the RTL, in six steps, came out of the slowest paths. Each step was judged on
 five layouts before and five after, at 17 and at 16 ns, and on two of each at 20 ns. Together they brought the period from 22.28 to 17.70 ns (medians of the layouts asked for 17 ns). The first one, carry-save adders in the multiplier, made most of that
 and is the only one whose gain shows at all three clocks that were tried. The other six moved the limit from one path to the next, one of
-them was a loss, and their net effect is inside the scatter. The project's own rule for a gain asks for separate ranges and for a slowest path with fewer
+them was a loss, and their net effect is inside the scatter. The scatter itself is larger than these clusters show, because all layouts of a version came from one result of synthesis. The project's own rule for a gain asks for separate ranges and for a slowest path with fewer
 levels of logic. Two of the seven meet it; the plan had asked for three. [`improvements.md`](results/full/improvements.md) has every step with its numbers.
 
 ## What was checked, and what was not
 
 - **Lockstep.** The retired instructions are compared with Spike one by one: directed tests for each row of the hazard table, random programs with
-  several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 34 million instructions over all configurations, no difference left (FreeRTOS, below, not counted).
+  several memory timings, riscv-tests, the architecture tests, CoreMark and Dhrystone. 51 million instructions over all configurations, no difference left (FreeRTOS, below, not counted).
   Nine tests of CSRs in which the specification differs from Spike by design run without it and check themselves.
 - **Proven, without a bound.** Forwarding, holds, flushes, traps, the CSRs, the bus protocol, the interrupt latency and that the core never
   stops, by induction, partly under stated assumptions on the memories; the bound on the latency also assumes that no multiply or divide is running. So is the effect of every
   instruction: the 37 of RV32I that riscv-formal has a model for against that model, multiply and divide as well but without their 32-bit arithmetic, and
   the CSR, FENCE and system instructions against the project's own model.
-- **Bounded.** 191 riscv-formal checks over three configurations, 69 of them on RV32IM, each with its depth.
-- **The checks themselves.** 65 faults put into the RTL are all found by the property group meant for them, by its own statements. 19 of them were also given to
-  each other layer on its own: the directed tests and the random programs find all 19, riscv-formal 11.
+- **Bounded.** 260 riscv-formal checks over four configurations, 69 of them on RV32IM and 69 on RV32IM with a branch target buffer, each with its depth.
+- **The checks themselves.** 91 faults put into the RTL are all found by the property group meant for them, by its own statements. 45 of them were also given to
+  each other layer on its own: the directed tests find 40, the random programs 29,
+  riscv-formal 24. Of the 26 in the branch predictor 13 only cost time, and apart from the proofs only a test with exact cycle counts sees any of those, 9 of 13.
 - **An operating system.** FreeRTOS with its official port, both unmodified: 221.9 million instructions compared with Spike in ten runs with different tick lengths and memory timings, no difference.
   Of 33 faults put into the port, the core and the timer, the kernel test notices 23 on its own ([docs/freertos.md](docs/freertos.md)).
 - **Caches.** The bus rules, the coherence of code and data, and the values of loads and fetches are proven by induction for small caches; the default size is simulated in lockstep
   with Spike. 27 faults are all found by the proofs. Of 100 the checks of the simulations find 97, one of them only because the test bench does not build with it, and the other three change nothing that the caches do ([docs/cache.md](docs/cache.md), section 8).
-- **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, and the same for the core
+- **Branch prediction.** With the option off the circuit is proven to be the one from before, net by net. With it on, the core is proven with a buffer that may answer anything, so
+  the size and the content of the real one do not matter, and every cycle between two instructions of 20 program runs is explained by the rules ([docs/predictor.md](docs/predictor.md), section 8).
+- **Coverage.** No hole without a reason: line, branch, expression and toggle coverage and 1,022 functional bins for FULL, 1,096 with the branch target buffer, and the same for the core
   in both TINY configurations. The serial-memory bridge is not included; it has its properties and its own tests.
 - **The netlist** of FULL is proven equivalent to the RTL and simulated, that of TINY simulated, both with the pins of the RTL in every cycle when
   every input is defined. With unknown values in the memory three outputs of FULL may be unknown while there is no request
   ([docs/physical.md](docs/physical.md), section 6).
 - **Reviews.** Readers with the specification and the RTL only, for each step of the core and for the timing changes. They found no
   blocker in the core; two entries of the bug log come from them. A reader of the serial-memory bridge found a mode of the flash that
-  its start-up did not end; the bridge was changed and reviewed again.
-- **Bugs.** [docs/bugs.md](docs/bugs.md) lists twenty-six: six in the RTL (trace port, parameter checks, two in the serial-memory
-  bridge, two in the data cache), eleven in the verification itself, nine in scripts and the layout flow.
+  its start-up did not end; the bridge was changed and reviewed again. The readers of the caches and of the branch predictor had the tests and scripts as well. They found two bugs of the data
+  cache, faults that the proofs could not see, and a comparison of clocks that said less than it seemed to; it was made again.
+- **Bugs.** [docs/bugs.md](docs/bugs.md) lists thirty: six in the RTL (trace port, parameter checks, two in the serial-memory
+  bridge, two in the data cache), thirteen in the verification itself, eleven in scripts and the layout flow.
 
 **Limitations.**
 
@@ -92,7 +97,10 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
   statements are proven without a bound, and under which assumptions on the memories.
 - The flow does not check metal density or maximum wire length of a macro. IR drop is estimated without
   activity. There is no noise analysis and no scan chain. The netlist of TINY is simulated, not proven, against its RTL.
-- The caches exist in simulation and as an FPGA build for size and timing, not in a layout, and the proofs do not cover their default size. No branch prediction, no compressed instructions, no user mode, no debug module.
+- The caches exist in simulation and as an FPGA build for size and timing, not in a layout, and the proofs do not cover their default size.
+- Branch prediction is an option that is off in both reported layouts and in the FPGA system. It does not predict returns, and the programs it was measured with are small
+  ([docs/predictor.md](docs/predictor.md), section 10).
+- No compressed instructions, no user mode, no debug module.
 
 ## Where to look
 
@@ -108,8 +116,9 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 | [fpga/](fpga) | The FULL macro on an Artix-7 board: system, self-test, builds, and what to do with a board |
 | [docs/freertos.md](docs/freertos.md) | FreeRTOS on the core: what the port needs, what is tested, what it costs, and the limits |
 | [docs/cache.md](docs/cache.md), [cache/](cache) | Instruction and data cache with one AXI4 port around the unchanged core: design, checks, and what it brings with slow memory |
+| [docs/predictor.md](docs/predictor.md) | The optional branch target buffer: why this one, how it works, how it is checked, what it brings and what it costs |
 | [docs/bugs.md](docs/bugs.md), [docs/review/](docs/review) | The bug log, and the findings of the independent reviews |
-| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-three questions with answers |
+| [docs/interview.md](docs/interview.md) | The design tradeoffs, and twenty-four questions with answers |
 | [PROGRESS.md](PROGRESS.md) | The hand-over note: state, choices, things learned |
 
 ## Running it
