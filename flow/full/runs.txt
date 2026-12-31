@@ -154,20 +154,27 @@ sweep6 u_p155_40 --rtl 1660fde --period 15.5 --util 40 --timing-only --with timi
 candidates f_p155 --rtl 1660fde --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
 final f_p16 --rtl 1660fde --period 16 --util 45 --with timing
 
-# The core with a branch target buffer of 8, 16 and 32 entries (docs/predictor.md), the same five members at 16 ns as the
-# clusters above. With no buffer the circuit is the one of cluster J.
+# The core with a branch target buffer of 8, 16 and 32 entries (docs/predictor.md) and without one, five members each at 16 ns.
+# With no buffer the circuit is the one of cluster J, so four of its layouts are used again.
+predictor v6_J --rtl c38cf00 --period 16 --util 44.75 --variant 2 --timing-only --with timing
 predictor v1_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 1 --timing-only --with timing
-predictor v2_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v6_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.75 --variant 2 --timing-only --with timing
 predictor v3_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.5 --variant 1 --timing-only --with timing
 predictor v4_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45.5 --variant 2 --timing-only --with timing
 predictor v5_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44 --variant 4 --timing-only --with timing
 predictor v1_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 1 --timing-only --with timing
-predictor v2_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v6_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44.75 --variant 2 --timing-only --with timing
 predictor v3_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44.5 --variant 1 --timing-only --with timing
 predictor v4_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45.5 --variant 2 --timing-only --with timing
 predictor v5_btb16 --rtl 305aa65 --btb 16 --period 16 --util 44 --variant 4 --timing-only --with timing
 predictor v1_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 1 --timing-only --with timing
-predictor v2_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 2 --timing-only --with timing
+predictor v6_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.75 --variant 2 --timing-only --with timing
 predictor v3_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.5 --variant 1 --timing-only --with timing
 predictor v4_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45.5 --variant 2 --timing-only --with timing
 predictor v5_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44 --variant 4 --timing-only --with timing
+
+# Variant 2 at the utilisation of variant 1, as in the clusters above: with a buffer it turned out as the same layout with other
+# names, so it is no second sample. The clusters have 44.75 % in its place.
+renamed16 v2_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 2 --timing-only --with timing
+renamed16 v2_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --variant 2 --timing-only --with timing
+renamed16 v2_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --variant 2 --timing-only --with timing
