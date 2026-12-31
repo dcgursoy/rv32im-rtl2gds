@@ -188,8 +188,8 @@ shorter than that. In the configuration `btbx` `tb/btb_random.sv` stands in for 
 impossible addresses. The directed tests, the random programs and riscv-tests run on it in lockstep with Spike.
 
 **Everything else** runs with the buffer as it does without: the directed tests, random programs with 16 and with 4 entries,
-riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 26 faults were planted in it
-([verification.md](verification.md) section 6).
+riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 26 faults were planted in it, 13 of which only cost time:
+the properties find all of them, the directed tests 21, riscv-formal 13 and the random programs 10 ([verification.md](verification.md) section 6).
 
 ## 9. What it brings
 

@@ -1,103 +1,237 @@
-# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on
-# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to 200, stopped
+# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration (btb_*: with a
+# branch target buffer of 16 entries); each layer on its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to 200, stopped
 # after the first 10 seeds with a failure. rvfi: every riscv-formal check of FULL.
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 none: control, the RTL without a fault
-    directed   NOT FOUND  not found  [21 s]
-    random     NOT FOUND  not found in 200 seeds  [38 s]
-    rvfi       NOT FOUND  not found by 69 checks  [954 s]
+    directed   NOT FOUND  not found  [26 s]
+    random     NOT FOUND  not found in 200 seeds  [42 s]
+    rvfi       NOT FOUND  not found by 69 checks  [949 s]
 fwd_priority: H3
-    directed   found      255 of 337 runs, 27 tests (lockstep 246, program 5, timeout 4)  [30 s]
+    directed   found      255 of 337 runs, 27 tests (lockstep 246, program 5, timeout 4)  [24 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       found      reg  [761 s]
+    rvfi       found      reg  [877 s]
     properties found      p_ex_rs1 at step 8
 no_wb_bypass: H4
-    directed   found      269 of 337 runs, 27 tests (lockstep 260, program 9)  [28 s]
+    directed   found      269 of 337 runs, 27 tests (lockstep 260, program 9)  [26 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       found      reg  [987 s]
+    rvfi       found      reg  [1051 s]
     properties found      p_id_wb2 at step 8
 no_load_use: H5
-    directed   found      244 of 337 runs, 19 tests (assertion 244)  [25 s]
+    directed   found      244 of 337 runs, 19 tests (assertion 244)  [27 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 19, latency 1)  [1 s]
-    rvfi       found      reg  [761 s]
+    rvfi       found      reg  [806 s]
     properties found      p_ex_rs1 at step 8
 no_capture: H6
-    directed   found      179 of 337 runs, 27 tests (assertion 136, lockstep 43)  [40 s]
+    directed   found      179 of 337 runs, 27 tests (assertion 136, lockstep 43)  [28 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [746 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [991 s]
     properties found      p_ex_rs1 at step 8
 wrong_head_pc: H7
-    directed   found      337 of 337 runs, 27 tests (assertion 337)  [21 s]
+    directed   found      337 of 337 runs, 27 tests (assertion 337)  [29 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       found      bus_imem, bus_imem_fault, pc_fwd  [798 s]
+    rvfi       found      bus_imem, bus_imem_fault, pc_fwd  [805 s]
     properties found      p_pc at step 11
 md_operand: H1, H2 for mul/div
-    directed   found      33 of 337 runs, 4 tests (lockstep 33)  [23 s]
+    directed   found      33 of 337 runs, 4 tests (lockstep 33)  [24 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       found      insn_div, insn_divu, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_rem, insn_remu  [877 s]
+    rvfi       found      insn_div, insn_divu, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_rem, insn_remu  [820 s]
     properties found      insn_check.sv:177 at step 12
 s1_error: H11, H12
-    directed   found      11 of 337 runs, 1 tests (assertion 11)  [23 s]
+    directed   found      11 of 337 runs, 1 tests (assertion 11)  [31 s]
     random     found      seed 2; 5 of the 10 seeds from 1 (assertion 6)  [2 s]
-    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [967 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [741 s]
     properties found      p_bus_rec at step 9
 s1_older_flush: H12
-    directed   found      94 of 337 runs, 10 tests (assertion 94)  [28 s]
+    directed   found      94 of 337 runs, 10 tests (assertion 94)  [37 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, ill, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [613 s]
+    rvfi       found      bus_dmem, bus_dmem_fault, bus_dmem_io_order, bus_dmem_io_read, bus_dmem_io_read_fault, bus_dmem_io_write, bus_dmem_io_write_fault, bus_imem, bus_imem_fault, causal, csrc_any_mscratch, fault, hang, ill, insn_add, insn_addi, insn_and, insn_andi, insn_auipc, insn_beq, insn_bge, insn_bgeu, insn_blt, insn_bltu, insn_bne, insn_div, insn_divu, insn_jal, insn_jalr, insn_lb, insn_lbu, insn_lh, insn_lhu, insn_lui, insn_lw, insn_mul, insn_mulh, insn_mulhsu, insn_mulhu, insn_or, insn_ori, insn_rem, insn_remu, insn_sb, insn_sh, insn_sll, insn_slli, insn_slt, insn_slti, insn_sltiu, insn_sltu, insn_sra, insn_srai, insn_srl, insn_srli, insn_sub, insn_sw, insn_xor, insn_xori, liveness, pc_bwd, pc_fwd, reg, unique  [914 s]
     properties found      p_bus_rec at step 9
 csr_no_hold: H13, H17
-    directed   found      109 of 337 runs, 10 tests (assertion 109)  [24 s]
+    directed   found      109 of 337 runs, 10 tests (assertion 109)  [16 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       found      reg  [1065 s]
+    rvfi       found      reg  [909 s]
     properties found      p_irq_next at step 10
 csr_hold_short: H13, H17
-    directed   found      109 of 337 runs, 10 tests (assertion 109)  [26 s]
+    directed   found      109 of 337 runs, 10 tests (assertion 109)  [25 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       found      reg  [906 s]
+    rvfi       found      reg  [957 s]
     properties found      p_irq_next at step 14
 fence_i_plain: H14
-    directed   found      7 of 337 runs, 3 tests (lockstep 4, latency 2, cycle cost 1)  [27 s]
+    directed   found      7 of 337 runs, 3 tests (lockstep 4, latency 2, cycle cost 1)  [32 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 15, latency 3)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [813 s]
+    rvfi       NOT FOUND  not found by 69 checks  [1126 s]
     properties found      p_fencei at step 9
 trap_mpie: H15
-    directed   found      172 of 337 runs, 12 tests (lockstep 161, program 11)  [26 s]
-    random     found      seed 1; 8 of the 10 seeds from 1 (lockstep 14)  [2 s]
-    rvfi       NOT FOUND  not found by 69 checks  [1037 s]
+    directed   found      172 of 337 runs, 12 tests (lockstep 161, program 11)  [21 s]
+    random     found      seed 1; 8 of the 10 seeds from 1 (lockstep 14)  [1 s]
+    rvfi       NOT FOUND  not found by 69 checks  [921 s]
     properties found      p_n_mstatus at step 8
 irq_mepc: H16
-    directed   found      44 of 337 runs, 4 tests (lockstep 44)  [22 s]
+    directed   found      44 of 337 runs, 4 tests (lockstep 44)  [18 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [1002 s]
+    rvfi       NOT FOUND  not found by 69 checks  [825 s]
     properties found      p_irq_pc at step 16
 irq_executes: H16
-    directed   found      2 of 337 runs, 2 tests (latency 2)  [35 s]
-    random     found      seed 1; 9 of the 10 seeds from 1 (latency 15)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [1146 s]
+    directed   found      2 of 337 runs, 2 tests (latency 2)  [30 s]
+    random     found      seed 1; 9 of the 10 seeds from 1 (latency 15)  [2 s]
+    rvfi       NOT FOUND  not found by 69 checks  [1035 s]
     properties found      p_irq_next at step 16
 irq_cause_late: H16
-    directed   found      11 of 337 runs, 1 tests (lockstep 11)  [30 s]
+    directed   found      11 of 337 runs, 1 tests (lockstep 11)  [31 s]
     random     found      seed 1; 9 of the 10 seeds from 1 (lockstep 14)  [2 s]
-    rvfi       NOT FOUND  not found by 69 checks  [951 s]
+    rvfi       NOT FOUND  not found by 69 checks  [961 s]
     properties found      p_s_mcause at step 17
 redirect_wrong: H21
-    directed   found      72 of 337 runs, 12 tests (assertion 72)  [26 s]
+    directed   found      72 of 337 runs, 12 tests (assertion 72)  [31 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 16)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [976 s]
+    rvfi       NOT FOUND  not found by 69 checks  [1104 s]
     properties found      a_redirect_not_flush at step 8
 redirect_twice: H22
-    directed   found      208 of 337 runs, 27 tests (assertion 208)  [24 s]
+    directed   found      208 of 337 runs, 27 tests (assertion 208)  [28 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [954 s]
+    rvfi       NOT FOUND  not found by 69 checks  [983 s]
     properties found      a_redirect_once at step 8
 keep_discarded: H25, H26
-    directed   found      168 of 337 runs, 27 tests (assertion 168)  [24 s]
+    directed   found      168 of 337 runs, 27 tests (assertion 168)  [26 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
-    rvfi       found      bus_imem, bus_imem_fault  [637 s]
+    rvfi       found      bus_imem, bus_imem_fault  [777 s]
     properties found      p_nferr at step 11
 inst_on_trap: section 3.2
-    directed   found      205 of 337 runs, 15 tests (lockstep 194, bus checker 11)  [24 s]
+    directed   found      205 of 337 runs, 15 tests (lockstep 194, bus checker 11)  [27 s]
     random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
-    rvfi       NOT FOUND  not found by 69 checks  [810 s]
+    rvfi       NOT FOUND  not found by 69 checks  [1003 s]
     properties found      p_s_minstret at step 9
+btb_none: control, the RTL without a fault, with a branch target buffer
+    directed   NOT FOUND  not found  [32 s]
+    random     NOT FOUND  not found in 200 seeds  [31 s]
+    rvfi       NOT FOUND  not found by 69 checks  [6011 s]
+btb_no_undo: predictor.md section 4
+    directed   found      107 of 370 runs, 10 tests (lockstep 107)  [19 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      pc_fwd  [6397 s]
+    properties found      p_pc at step 9
+btb_any_target: predictor.md section 4
+    directed   found      11 of 370 runs, 1 tests (lockstep 11)  [36 s]
+    random     NOT FOUND  not found in 200 seeds  [43 s]
+    rvfi       found      pc_fwd  [7348 s]
+    properties found      p_pc at step 9
+btb_undo_where: predictor.md section 4
+    directed   found      107 of 370 runs, 10 tests (lockstep 107)  [25 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (lockstep 20)  [1 s]
+    rvfi       found      pc_fwd  [5183 s]
+    properties found      p_pc at step 11
+btb_jalr_guess: predictor.md section 4
+    directed   found      117 of 370 runs, 7 tests (lockstep 117)  [41 s]
+    random     NOT FOUND  not found in 200 seeds  [50 s]
+    rvfi       found      pc_fwd  [6666 s]
+    properties found      p_pc at step 9
+btb_low_bits: predictor.md section 4
+    directed   NOT FOUND  not found  [29 s]
+    random     NOT FOUND  not found in 200 seeds  [48 s]
+    rvfi       found      pc_fwd  [7953 s]
+    properties found      p_pc at step 9
+btb_two_jumps: predictor.md section 3
+    directed   found      192 of 370 runs, 30 tests (assertion 192)  [20 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault  [690 s]
+    properties found      p_ferr at step 10
+btb_jump_lost: predictor.md section 3
+    directed   found      21 of 370 runs, 15 tests (assertion 20, cycle cost 1)  [33 s]
+    random     found      seed 2; 8 of the 10 seeds from 1 (assertion 11)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault  [755 s]
+    properties found      p_insn at step 11
+btb_jump_early: predictor.md section 3
+    directed   found      107 of 370 runs, 17 tests (assertion 106, cycle cost 1)  [17 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault  [935 s]
+    properties found      p_insn at step 9
+btb_jump_stays: predictor.md section 3
+    directed   found      60 of 370 runs, 9 tests (assertion 60)  [22 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 17)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault, liveness  [913 s]
+    properties found      p_insn at step 12
+btb_follow_old: predictor.md section 3
+    directed   found      205 of 370 runs, 30 tests (assertion 205)  [24 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault, liveness  [804 s]
+    properties found      a_follow_kept at step 7
+btb_held_moves: predictor.md section 3
+    directed   found      61 of 370 runs, 22 tests (assertion 61)  [26 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 20)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault, liveness  [974 s]
+    properties found      a_push_addr at step 6
+btb_flag_lost: predictor.md section 3
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [27 s]
+    random     found      seed 3; 1 of the 10 seeds from 1 (lockstep 1)  [1 s]
+    rvfi       found      pc_fwd  [5118 s]
+    properties found      p_pc at step 11
+btb_disc_count: predictor.md section 3
+    directed   found      96 of 370 runs, 30 tests (assertion 96)  [23 s]
+    random     found      seed 1; 10 of the 10 seeds from 1 (assertion 19)  [1 s]
+    rvfi       found      bus_imem, bus_imem_fault  [931 s]
+    properties found      p_insn at step 13
+btb_undo_right: predictor.md section 4
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [34 s]
+    random     NOT FOUND  not found in 200 seeds  [31 s]
+    rvfi       NOT FOUND  not found by 69 checks  [965 s]
+    properties found      p_redirect at step 6
+btb_idle: predictor.md section 3
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [31 s]
+    random     NOT FOUND  not found in 200 seeds  [31 s]
+    rvfi       NOT FOUND  not found by 69 checks  [2019 s]
+    properties found      p_request at step 5
+btb_after_wait: predictor.md section 3
+    directed   NOT FOUND  not found  [35 s]
+    random     NOT FOUND  not found in 200 seeds  [51 s]
+    rvfi       NOT FOUND  not found by 69 checks  [7499 s]
+    properties found      p_follow at step 5
+btb_flag_early: predictor.md section 3
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [22 s]
+    random     NOT FOUND  not found in 200 seeds  [33 s]
+    rvfi       NOT FOUND  not found by 69 checks  [5376 s]
+    properties found      p_jumped at step 7
+btb_late_target: section 5.3, redirect rule 3
+    directed   NOT FOUND  not found  [27 s]
+    random     NOT FOUND  not found in 200 seeds  [31 s]
+    rvfi       NOT FOUND  not found by 69 checks  [5640 s]
+    properties found      p_target at step 6
+btb_wr_always: predictor.md section 2
+    directed   NOT FOUND  not found  [38 s]
+    random     NOT FOUND  not found in 200 seeds  [52 s]
+    rvfi       NOT FOUND  not found by 69 checks  [7842 s]
+    properties found      p_wr_once at step 7
+btb_wr_dropped: predictor.md section 2
+    directed   NOT FOUND  not found  [27 s]
+    random     NOT FOUND  not found in 200 seeds  [46 s]
+    rvfi       NOT FOUND  not found by 69 checks  [6618 s]
+    properties found      p_wr_once at step 7
+btb_wr_where: predictor.md section 2
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [37 s]
+    random     NOT FOUND  not found in 200 seeds  [42 s]
+    rvfi       NOT FOUND  not found by 69 checks  [7296 s]
+    properties found      p_wr_seq at step 6
+btb_wr_right: predictor.md section 2
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [28 s]
+    random     NOT FOUND  not found in 200 seeds  [34 s]
+    rvfi       NOT FOUND  not found by 69 checks  [6101 s]
+    properties found      p_wr_right at step 6
+btb_tag: predictor.md section 2
+    directed   found      4 of 370 runs, 4 tests (cycle cost 4)  [29 s]
+    random     NOT FOUND  not found in 200 seeds  [32 s]
+    rvfi       NOT FOUND  not found by 69 checks  [5987 s]
+    properties found      p_hit at step 3
+btb_far: predictor.md section 2
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [30 s]
+    random     NOT FOUND  not found in 200 seeds  [31 s]
+    rvfi       NOT FOUND  not found by 69 checks  [5706 s]
+    properties found      p_hit at step 3
+btb_strong: predictor.md section 2
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [30 s]
+    random     NOT FOUND  not found in 200 seeds  [51 s]
+    rvfi       NOT FOUND  not found by 69 checks  [7707 s]
+    properties found      p_hit at step 5
+btb_kept: predictor.md section 2
+    directed   found      1 of 370 runs, 1 tests (cycle cost 1)  [30 s]
+    random     NOT FOUND  not found in 200 seeds  [33 s]
+    rvfi       NOT FOUND  not found by 69 checks  [6225 s]
+    properties found      p_hit at step 4

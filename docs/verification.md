@@ -345,22 +345,31 @@ what looks at which kind of error: lockstep and the proofs at a wrong prediction
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on
 it, each on its own: the directed tests, the fixed-seed random programs, and all 69
-riscv-formal checks of FULL. The faults are small changes taken from the hazard table of spec section 5.10,
-such as swapped forwarding priority or a flush condition that misses one case. The project's own
-properties see the same faults in `scripts/props.sh --mutants`. The first entry of the table is a
-control: the RTL without a fault, on which every layer has to stay silent.
+riscv-formal checks of the configuration. 19 faults are small changes taken from the hazard table of spec section 5.10,
+such as swapped forwarding priority or a flush condition that misses one case. The other 26 are in the branch predictor ([predictor.md](predictor.md)), in a core with a
+buffer of 16 entries: 13 of them can change what a program does, and with the other 13 only time is lost. The project's own
+properties see the same faults in `scripts/props.sh --mutants`. Two more entries of the table are
+controls: the RTL without a fault, with and without a buffer, on which every layer has to stay silent.
 
-| Layer | Faults found, of 19 | Reports without a fault |
-|---|---|---|
-| Directed tests (337 runs) | 19 | 0 |
-| Random programs (seeds 1 to 200) | 19: 18 with the first seed, one with the second | 0 |
-| riscv-formal (69 checks) | 11 | 0 |
-| Own properties (`props.sh --mutants`) | 19 | 0 |
+| Layer | Core, of 19 | Predictor: wrong result possible, of 13 | Predictor: only time lost, of 13 | Reports on the two controls |
+|---|---|---|---|---|
+| Directed tests (337 runs, 370 with a buffer) | 19 | 12 | 9 | 0 |
+| Random programs (seeds 1 to 200) | 19: 18 with the first seed, one with the second | 10, all within three seeds | 0 | 0 |
+| riscv-formal (69 checks) | 11 | 13 | 0 | 0 |
+| Own properties (`props.sh --mutants`) | 19 | 13 | 13 | 0 |
 
 `results/faults.txt` says for each fault which tests and checks reported it. The random programs miss
-none, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
+none of the 19 in the core, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
 
-The eight faults that riscv-formal does not see are not a weakness of its solver, they are outside what it
+**Faults that only cost time** are invisible to every layer that asks whether results are right. The directed tests find nine of the 13, all through the exact cycle counts of `p01_predict`.
+The other four lose cycles in situations that this test does not have, for example in a redirect while two older requests still wait. Only the properties of group `guess`, which say what the
+fetch stage has to ask for in which cycle, find those.
+
+**Faults of the predictor that the programs miss.** For three of them a prediction and the truth have to disagree in a special way: a jump that goes somewhere else than last time (`btb_any_target`), a jump
+through a register (`btb_jalr_guess`), and two targets that agree in their low 14 bits (`btb_low_bits`). The random programs have none of these cases at the right moment, the directed tests have the first two. In the
+proofs the buffer may answer anything, so there all three are ordinary.
+
+The eight faults in the core that riscv-formal does not see are not a weakness of its solver, they are outside what it
 asks. Five are in the entry to traps and interrupts (`mepc`, `mcause` and `mstatus.MPIE` on entry, an
 instruction counted although it trapped, a store that executes although an interrupt took its place):
 riscv-formal compares instructions with their definition, and has no check for what an interrupt does.
