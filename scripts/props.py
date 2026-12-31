@@ -176,7 +176,7 @@ MUTANTS = {
     "answer_unasked": ("rvp_qspi_bridge", "d_rsp_valid_q <= d_done && d_req_valid_i;", "d_rsp_valid_q <= d_done || (i_done && d_req_valid_i);", "bridge"),
 }
 TIMEOUT = 900
-TIMEOUTS = {"scov": 3600, "live": 3600}   # a divide needs 42 cycles from reset
+TIMEOUTS = {"scov": 3600, "live": 10800}  # a divide needs 42 cycles from reset; live takes ten minutes, but on a busy machine it has been stopped after an hour, in its last step
 LISTENER = ("a_fl_frame", "a_fl_word", "a_ram_frame", "a_ram_word", "a_rdata_i", "a_rdata_d")     # formal/bridge/bridge_props.sv
 LISTENER_FAULTS = ("wrap_short", "write_length", "read_lane")
 MUTANT_DEPTH = 24
