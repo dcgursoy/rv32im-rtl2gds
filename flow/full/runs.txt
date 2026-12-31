@@ -178,6 +178,34 @@ predictor v3_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.5 --variant 1 --
 predictor v4_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45.5 --variant 2 --timing-only --with timing
 predictor v5_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44 --variant 4 --timing-only --with timing
 
+# The comparison that decides about the clock (docs/spec.md section 9.1): 14.5 ns, which none of them should meet, because at 16 ns most
+# of the layouts above meet the clock and the flow stops repairing. Eight members each, every one with files in another order and
+# other instance names: the five above come from two results of synthesis only. Fixed before the first of them was built.
+decide d1_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb0 --rtl 305aa65 --btb 0 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+decide d1_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb16 --rtl 305aa65 --btb 16 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+decide d1_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45 --variant 1 --timing-only --with timing
+decide d2_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44 --variant 4 --timing-only --with timing
+decide d3_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.5 --variant 5 --timing-only --with timing
+decide d4_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45.5 --variant 6 --timing-only --with timing
+decide d5_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.75 --variant 7 --timing-only --with timing
+decide d6_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 45.25 --variant 8 --timing-only --with timing
+decide d7_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 44.25 --variant 9 --timing-only --with timing
+decide d8_btb32 --rtl 305aa65 --btb 32 --period 14.5 --util 43.75 --variant 10 --timing-only --with timing
+
 # Full flow with the buffer, up to DRC and LVS, with the settings of the reported run
 signoff f_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --with timing
 candidates f_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --with timing
