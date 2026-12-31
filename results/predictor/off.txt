@@ -8,4 +8,5 @@ git tree of rtl/ now: 2a6b3deb20bc
   rvp_tiny_sys, FETCH_DEPTH 1   3506 pairs of nets, all proven equal
   rvp_tiny_sys, FETCH_DEPTH 2   3547 pairs of nets, all proven equal
 Yosys equiv_make and equiv_simple; no assumption about the environment and no depth limit; the numbers and kinds of registers are equal too.
-Check of the check: with one comparison changed in a copy of rvp_fetch the proof fails, and with one left out in the redirect of rvp_core too.
+Check of the check: the proof fails with one comparison changed in a copy of rvp_fetch, with one left out in the redirect of rvp_core,
+and with another reset value for the address of the first fetch.
