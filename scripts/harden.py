@@ -12,7 +12,9 @@
   harden.py compare LABEL=NAME,NAME... ... [--save FILE]
                                     results/full/clusters_<clock>ns.txt: noise clusters side by side, in the order
                                     of the changes, and which differences the ranges support; --save names another file
-  harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
+  harden.py depth LABEL=COMMIT[+N] ...
+                                    results/full/depth.txt: how deep the logic of each version is after synthesis, with a
+                                    target buffer of N entries if +N is given
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics, summary, paths, power and GDS of the reported run
   harden.py save NAME --to DIR      only its summary, paths and power, in another folder
@@ -626,6 +628,12 @@ def logic_cells(d):
     return sum("df" not in k for k in re.findall(r"^\s*sky130_fd_sc_hd__(\w+?)_\d+ ", synth, re.M))
 
 
+def over_capacitance(d):
+    """The pins that drive more capacitance than their cell may, at any corner."""
+    return {p for f in (d / "runs/run").glob("*-openroad-stapostpnr/*/checks.rpt")
+            for t in re.findall(r"^Pin +Limit +Cap +Slack\n(.*?)^=", f.read_text(), re.M | re.S) for p in re.findall(r"^(\S+) .*VIOLATED", t, re.M)}
+
+
 def compare(groups, save=None):
     """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
     keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
@@ -662,13 +670,21 @@ def compare(groups, save=None):
             out.append(row)
     if len(data) > 1:
         out += ["", "each member against the same member of the first row, the larger of the two (ns more)", f"  {'rtl':22s}{'median':>8s}{'lowest':>8s}{'highest':>8s}"]
+        order = lambda runs: [json.loads((WORK / r["name"] / "config.json").read_text())["VERILOG_FILES"] for r in runs]
         for label, runs, v in data[1:]:
+            if order(runs) != order(data[0][1]):      # another list of files: the same variant number stands for another order and other names
+                out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}no pairs: another list of source files, so a variant is another order of them")
+                continue
             more = [a - b for a, b in zip(v["headline"], data[0][2]["headline"])]
             out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{statistics.median(more):+8.2f}{min(more):+8.2f}{max(more):+8.2f}   slower in {sum(x > 0 for x in more)} of {len(more)}")
     out += ["", f"violations at this clock{'':8s}setup      slew  capacitance   (layouts that have them, most pins in one of them)"]
     for label, runs, _ in data:
         many = [[-min(0, min(x for x in r["setup"].values() if x is not None)) for r in runs], *([r["violations"][k] for r in runs] for k in ("max_slew", "max_cap"))]
         out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{sum(x > 0 for x in many[0]):6d} of {len(runs)}" + "".join(f"{sum(x > 0 for x in m):5d} ({max(m)})" for m in many[1:]))
+    for label, runs, _ in data:
+        if any(r["violations"]["max_cap"] for r in runs):
+            pins = collections.Counter(p for r in runs for p in over_capacitance(WORK / r["name"]))
+            out.append(f"  {label}: over the capacitance limit are " + ", ".join(f"{p} in {n}" for p, n in sorted(pins.items())))
     out += ["", "cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)"]
     out += [f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}" + "".join(f"{logic_cells(WORK / r['name']):7d}" for r in runs) for label, runs, _ in data]
     out += ["", "standard cell area with tap and antenna cells (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]

@@ -1453,8 +1453,8 @@ and the random stimulus on all three, run on `rvp_core`.
 **Parameter sweep.** A short regression (unit checks, the directed set and a short random
 run, seeds 1 to 20) covers legal parameter values outside the two configurations: `RV32E` = 0 with `EXT_M`
 = 0, `RV32E` = 1 with `EXT_M` = 1, `FETCH_DEPTH` 1 and 2 with the FULL parameters, and
-`RF_RESET` inverted in each configuration. With `BTB_ENTRIES` = 16 and 4 the core runs the same suites as FULL
-([predictor.md](predictor.md) section 8). Each parameter check of section 2 is also shown to
+`RF_RESET` inverted in each configuration. With `BTB_ENTRIES` = 16 the core runs the simulation suites of FULL
+except the architecture tests, with 4 the directed tests and the random programs ([predictor.md](predictor.md) section 8). Each parameter check of section 2 is also shown to
 stop elaboration, with one illegal value per parameter.
 
 **Applicability.** A test for a feature that section 3 declares absent is *not applicable*.
@@ -2299,8 +2299,8 @@ Makefile
 | `make test` | Runs every test: tool self-test, lint, unit, directed, architecture, random with the fixed seeds, formal, the structural path check, the self-test of the FPGA system in simulation, FreeRTOS, and gate-level if a netlist exists |
 | `make quick` | The subset of `make test` that finishes in a few minutes |
 | `make freertos` | Runs FreeRTOS on FULL and regenerates `results/freertos/` (`docs/freertos.md`) |
-| `make fpga` | Regenerates `results/fpga/`; needs Vivado (`fpga/README.md`) |
-| `make reproduce` | Regenerates every number in `results/` except those that need Vivado (`results/fpga/` and `results/cache/fpga.txt`), and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |
+| `make fpga` | Regenerates `results/fpga/` and `results/predictor/arty*.txt`; needs Vivado (`fpga/README.md`) |
+| `make reproduce` | Regenerates every number in `results/` except those that need Vivado (`results/fpga/`, `results/predictor/arty*.txt` and `results/cache/fpga.txt`), and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |
 
 Build output, formal work directories and place-and-route runs are written outside the
 repository (`scripts/paths.sh`), because the repository sits on a synchronised Windows folder.

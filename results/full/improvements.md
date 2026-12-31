@@ -140,8 +140,8 @@ scatter. The mapper knows neither the wires nor the time at which a pin arrives.
 - **Synthesis is not part of the scatter, and it should be.** The variants of each version gave the same netlist but for names: the same depth (`depth.txt`) and the same number of cells
   (`clusters_*.txt`). The mapper does react to the RTL in ways that have nothing to do with the intention of a change, and the clusters count that as an effect of
   the change. How large it can be showed later, with the RTL that can have a branch target buffer: eight orders of its source files give two
-  netlists of the same function, one with 5.31 ns of logic on its deepest path and one with 6.65 ns, and layouts of the second need about 2.5 ns more (`docs/predictor.md` section 9).
-  So "ranges apart" says less here than it seems to. The gain of M is larger than that at 17 and at 16 ns (3.9 and 2.8 ns), and the logic went from 42 levels to 31. Steps of a few percent, those of F and I among them, could be such luck.
+  netlists of the same function, one with 5.31 ns of logic on its deepest path and one with 6.65 ns, and layouts of the second need about 2.7 ns more (`docs/predictor.md` section 9).
+  So "ranges apart" says less here than it seems to. The gain of M is larger than that at 17 ns (3.9 ns) and only just at 16 ns (2.8 ns), and the logic went from 42 levels to 31. Steps of a few percent, those of F and I among them, could be such luck.
 
 ## Changes that were not made
 

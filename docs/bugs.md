@@ -378,7 +378,7 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Symptom:** three points from the review of the design, before the RTL was reviewed. None is an error of the RTL.
   - `tb/irq_latency.sv` stops a correct core: an interrupt that becomes visible while a CSR instruction in EX is redirected, because IF had taken it for a jump, is handled after 6 cycles. The monitor demanded 5.
   - No proof and no test failed for a core that undoes every right prediction, or tells the buffer something wrong, or lets IF idle. Such a core computes the right results, only later.
-  - The real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, so in them a wrong prediction was always a branch that is not taken this time.
+  - Apart from a branch that is not taken this time, the real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, so in them every wrong prediction was of the first kind.
 - **Root cause:** the monitor treated "EX redirects" and "taken transfer" as the same thing, which they were until now. The properties were about what instructions do, and a prediction does nothing.
 - **Fix:** the CSR instruction keeps its row in the monitor. The group `guess` of `formal/props/core_props.sv` states when EX redirects, what the buffer hears and when IF asks. In the configuration `btbx`
   `tb/btb_random.sv` takes the place of the buffer and answers at random, so ordinary programs meet every kind of wrong prediction.
@@ -390,7 +390,7 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Symptom:** none in a run. The review of the predictor's RTL planted a fault in a copy: the mark "IF went on at a predicted address behind this instruction"
   also stood at the instruction ahead of the jump. EX then undoes a right path, two cycles each time, 3 % of the cycles over eight programs. Every group of
   properties passed, and so did the directed and random programs. The review's second fault, a request that comes a cycle late after a redirect, passed the proofs as well.
-- **Root cause:** group `guess` says that EX redirects exactly when IF went somewhere else than the instruction. What it took for the place where IF had gone was
+- **Root cause:** group `guess` says when EX redirects, and that depends on where IF had gone. What it took for the place where IF had gone was
   the mark itself, checked in one direction only. And its statements about requests left out the cycle of a redirect, which the documents did not mention.
 - **Fix:** the group keeps its own mark for each instruction, made from the requests on the bus and the answers of the buffer, and compares. Two more statements
   demand the request for the new address in the very cycle of a redirect or flush (commit `bb477d4`). They hold for the core as it is.

@@ -37,7 +37,7 @@ A file names the RTL it belongs to, or a file next to it does.
 | TINY, clock and power | 25 MHz; 3.4 mW at the typical corner, estimated without activity | [`tiny/`](results/tiny) |
 | FreeRTOS V11.3.3, simulated | runs on the unchanged core: 24 of its standard test modules at once and a kernel test of this project, in lockstep with Spike; a task switch takes 231 cycles | [`freertos/`](results/freertos) |
 | CoreMark with memory 20 cycles away, simulated | 2.38 per MHz with tuned options and two 4 KiB caches and an AXI4 port around the unchanged core, 7.4 times faster than without them | [`cache/speed.txt`](results/cache/speed.txt) |
-| CoreMark with the optional branch target buffer of 16 entries, simulated | 2.71 per MHz at `-O2`, 2.80 with tuned options, 1.14 and 1.12 times the scores without it. It costs 4 % of the clock and 12 % more cell area (medians of eight layouts), so 1.10 times the CoreMark per second is left | [`predictor/`](results/predictor) |
+| CoreMark with the optional branch target buffer of 16 entries, simulated | 2.71 per MHz at `-O2`, 2.80 with tuned options, 1.14 and 1.12 times the scores without it. The median clock of eight layouts is 4 % lower and the cells take 12 % more area, so 1.10 times the CoreMark per second is left at `-O2` and 1.08 times with tuned options | [`predictor/`](results/predictor) |
 | FULL on an Artix-7 (Arty A7-35T), not yet run on a board | 107.5 MHz after place and route, 3,497 LUTs, 2,182 flops, 32 block RAMs, with memory and serial port | [`fpga/`](results/fpga) |
 
 The benchmarks are simulated, where nothing else is said with a memory that answers in one cycle.
@@ -66,7 +66,7 @@ levels of logic. Two of the seven meet it; the plan had asked for three. [`impro
 - **Bounded.** 260 riscv-formal checks over four configurations, 69 of them on RV32IM and 69 on RV32IM with a branch target buffer, each with its depth.
 - **The checks themselves.** 91 faults put into the RTL are all found by the property group meant for them, by its own statements. 45 of them were also given to
   each other layer on its own: the directed tests find 40, the random programs 29,
-  riscv-formal 24. Of the 26 in the branch predictor 13 only cost time, and apart from the proofs only a test with exact cycle counts sees any of those, 9 of 13.
+  riscv-formal 24. Of the 26 in the branch predictor 13 only cost time. Of these three layers only the directed tests see any of those, 9 of 13, by exact cycle counts.
 - **An operating system.** FreeRTOS with its official port, both unmodified: 221.9 million instructions compared with Spike in ten runs with different tick lengths and memory timings, no difference.
   Of 33 faults put into the port, the core and the timer, the kernel test notices 23 on its own ([docs/freertos.md](docs/freertos.md)).
 - **Caches.** The bus rules, the coherence of code and data, and the values of loads and fetches are proven by induction for small caches; the default size is simulated in lockstep
@@ -132,8 +132,8 @@ These two also need Vivado 2025.2.1, which `setup.sh` does not install; it runs 
 bash scripts/setup.sh      # the tools, about an hour and 12 GB
 make quick                 # lint, unit, directed and random tests, properties
 make test                  # every test of the RTL, coverage, formal and a synthesis run; a few hours
-make reproduce             # every number under results/ but results/fpga/ and results/cache/fpga.txt; takes days on one machine because of the layouts
-make fpga                  # results/fpga/; needs Vivado (fpga/README.md) and takes about ten hours
+make reproduce             # every number under results/ but the three below that need Vivado; takes days on one machine because of the layouts
+make fpga                  # results/fpga/ and results/predictor/arty*.txt; needs Vivado (fpga/README.md) and takes about fifteen hours
 bash scripts/cache.sh fpga --save    # results/cache/fpga.txt; needs Vivado too
 ```
 

@@ -164,7 +164,7 @@ the device instead of compared (reads of `mcycle`, `mip` and the timer) is count
 the request becomes visible, and any other cycle fails the run. The directed set also has to show
 each row of the table in each configuration, unless the row cannot occur there: with one fetch
 entry decode is empty while the instruction ahead is in EX or MEM, so there is no load-use hold
-and no CSR instruction in EX or MEM; without M there is no multiply. 8,826 interrupts are
+and no CSR instruction in EX or MEM; without M there is no multiply. 11,273 interrupts are
 checked in the directed set.
 
 Configurations:
@@ -177,7 +177,7 @@ Configurations:
 | `full_rst` | FULL with `RF_RESET` 1 and `MUL_STEP` 32 | the same |
 | `tiny2_m` | `tiny2` with M and `MUL_STEP` 1 | the same |
 | `btbx` | `btb` with `tb/btb_random.sv` in place of the buffer: random answers, right and wrong, in every cycle | directed tests without the checks of cost and hazard rows, random programs, riscv-tests |
-| `btb`, `btb4` | FULL with a branch target buffer of 16 entries, and of 4, in which entries are replaced all the time ([predictor.md](predictor.md)) | directed tests; random programs, `btb` also on `rvp_core`; `btb` alone: riscv-tests, compiled programs, and the checks of section 5.4 |
+| `btb`, `btb4` | FULL with a branch target buffer of 16 entries, and of 4, in which entries are replaced all the time ([predictor.md](predictor.md)) | directed tests; random programs, `btb` also on `rvp_core`; `btb` alone: riscv-tests, compiled programs, and `xsim`, `pins` and `midreset` of section 5.4 |
 
 ### 5.1 Directed tests
 
@@ -337,7 +337,8 @@ that document says what runs and what each checker looks at. `make cache-quick` 
 
 ### 5.9 Branch prediction
 
-The branch target buffer ([predictor.md](predictor.md)) is a parameter of the core, so everything in this section runs on `btb` as well. Section 8 of that document says
+The branch target buffer ([predictor.md](predictor.md)) is a parameter of the core. `btb` runs the directed tests, the random programs, riscv-tests, the compiled programs and, of section 5.4, `xsim`, `pins` and `midreset`; `btb4` runs the directed tests and the
+random programs. The architecture tests, `inject` and FreeRTOS have run without the buffer only, and TINY cannot have one. Section 8 of that document says
 what looks at which kind of error: lockstep and the proofs at a wrong prediction that is not undone, exact cycle counts and the property group `guess` at predictions that are only useless.
 `make predictor` runs what is specific to it.
 
@@ -362,8 +363,8 @@ controls: the RTL without a fault, with and without a buffer, on which every lay
 none of the 19 in the core, so the second generator that spec section 8.8 keeps in reserve (riscv-dv) is not needed.
 
 **Faults that only cost time** are invisible to every layer that asks whether results are right. The directed tests find nine of the 13, all through the exact cycle counts of `p01_predict`.
-The other four lose cycles in situations that this test does not have, for example in a redirect while two older requests still wait. Only the properties of group `guess`, which say what the
-fetch stage has to ask for in which cycle, find those.
+The other four lose cycles in situations that this test does not have, for example in a redirect while two older requests still wait. Of the layers in the table only the properties of group `guess` find those: they say what the
+fetch stage has to ask for in which cycle and what the buffer has to be told. The unit tests are not one of these layers.
 
 **Faults of the predictor that the programs miss.** For three of them a prediction and the truth have to disagree in a special way: a jump that finds the entry of another one
 (`btb_any_target`), a jump through a register that is repeated (`btb_jalr_guess`), and two addresses that agree in their low 14 bits (`btb_low_bits`). The 200 random programs do not hit any of these, the directed tests hit the first two. In the

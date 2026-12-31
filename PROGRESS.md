@@ -18,7 +18,7 @@ This file is the hand-over note. Whoever continues the work should find here wha
 | After the end: the FPGA system | **Built and simulated, not run on a board** (there is none yet). 107.5 MHz on the Arty A7-35T; self-test, 13 seeded faults, CoreMark over the serial line, and the routed netlist with its delays. Next with a board: "On a board" in `fpga/README.md`. | `fpga/README.md`, `results/fpga/` |
 | After the end: FreeRTOS | **Done, in simulation.** V11.3.3 with its official port on the unchanged `rvp_full_top`: a kernel test of the project and 24 standard test modules in lockstep with Spike, 33 seeded faults, and the kernel test on the FPGA system at 107.5 MHz. | `docs/freertos.md`, `results/freertos/` |
 | After the end: caches | **Done, in simulation and as an FPGA build out of context.** Two caches and one AXI4 port around the unchanged core, proven by induction in four small shapes, 100 seeded faults in simulation and 27 in the proofs, CoreMark 7.4 times faster than without them when memory is 20 cycles away, 102.5 MHz on the Artix-7 (timing analysis). Not part of a layout or of the FPGA system. | `docs/cache.md`, `results/cache/` |
-| After the end: branch prediction | **Done, in simulation, with layouts and FPGA builds for clock and area.** An optional branch target buffer (`BTB_ENTRIES`, off by default). With 16 entries CoreMark at `-O2` needs 12 % fewer cycles, 2.71 per MHz. The median clock of eight layouts is 3.7 % lower and the cells take 12 % more area, so CoreMark per second gains 10 % and Dhrystone loses 2 to 3 %. One complete layout is clean at 62.5 MHz. With the option off the core is proven to have the function of the one from before, so the older results still count. All proofs and tests were recorded again; 26 more seeded faults. | `docs/predictor.md`, `results/predictor/` |
+| After the end: branch prediction | **Done, in simulation, with layouts and FPGA builds for clock and area.** An optional branch target buffer (`BTB_ENTRIES`, off by default). With 16 entries CoreMark at `-O2` needs 12 % fewer cycles, 2.71 per MHz. The median clock of eight layouts is 3.7 % lower and the cells take 12 % more area, so CoreMark per second gains 10 % and Dhrystone loses 2 to 3 %. One complete layout is clean at 62.5 MHz. With the option off the core is proven to have the function of the one from before, so the older results still count. All proofs, and the simulations, coverage and seeded faults of the core, were recorded again; FreeRTOS, the FPGA system and the simulated faults of the caches were not. The result files therefore hold more than rows M4 and M5 say: 260 riscv-formal checks in four configurations instead of 191 in three, and 26 more seeded faults (91 for the properties, 45 for each layer on its own). | `docs/predictor.md`, `results/predictor/` |
 | M8 Write-up | **Done.** README, this file, and the documents under `docs/`, with their numbers taken from the result files and checked by a separate reader. The three resume bullets were handed to the owner. | `README.md`, `docs/interview.md` |
 
 **The project is finished (2026-12-27): every milestone of spec section 12 is done, with one exit criterion of M6 not met as it is worded** (two
@@ -194,8 +194,8 @@ random programs through the models without finding an architectural error. What 
 3. Every milestone is done, except for the criterion of M6 named above. Ideas for more are in `docs/interview.md`, questions 19 and 20, and in `results/full/improvements.md`
    ("Changes that were not made"). A change to `rtl/` makes every result file that names the old tree id out of date.
 4. `make test` takes a few hours. `make reproduce` also builds every comparison layout and takes days on one machine;
-   the workflow `batch.yml` spreads the layouts over hosted runners. `make fpga` makes `results/fpga/` again; it is not part of `make reproduce`, needs Vivado and
-   takes about ten hours.
+   the workflow `batch.yml` spreads the layouts over hosted runners. `make fpga` makes `results/fpga/` and `results/predictor/arty*.txt` again; it is not part of `make reproduce`, needs Vivado and
+   takes about fifteen hours.
 5. Results in `results/`, except `results/fpga/` and `results/freertos/`, are made from a clean clone, so that no uncommitted file can be in them:
    `git clone . ~/work/rv32im-rtl2gds/clean`, then the scripts with `--save` and
    `RVP_WORK=~/work/rv32im-rtl2gds/cleanwork`, then the files are copied back.
@@ -206,7 +206,7 @@ random programs through the models without finding an architectural error. What 
 
 - Commit after each passing step. Keep this file current.
 - One command runs all tests (`make test`), one reproduces every reported number
-  (`make reproduce`), except those of the FPGA system (`make fpga`)
+  (`make reproduce`), except the FPGA builds (`make fpga`)
   and `results/cache/fpga.txt` (`scripts/cache.sh fpga --save`), which need Vivado.
 - Never weaken, skip or delete a failing test, and never waive a violation, to get a pass.
   Report it instead.

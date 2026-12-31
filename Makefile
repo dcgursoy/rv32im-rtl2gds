@@ -5,9 +5,9 @@
 #   make test        run every test that exists at the current milestone
 #   make quick       the part of `make test` that finishes in a few minutes
 #   make ci          the part of `make quick` that a hosted runner does on every push
-#   make reproduce   regenerate every number under results/ (days, because of `make layouts`),
-#                    except results/fpga/ and results/cache/fpga.txt, which need Vivado: `make fpga`,
-#                    `bash scripts/cache.sh fpga --save`
+#   make reproduce   regenerate every number under results/ (days, because of `make layouts`), except
+#                    results/fpga/, results/predictor/arty*.txt and results/cache/fpga.txt, which need Vivado:
+#                    `make fpga` for the first two, `bash scripts/cache.sh fpga --save` for the third
 #
 # Each milestone adds its tests to `test` and its numbers to `reproduce`; nothing is ever
 # removed from them. PROGRESS.md says what exists.
@@ -168,7 +168,7 @@ cache-bench:
 
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
 # routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
-# them for that simulation. Also the builds with a target buffer (results/predictor/), which take about three hours more.
+# them for that simulation. Also the 15 builds for the target buffer (results/predictor/arty*.txt), which take about five hours more.
 fpga:
 	bash scripts/fpga.sh all --save
 	bash scripts/predictor.sh speed --save
@@ -209,7 +209,8 @@ predictor:
 coverage:
 	bash scripts/coverage.sh --save
 
-# Seeded faults against each layer on its own (docs/verification.md section 6). An hour or more.
+# Seeded faults against each layer on its own (docs/verification.md section 6). About 40 hours one after the other, most of it
+# riscv-formal on the faults of the predictor; scripts/faults.sh --only FAULT --part FILE runs one, and --join puts them together.
 # Writes results/faults.txt.
 faults:
 	bash scripts/faults.sh --save

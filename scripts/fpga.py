@@ -14,7 +14,7 @@
                                     and the file is results/predictor/BOARD_btbN.txt
   fpga.py final BOARD F [--save]    both programs at one clock, and the routed self-test netlist simulated with
                                     its delays; --save copies reports and bitstream to results/fpga/BOARD/
-  fpga.py all [--save]              every result in results/fpga/
+  fpga.py all [--save]              every result in results/fpga/, and the sweeps for the target buffer, results/predictor/BOARD_btbN.txt
 
 Vivado is not among the tools that scripts/setup.sh installs. VIVADO names its program, by default the
 Windows one of the version in fpga/README.md, called from WSL. Run through scripts/fpga.sh.

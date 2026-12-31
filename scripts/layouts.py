@@ -73,7 +73,8 @@ def main():
             if not sizes:
                 continue
             members = {n.split("_")[0] for n in sizes["btb0"]}
-            sizes["J"] = [name for g, name, _ in todo if group == "predictor" and g == "clusters16" and name.endswith("_J") and name.split("_")[0] in members]
+            sizes["J"] = sizes.pop("J", []) + [name for g, name, _ in todo if group == "predictor" and g == "clusters16"      # last, with its member from the group itself
+                                               and name.endswith("_J") and name.split("_")[0] in members]
             clusters = [f"{ {'J': 'earlier', 'btb0': 'none'}.get(n, n)}={','.join(sorted(names))}" for n, names in sizes.items() if names]
             subprocess.run([*harden, "compare", *clusters, "--save", REPO / f"results/predictor/layouts_{clock}.txt"], check=True)
             subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save", REPO / f"results/predictor/groups_{clock}.txt"], check=True)

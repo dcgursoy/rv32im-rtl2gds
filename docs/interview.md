@@ -1,6 +1,6 @@
 # Interview notes
 
-The main design tradeoffs, then twenty-three questions a reviewer is likely to ask, with short answers and
+The main design tradeoffs, then twenty-four questions a reviewer is likely to ask, with short answers and
 the place where the detail or the evidence is. Section numbers without a file name are those of
 [spec.md](spec.md). Every number comes from `results/` or from the document named next to it.
 
@@ -260,7 +260,7 @@ adder fed from the instruction word, which took back the loss of the change befo
 asked for three that count, so that goal was missed (`results/full/improvements.md`).
 
 I trust that rule less than I did. All five layouts of a version had come from the same result of synthesis, so its luck was not in the scatter. Later work showed that another order of the source files
-can cost 2.5 ns with the same function (question 24). The multiplier's gain is larger than that. The others are not.
+can cost 2.7 ns with the same function ([predictor.md](predictor.md) section 9). The multiplier's gain is larger than that, at 16 ns only just. The others are not.
 
 ### 17. Your first layout had thousands of slew violations that the flow did not see. What happened?
 
@@ -381,13 +381,13 @@ different predictors ([predictor.md](predictor.md)). Without a predictor the mod
 - **Why this one.** A decision in decode still loses a cycle for each taken branch. The table loses none, so with 16 entries it beats 256 two-bit counters in decode, 1.142 against 1.083 times on CoreMark. Tags of 8 bits and targets of 12 are enough,
   because the table is only a hint: a wrong one costs time and never a wrong result.
 - **What it brings.** CoreMark at `-O2` needs 12 % fewer cycles, 2.71 per MHz instead of 2.37. But the clock pays for part of it. I compared eight layouts with the table and eight
-  without: the median clock is 3.7 % lower, so CoreMark per second gains 10 %, for 12 % more cell area. Dhrystone gets 2 to 3 % slower. My first comparison had shown no clear loss. It was made at a clock that most layouts
+  without: the median clock is 3.7 % lower, so CoreMark per second gains 10 % at `-O2` and 8 % with tuned options, for 12 % more cell area. The ranges overlap, and part of such a difference is the luck of synthesis, but I count it as a cost. Dhrystone gets 2 to 3 % slower. My first comparison had shown no clear loss. It was made at a clock that most layouts
   met anyway, a review pointed that out, and I repeated it at one that they miss.
 - **What it does not.** Returns and calls through a register are not predicted. Most of Dhrystone's jumps are of that kind, and it gains 1 to 2 %.
-- **How it is verified.** A wrong guess that is not undone changes results, and lockstep and the proofs see that. For the proofs the table is replaced by one that may answer anything, so they hold for every size and content.
+- **How it is verified.** A wrong guess that is not undone changes results. Lockstep sees that if a program meets the case, and the proofs cover every case. For the proofs the table is replaced by one that may answer anything, so they hold for every size and content.
   A table that is merely useless changes nothing but time. So a directed test compares 61 calls with their exact cost, a model next to the core explains every gap between two instructions of 20 program runs, and a group of properties states what the table is told.
-- **What the reviews found.** Nothing wrong in the RTL. But my latency monitor raised a false alarm, and there were faults that cost 3 % of the cycles and passed every proof and every program: the properties had believed the core's own note of
-  where fetch had gone. Now they read it from the bus ([bugs.md](bugs.md), entries 27 and 28).
+- **What the reviews found.** Nothing wrong in the RTL. But my latency monitor raised a false alarm, and there was a fault that cost 3 % of the cycles and passed every proof and the directed and random programs: the properties had believed the core's own note of
+  where fetch had gone. A unit test and the cycle model did see it. Now they read it from the bus ([bugs.md](bugs.md), entries 27 and 28).
 - **Is the old core still the old core?** The size is a parameter, and with 0 the circuit is proven to have the same function as the one from before, net by net. So the layout and everything measured on it still count. Synthesis gives other gates for the changed text
   all the same, so the cost of the table is measured against new layouts without it.
 
@@ -405,7 +405,7 @@ different predictors ([predictor.md](predictor.md)). Without a predictor the mod
 | Caches, 4 KiB each, simulated | CoreMark at a latency of 20: 2.38 per MHz with tuned options (2.51 without caches on a one-cycle memory), 7.4 times faster than without; 0.98 times with one-cycle memory. 102.5 MHz on the Artix-7, out of context |
 | FreeRTOS V11.3.3, simulated | task switch 231 cycles, tick to the woken task 415 to 423, both with a one-cycle memory; 221.9 million instructions in lockstep |
 | TINY | 25 MHz with 21.3 ns of slack at the slowest corner, 1,548 flops, 66 % of twelve tiles |
-| Branch target buffer, 16 entries, simulated | CoreMark 2.71 and 2.80 per MHz, CPI 1.277 and 1.265; Dhrystone 1.23 and 1.24 DMIPS/MHz; 352 bits. Clock 3.7 % lower and cell area 12 % larger at the median of eight layouts, so 1.10 times the CoreMark per second. One complete layout, clean at 62.5 MHz, 17.6 mW |
+| Branch target buffer, 16 entries, simulated | CoreMark 2.71 and 2.80 per MHz, CPI 1.277 and 1.265; Dhrystone 1.23 and 1.24 DMIPS/MHz; 352 bits. Clock 3.7 % lower and cell area 12 % larger at the median of eight layouts, so 1.10 times the CoreMark per second at `-O2` and 1.08 times with tuned options. One complete layout, clean at 62.5 MHz, 17.6 mW |
 | Lockstep with Spike | 51 million instructions over all configurations, FreeRTOS not counted; no difference left |
 | riscv-formal | 260 bounded checks over four configurations, 69 of them on RV32IM and 69 on RV32IM with a branch target buffer, all pass |
 | Seeded faults | 91 for the properties, all found; 45 of them for each other layer on its own, none missed by all |
