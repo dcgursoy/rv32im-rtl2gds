@@ -1,0 +1,16 @@
+# Written by scripts/bench.py. FULL (rvp_full_top) with a branch target buffer of 16 entries in Verilator with one-cycle memories.
+# Simulated, core only, not measured on silicon; the CoreMark figure is not certified by EEMBC.
+# Compiler: riscv-none-elf-gcc (xPack GNU RISC-V Embedded GCC x86_64) 15.2.0
+# git tree of rtl/: 2a6b3deb20bc
+CoreMark 1.0, 40 iterations, 2000 bytes, -O2
+  14786251 cycles, 369656 per iteration: 2.71 CoreMark/MHz
+  checksums right, validated by the benchmark itself, same as Spike in lockstep
+CoreMark 1.0, 40 iterations, 2000 bytes, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series
+  14267199 cycles, 356680 per iteration: 2.80 CoreMark/MHz
+  checksums right, validated by the benchmark itself, same as Spike in lockstep
+Dhrystone 2.1, 20000 runs, -O2 -fno-inline, string functions of newlib 4.5.0
+  462.0 cycles per run: 1.23 DMIPS/MHz
+  final values right, same as Spike in lockstep
+Dhrystone 2.1, 20000 runs, -O3 -funroll-loops -fno-tree-loop-distribute-patterns -mtune=sifive-3-series -fno-inline, string functions of newlib 4.5.0
+  459.0 cycles per run: 1.24 DMIPS/MHz
+  final values right, same as Spike in lockstep

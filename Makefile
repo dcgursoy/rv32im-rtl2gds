@@ -195,6 +195,7 @@ bench:
 predictor:
 	bash scripts/predictor.sh choice --save
 	bash scripts/predictor.sh cycles --save
+	bash scripts/bench.sh score --btb --save
 	bash scripts/btb_off.sh --save
 	bash scripts/cache.sh predictor --save
 	bash scripts/cache.sh random --btb 16 --seeds 1:21

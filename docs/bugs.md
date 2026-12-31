@@ -384,3 +384,25 @@ are recorded in the changelog at the end of `docs/spec.md`.
   `tb/btb_random.sv` takes the place of the buffer and answers at random, so ordinary programs meet every kind of wrong prediction.
 - **Caught by:** `p03_predict_irq` fails with the old monitor and passes with the new one. Seven of the planted faults cost only time, and `guess` finds them.
 - **Recorded results:** not affected. The monitor was too strict and never too lenient, and nothing with a buffer had been recorded.
+
+## 28. A property asked the core where it had gone (2026-12-30, branch prediction)
+
+- **Symptom:** none in a run. The review of the predictor's RTL planted a fault in a copy: the mark "IF went on at a predicted address behind this instruction"
+  also stood at the instruction ahead of the jump. EX then undoes a right path, two cycles each time, 3 % of the cycles over eight programs. Every group of
+  properties passed, and so did the directed and random programs. The review's second fault, a request that comes a cycle late after a redirect, passed the proofs as well.
+- **Root cause:** group `guess` says that EX redirects exactly when IF went somewhere else than the instruction. What it took for the place where IF had gone was
+  the mark itself, checked in one direction only. And its statements about requests left out the cycle of a redirect, which the documents did not mention.
+- **Fix:** the group keeps its own mark for each instruction, made from the requests on the bus and the answers of the buffer, and compares. Two more statements
+  demand the request for the new address in the very cycle of a redirect or flush (commit `bb477d4`). They hold for the core as it is.
+- **Caught by:** both faults are now planted for this group (`btb_flag_early` and `btb_late_target`), and it finds them. `p01_predict` finds the first one too, with a jump
+  behind an instruction that waits in ID.
+- **Why it escaped:** the faults planted before were all of the kind the author had thought of when writing the statements. The unit test of the fetch stage and the model behind
+  `scripts/predictor.py cycles` did find the first fault, so the RTL was not open, but the documents claimed the proof.
+
+## 29. Four counterexamples were not recognised (2026-12-30, branch prediction)
+
+- **Symptom:** `props.sh --mutants` on a hosted runner: "89 runs, 85 as required". Four faults in the buffer had the verdict FAIL, as they should, but "none" in place of the statement that failed.
+- **Root cause:** the script takes the name of the statement from the log. These statements are in a generate loop, and the log writes its name with a space in it, which the pattern did not allow.
+- **Fix:** the pattern allows it (commit `bb477d4`).
+- **Caught by:** the complete run, which counts a fault only with the name of the statement; the review reported it at the same time.
+- **Why it escaped:** the faults had been tried in groups before, and the verdict FAIL was read, not the last line.
