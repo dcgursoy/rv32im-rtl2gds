@@ -130,7 +130,7 @@ These two also need Vivado 2025.2.1, which `setup.sh` does not install; it runs 
 
 ```sh
 bash scripts/setup.sh      # the tools, about an hour and 12 GB
-make quick                 # lint, unit, directed and random tests, properties
+make quick                 # lint, unit, directed and random tests, properties; up to an hour and a half
 make test                  # every test of the RTL, coverage, formal and a synthesis run; a few hours
 make reproduce             # every number under results/ but the three below that need Vivado; takes days on one machine because of the layouts
 make fpga                  # results/fpga/ and results/predictor/arty*.txt; needs Vivado (fpga/README.md) and takes about fifteen hours

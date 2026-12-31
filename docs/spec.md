@@ -2297,7 +2297,7 @@ Makefile
 |---|---|
 | `scripts/setup.sh` | Rebuilds the tool environment from the versions pinned in `scripts/versions.env` |
 | `make test` | Runs every test: tool self-test, lint, unit, directed, architecture, random with the fixed seeds, formal, the structural path check, the self-test of the FPGA system in simulation, FreeRTOS, and gate-level if a netlist exists |
-| `make quick` | The subset of `make test` that finishes in a few minutes |
+| `make quick` | The subset of `make test` without the long runs: about an hour and a half on a busy laptop with three jobs, two thirds of it for the proofs |
 | `make freertos` | Runs FreeRTOS on FULL and regenerates `results/freertos/` (`docs/freertos.md`) |
 | `make fpga` | Regenerates `results/fpga/` and `results/predictor/arty*.txt`; needs Vivado (`fpga/README.md`) |
 | `make reproduce` | Regenerates every number in `results/` except those that need Vivado (`results/fpga/`, `results/predictor/arty*.txt` and `results/cache/fpga.txt`), and fails if a regenerated number differs from the recorded one beyond a stated tolerance. A cached mode reuses place-and-route runs whose RTL commit, configuration hash and tool pins are unchanged; the full mode reruns them, and its duration is documented |

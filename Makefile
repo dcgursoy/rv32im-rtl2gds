@@ -3,7 +3,7 @@
 #   make setup       rebuild the tool environment from scripts/versions.env
 #   make env         print tool versions and compare them with the pins
 #   make test        run every test that exists at the current milestone
-#   make quick       the part of `make test` that finishes in a few minutes
+#   make quick       the part of `make test` without the long runs: half an hour of simulation, then the proofs, an hour with three jobs
 #   make ci          the part of `make quick` that a hosted runner does on every push
 #   make reproduce   regenerate every number under results/ (days, because of `make layouts`), except
 #                    results/fpga/, results/predictor/arty*.txt and results/cache/fpga.txt, which need Vivado:
