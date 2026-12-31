@@ -154,8 +154,13 @@ sweep6 u_p155_40 --rtl 1660fde --period 15.5 --util 40 --timing-only --with timi
 candidates f_p155 --rtl 1660fde --period 15.5 --util 45 --with timing --set GRT_DESIGN_REPAIR_MAX_SLEW_PCT=35
 final f_p16 --rtl 1660fde --period 16 --util 45 --with timing
 
-# The core with a branch target buffer of 8, 16 and 32 entries (docs/predictor.md) and without one, five members each at 16 ns.
-# With no buffer the circuit is the one of cluster J, so four of its layouts are used again.
+# The core with a branch target buffer of 0, 8, 16 and 32 entries (docs/predictor.md), five members each at 16 ns. Without a buffer the
+# circuit is proven to be the one of cluster J, but the mapper makes other gates of the other text, so both are built and compared.
+predictor v1_btb0 --rtl 305aa65 --btb 0 --period 16 --util 45 --variant 1 --timing-only --with timing
+predictor v6_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44.75 --variant 2 --timing-only --with timing
+predictor v3_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44.5 --variant 1 --timing-only --with timing
+predictor v4_btb0 --rtl 305aa65 --btb 0 --period 16 --util 45.5 --variant 2 --timing-only --with timing
+predictor v5_btb0 --rtl 305aa65 --btb 0 --period 16 --util 44 --variant 4 --timing-only --with timing
 predictor v6_J --rtl c38cf00 --period 16 --util 44.75 --variant 2 --timing-only --with timing
 predictor v1_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 1 --timing-only --with timing
 predictor v6_btb8 --rtl 305aa65 --btb 8 --period 16 --util 44.75 --variant 2 --timing-only --with timing

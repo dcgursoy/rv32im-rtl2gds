@@ -318,19 +318,19 @@ def speed():
     layouts = read("predictor/layouts.txt").split("period needed, the larger of the two")[1].split("\n\n")[0]
     median = {m[1]: 1000 / float(m[2]) for m in re.finditer(r"^  (\w+) \w{12} +([\d.]+)", layouts, re.M)}
     out.append("sky130, medians of five layouts asked for 16 ns")
+    row("  RTL from before the buffer", median["before"], median["none"], [1] * 7)
     row("  no buffer", median["none"], median["none"], [1] * 7)
     for name, clock in median.items():
-        if name != "none":
+        if name.startswith("btb"):
             row(f"  {name.removeprefix('btb')} entries", clock, median["none"], fewer[int(name.removeprefix("btb"))])
     board, highest = "arty_a7_35", r"highest of these clocks that meets timing: ([\d.]+) MHz"
-    none = float(re.search(highest, read(f"fpga/{board}.txt"))[1])
-    built = {n: results / f"predictor/{board}_btb{n}.txt" for n in SIZES}
-    if any(f.exists() for f in built.values()):
-        out.append("Artix-7 (Arty A7-35T), highest clock that meets timing")
-        row("  no buffer", none, none, [1] * 7)
-        for n, f in built.items():
-            if f.exists():
-                row(f"  {n} entries", float(re.search(highest, read(f"predictor/{f.name}"))[1]), none, fewer[n])
+    built = {n: results / f"predictor/{board}_btb{n}.txt" for n in (0, *SIZES)}
+    top = {n: float(re.search(highest, f.read_text(encoding="utf-8"))[1]) for n, f in built.items() if f.exists()}
+    if 0 in top:
+        out.append("Artix-7 (Arty A7-35T), highest clock tried that meets timing, one layout for each clock")
+        row("  RTL from before the buffer", float(re.search(highest, read(f"fpga/{board}.txt"))[1]), top[0], [1] * 7)
+        for n, clock in top.items():
+            row(f"  {n} entries" if n else "  no buffer", clock, top[0], fewer.get(n, [1] * 7))
     return "speed.txt", "programs per second with the buffer / without it: the ratio of the cycles times that of the clocks\n" + "\n".join(out) + "\n", 0
 
 

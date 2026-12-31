@@ -63,14 +63,14 @@ def main():
             subprocess.run([*harden, "compare", *clusters], check=True)
             subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save",
                             REPO / f"results/full/groups_{group.removeprefix('clusters')}ns.txt"], check=True)
-        sizes = {"J": []}                # the target buffer against the same core without one, the same members of each
+        sizes = {"J": []}                # the target buffer against the same core without one, and that against the RTL from before
         for g, name, _ in todo:
             if g == "predictor":
                 sizes.setdefault(name.split("_")[1], []).append(name)
         members = {n.split("_")[0] for n in sizes.get("btb16", [])}
         sizes["J"] += [name for g, name, _ in todo if g == "clusters16" and name.endswith("_J") and name.split("_")[0] in members]
         if len(sizes) > 1:
-            subprocess.run([*harden, "compare", *(f"{'none' if n == 'J' else n}={','.join(sorted(names))}" for n, names in sizes.items()),
+            subprocess.run([*harden, "compare", *(f"{ {'J': 'before', 'btb0': 'none'}.get(n, n)}={','.join(sorted(names))}" for n, names in sizes.items()),
                             "--save", REPO / "results/predictor/layouts.txt"], check=True)
         versions = {name.split("_")[1]: re.search(r"--rtl (\S+)", rest).group(1) for g, name, rest in todo if g.startswith("clusters")}
         subprocess.run([*harden, "depth", *(f"{rtl}={ref}" for rtl, ref in versions.items())], check=True)
