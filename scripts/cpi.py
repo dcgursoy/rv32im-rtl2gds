@@ -7,7 +7,8 @@ Runs CoreMark and Dhrystone on FULL with one-cycle memories, in lockstep with Sp
 log of retired instructions. Every gap between two commits inside the timed part is compared with
 the cost table of the specification: 1 cycle for the instruction, 2 behind a taken transfer, 1 for a
 load-use pair, 4 for a multiply, 34 for a divide, 3 behind a CSR instruction. A gap that the table
-does not explain is counted and is a failure, so the table is checked on every instruction.
+does not explain is counted and is a failure, so the table is checked on every instruction. The core has no branch target
+buffer here; with one, scripts/predictor.py does the same.
 """
 import argparse
 import collections

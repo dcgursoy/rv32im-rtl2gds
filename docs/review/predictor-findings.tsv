@@ -1,0 +1,49 @@
+review	id	severity given	verdict	place; document section	finding	resolution
+design: rules	P-1	major	confirmed	predictor.md 3	Nowhere is it said that fetch_pc becomes the predicted address + 4. Built literally, words run under a wrong PC.	Fixed in the text. The RTL did it right.
+design: rules	P-2	major	confirmed	cache.md 2, predictor.md 5	Code four words in front of a register with read side effects is no longer safe: a prediction can go anywhere in the 16 KiB block.	Fixed: the rule now promises no distance and asks for devices that answer fetches with an error.
+design: rules	P-3	minor	confirmed	predictor.md 4	A right prediction directly behind a right prediction loses a cycle; the text said none is lost.	Fixed; measured by p01_predict.
+design: rules	P-4	minor	confirmed	predictor.md 2	Transfers that can never be predicted right are entered and fetch a wild address each time.	Design changed: only targets in the block of A + 4 are entered.
+design: rules	P-5	minor	confirmed	predictor.md 3	'In that same cycle' can be read as a combinational path from ID to the request.	Reworded.
+design: rules	P-6	minor	confirmed	predictor.md 2, 3	What carriers, FENCE.I and MRET write, and the reset values, were left open.	Specified.
+design: rules	P-7	minor	confirmed	predictor.md 6	The interrupt latency table and the cost table of the specification change and were not named.	Added to section 6.
+design: choice	P-8	major	confirmed	predictor.md 1	'1024 entries and a return stack: about the limit' is not a limit.	Replaced by the exact limits: every branch and JAL right, and every transfer right.
+design: choice	P-9	major	confirmed	predictor.md 1	About half of the JALRs are calls with a fixed target, there because the benchmarks are linked without relaxation; that hides what 32 entries bring.	Runs with relaxation added as a column.
+design: choice	P-10	minor	confirmed	predictor.md 1	Better variants for the same storage were left out, first of all JAL redirected in ID on a miss.	Added to the table, with the reason why it is not built.
+design: choice	P-11	minor	confirmed	predictor.md 2	A target in another block costs two cycles whenever the branch is not taken.	The same change as for P-4.
+design: choice	P-12	minor	confirmed	predictor.md 1, 4	The cycle lost between two predicted jumps.	The same as P-3.
+design: choice	P-13	minor	confirmed	predictor.md 1	Two programs left out, the kind of mean not named, flops of the fetch stage not counted.	All 16 runs in the mean, the mean named, the 34 flops named.
+design: choice	P-14	minor	confirmed	predictor.md 10	How the gain falls with larger code was not said.	Section 10, with this reader's figures.
+design: effects and checks	P-15	major	confirmed	tb/irq_latency.sv	False alarm when an interrupt meets a CSR instruction that was taken for a jump.	Fixed. docs/bugs.md entry 27.
+design: effects and checks	P-16	major	confirmed	predictor.md 5	The rule for devices is one block too narrow.	The same as P-2, after R-1.
+design: effects and checks	P-17	major	confirmed	props, unit	Nothing looks at what the core writes into the buffer; two faults there passed every check.	Property group guess and its faults. docs/bugs.md entry 27.
+design: effects and checks	P-18	major	confirmed	predictor.md 6	The list of what changes in the specification was not complete.	Completed, again after R-3 and R-7.
+design: effects and checks	P-19	minor	confirmed	scripts/comb_paths.py	The number of flops without a reset is printed and compared with nothing.	Compared with the number that the parameters give.
+design: effects and checks	P-20	minor	confirmed	predictor.md 4	'Two cycles, whatever the instruction is' is wrong for instructions that wait anyway.	Fixed; measured by p01_predict.
+design: effects and checks	P-21	major	confirmed	docs	Results were quoted that were not recorded yet.	Recorded. scripts/docs_check.py finds names of result files that do not exist.
+design: effects and checks	P-22	minor	confirmed	tb/hazard_cover.sv	Row 7 of the hazard table would count a prediction that is undone.	Fixed.
+design: effects and checks	P-23	minor	confirmed	scripts/gls.py	The parameter of the netlist was not checked.	Checked.
+design: effects and checks	P-24	minor	confirmed	README, interview.md	Texts that say there is no predictor.	Changed.
+design: effects and checks	P-25	minor	confirmed	scripts/cpi.py	Does not know the buffer.	It runs only without one and says so; predictor.py cycles does this job with a buffer.
+design: effects and checks	P-26	minor	confirmed	scripts/sim.py midreset	The test of a reset in mid-run did not use the program that fills the buffer.	p01_predict added.
+design: effects and checks	P-27	major	confirmed	docs	Every recorded result names the RTL from before.	Proofs, simulation, coverage and faults recorded again; the rest rests on the proof of section 7.
+design: effects and checks	P-28	minor	confirmed	scripts/btb_off.sh	The proof covered three circuits, and its negative control only the fetch stage.	Seven circuits and three changed copies.
+design: effects and checks	P-29	minor	confirmed	scripts/tt_export.sh	The file list of TINY gets a file that it does not need.	Accepted: one list of files for both, and the module is not instantiated.
+design: effects and checks	P-30	minor	confirmed	props.py	26 faults proposed, and how to test: a buffer with free answers, time as a property, the buffer alone, programs that reach wrong predictions.	Done: formal/props/btb_oracle.sv, btb_props.sv, group guess, configuration btbx, 26 btb_ faults in props.py.
+RTL: fetch stage and buffer	R-1	major	confirmed	predictor.md 5	The fetch stage can reach three blocks behind the last instruction, not one. The second reader: with a load that faults even further.	The rule promises no distance any more.
+RTL: fetch stage and buffer	R-2	minor	confirmed	predictor.md 3	Two registers are described differently from what they are.	Text fixed.
+RTL: fetch stage and buffer	R-3	note	confirmed	predictor.md 6	The rule for a request of spec 5.3 changes too.	Added.
+RTL: execute stage and core	R-4	major	confirmed	predictor.md 5	The same as R-1, found with another program.	See R-1.
+RTL: execute stage and core	R-5	minor	confirmed	tb/irq_latency.sv	The same as P-15, on the copy from before the fix.	See P-15.
+RTL: execute stage and core	R-6	major	confirmed as minor	predictor.md 4	The cost of a wrong prediction behind a multiply depends on MUL_STEP.	Text fixed, and the model in predictor.py.
+RTL: execute stage and core	R-7	minor	confirmed	predictor.md 6	Four more statements of the specification read differently: redirects in 5.8 and the hazard table, flops without a reset, what a squashed instruction can do.	Added.
+RTL: execute stage and core	R-8	minor	confirmed	predictor.md 3	The same as R-2.	See R-2.
+RTL: proofs, tests and texts	R-9	major	confirmed	core_props.sv, guess	The group takes the core's own mark as the truth about where IF had gone. A fault that costs 3 % of the cycles passes ten groups and all programs.	Fixed: the mark is compared with one made from the bus. docs/bugs.md entry 28.
+RTL: proofs, tests and texts	R-10	major	confirmed	core_props.sv, guess	The request in the cycle of a redirect is not covered, and the documents do not say so.	Two statements added. docs/bugs.md entry 28.
+RTL: proofs, tests and texts	R-11	minor	confirmed	p01_predict	Does not measure every row of the cost table, and no jump behind an instruction that waits.	Cases added; the text names what is not measured.
+RTL: proofs, tests and texts	R-12	minor	confirmed	scripts/predictor.py	Accepts a lost cycle at every link of a chain of jumps.	At every second link at most; no recorded number changed.
+RTL: proofs, tests and texts	R-13	minor	confirmed, and worse	results/formal	Results quoted that were recorded without the buffer. The second reader: the script would not have counted four of the faults.	Recorded. docs/bugs.md entry 29.
+RTL: proofs, tests and texts	R-14	minor	confirmed	predictor.md 1	'What is left is mostly calls and returns' is true for Dhrystone only.	Fixed: a third.
+RTL: proofs, tests and texts	R-15	minor	confirmed	README	Says there is no branch prediction.	Changed.
+RTL: proofs, tests and texts	R-16	note	confirmed	choice.txt	The file names an RTL that already had the buffer.	The text says that it was made again.
+RTL: proofs, tests and texts	R-17	note	confirmed	scripts/btb_off.sh	One register has another name today and is no pair.	Comment fixed, and a changed reset value as a third copy.
+RTL: proofs, tests and texts	R-18	note	confirmed	predictor.md 1	The 34 flops of the fetch stage are not named.	Named.
