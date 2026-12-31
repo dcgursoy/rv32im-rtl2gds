@@ -9,7 +9,8 @@ backwards to the inputs, stopping at flops; the asynchronous reset ends at a flo
 is therefore not among the paths. The list has to be exactly the documented one. The flop types come
 from the same netlist: a latch fails the check. In the two designs with a reset pad, that pad may
 reach only the two flops of the synchroniser. A copy of the RTL with one forbidden path put in, and
-one with the pad in the wrong place, show that the check can fail. Run it through scripts/comb_paths.sh.
+one with the pad in the wrong place, show that the check can fail. The flops without a reset are counted: they have to be the register
+file of FULL and the entries of the target buffer (docs/predictor.md section 6). Run it through scripts/comb_paths.sh.
 """
 import argparse
 import collections
@@ -41,6 +42,7 @@ DESIGNS = {                           # name: (top module, parameters)
 }
 NONE = ("caches", "cached macro")                         # these have no path at all
 PAD = ("macro full", "cached macro")                      # rst_ni is a pad: everything else uses the synchronised reset
+NO_RESET = {"macro full": 31 * 32, "core full": 31 * 32, "core btb": 31 * 32 + 16 * 20, "core tiny1": 0, "core tiny2": 0}      # the rest is memory of the caches
 ALLOWED = {("dmem_rsp_valid_i", "dmem_req_valid_o"), ("dmem_rsp_err_i", "dmem_req_valid_o")}
 FAULTS = {                            # what is put in: (design, module, old text, new text)
     "request valid waits for ready": ("core tiny1", "rvp_fetch", "assign imem_req_valid_o = ", "assign imem_req_valid_o = imem_req_ready_i && "),
@@ -112,13 +114,13 @@ def main():
         for name, run in runs.items():
             paths, flops, on_reset = run.result()
             allowed = set() if name in NONE else ALLOWED
-            ok = paths == allowed and not any("LATCH" in f for f in flops) and (name not in PAD or on_reset == 2)
+            # Yosys names the value a flop is reset to, as in DFF_PN0; without a reset there is no digit.
+            no_reset = sum(n for f, n in flops.items() if not any(ch.isdigit() for ch in f))
+            ok = paths == allowed and not any("LATCH" in f for f in flops) and (name not in PAD or on_reset == 2) and no_reset == NO_RESET.get(name, no_reset)
             bad += not ok
             lines.append(f"{name}: {'as documented' if ok else 'NOT AS DOCUMENTED'}")
             lines += [f"  {i} -> {o}" + ("" if (i, o) in allowed else "   NOT ALLOWED") for i, o in sorted(paths)]
             lines += [f"  missing: {i} -> {o}" for i, o in sorted(allowed - paths)]
-            # Yosys names the value a flop is reset to, as in DFF_PN0; without a reset there is no digit.
-            no_reset = sum(n for f, n in flops.items() if not any(ch.isdigit() for ch in f))
             lines.append(f"  {sum(flops.values())} flops, {no_reset} of them without a reset, no latch" +
                          (f"; the reset pad goes to {on_reset} of them" if name in PAD else ""))
         first, second = (f.result() for f in faulty.values())

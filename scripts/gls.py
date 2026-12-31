@@ -74,7 +74,7 @@ def wrapper(netlist_text):
     pins = re.search(r"^module rvp_full_top\w*\s*\((.*?)\);", netlist_text, re.M | re.S).group(1)
     if sorted(names) != sorted(p.strip() for p in pins.split(",")):
         raise SystemExit(f"gls.py: the ports of the netlist are not those of the RTL: {pins}")
-    wanted = {"RV32E": "0", "EXT_M": "1", "FETCH_DEPTH": "3", "RF_RESET": "0", "RESET_PC": "32'h80000000"}
+    wanted = {"RV32E": "0", "EXT_M": "1", "FETCH_DEPTH": "3", "RF_RESET": "0", "BTB_ENTRIES": "0", "RESET_PC": "32'h80000000"}
     check = " || ".join(f"({k} != {v})" for k, v in wanted.items())
     return (f"module rvp_full_top #({params}) ({ports}\n);\n  if ({check}) begin : g_params\n"
             '    $error("the netlist has other parameters");\n  end\n  rvp_full_top_netlist u_netlist (\n'
