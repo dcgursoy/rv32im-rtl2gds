@@ -50,6 +50,7 @@ unit:
 # The RTL without a warning in every legal configuration.
 lint:
 	bash scripts/lint.sh
+	python3 scripts/docs_check.py
 
 # Combinational paths from inputs to outputs, taken from a netlist, are exactly the documented
 # ones (docs/spec.md sections 4.6 and 4.8). Writes results/synth/comb_paths.txt.
@@ -61,7 +62,7 @@ paths:
 sim:
 	bash scripts/sim.sh directed
 	bash scripts/sim.sh random --seeds 1:21
-	bash scripts/sim.sh random --configs btb btb4 --seeds 1:21
+	bash scripts/sim.sh random --configs btb btbx --seeds 1:21
 	bash scripts/sim.sh inject
 	bash scripts/sim.sh xsim
 	bash scripts/sim.sh pins

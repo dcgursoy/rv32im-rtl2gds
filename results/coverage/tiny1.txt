@@ -1,22 +1,22 @@
 # Written by scripts/coverage.py: directed tests in all memory modes, random seeds 1:41, riscv-tests (FULL).
-# git tree of rtl/: daa8cb2881b1
+# git tree of rtl/: 2a6b3deb20bc
 functional bins: 817 planned, 808 hit, 9 not hit
 file                                line              branch          expression              toggle
 rvp_alu.sv                       12 / 12               4 / 4               9 / 9           470 / 470
-rvp_core.sv                      54 / 54             42 / 42           180 / 182         3345 / 3434
+rvp_core.sv                      54 / 54             42 / 42           182 / 184         3467 / 3622
 rvp_csr.sv                       47 / 47             12 / 12             54 / 55         1622 / 1974
 rvp_decode.sv                    48 / 48             16 / 16             71 / 72           660 / 702
-rvp_fetch.sv                       6 / 7             29 / 30             55 / 55         1100 / 1104
+rvp_fetch.sv                       6 / 8             32 / 36             67 / 74         1162 / 1366
 rvp_full_top.sv                    1 / 1               6 / 6             23 / 23           504 / 508
 rvp_regfile.sv                     6 / 6             12 / 12             10 / 10           294 / 294
 rvp_rst_sync.sv                    1 / 1               2 / 2               2 / 2             10 / 10
 rvp_sync2.sv                       1 / 1               2 / 2               2 / 2             12 / 12
 rvp_timer.sv                     10 / 10             16 / 16               8 / 8           834 / 834
-total                          186 / 187           141 / 142           414 / 418         8851 / 9342
+total                          186 / 188           144 / 148           428 / 439         9035 / 9792
 bin holes, exclusive by construction: 9
 code holes, constant by design: 408
 code holes, exclusive by construction: 1
-code holes, parameter of this configuration: 88
+code holes, parameter of this configuration: 365
 
 Counts of the functional bins
 insn/lui                                     83399

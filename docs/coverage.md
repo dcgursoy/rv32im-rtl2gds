@@ -62,6 +62,9 @@ over in the meantime. Nine were real holes: no trap and no MRET had been taken f
 shared an entry with a jump. `p02_predict_traps` and more cases in `p01_predict` reach them. The last two asked for the impossible, a wrong prediction
 undone in the very cycle in which WB flushes or takes an interrupt. They became three bins about the cycles next to it. These tests found no bug either.
 
+In the three configurations without the buffer the logic that follows a prediction never moves: 277 points in each, 266 of them a bit that never rises or never falls. They are
+explained as a parameter of the configuration, and `btb` reaches all of them.
+
 Full coverage of the bins says that the situations occurred while the checkers were looking. It
 does not say that the checkers would notice a fault there; that question is asked by the seeded
 faults (`docs/verification.md`).
