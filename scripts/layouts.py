@@ -78,6 +78,10 @@ def main():
             subprocess.run([*harden, "compare", *clusters, "--save", REPO / f"results/predictor/layouts_{clock}.txt"], check=True)
             subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save", REPO / f"results/predictor/groups_{clock}.txt"], check=True)
         versions = {name.split("_")[1]: re.search(r"--rtl (\S+)", rest).group(1) for g, name, rest in todo if g.startswith("clusters")}
+        for g, name, rest in todo:       # and the sizes of the target buffer
+            if g == "decide" and name.startswith("d1_"):
+                size = name.split("_")[1]
+                versions["none" if size == "btb0" else size] = f"{re.search(r'--rtl (\S+)', rest)[1]}+{size.removeprefix('btb')}"
         subprocess.run([*harden, "depth", *(f"{rtl}={ref}" for rtl, ref in versions.items())], check=True)
         subprocess.run([*harden, "record", *(name for _, name, _ in todo)], check=True)
         return 0

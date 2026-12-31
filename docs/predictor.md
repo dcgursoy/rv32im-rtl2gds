@@ -207,17 +207,16 @@ All cycles are simulated. Nothing here was measured on silicon or on a board, an
 
 With 16 entries a full CoreMark run scores 2.71 per MHz at `-O2` and 2.80 with tuned options, instead of 2.37 and 2.51 (`results/predictor/scores.txt`). The cycles for each instruction
 fall from 1.458 to 1.277. Of the 74,209 taken transfers in the short `-O2` run 77.6 % are predicted right, 9.8 % go through a register, and 12.6 % are branches and JAL
-that the buffer did not have, or had with another address. On top of that 5,043 branches were predicted taken and were not. No program of the twenty got slower, which is not a
+that the buffer did not have, or had with another address. On top of that 5,043 branches were predicted taken and were not. None of the twenty programs needs more cycles than before, which is not a
 law: with 4 tag bits Dhrystone did (section 1). The model of section 1 had said the same gains to within 0.001.
 
-**Behind the caches** (`results/predictor/caches.txt`). With the caches of [cache.md](cache.md) CoreMark gains nearly as much, 1.110 times with a memory 20 cycles away and 1.093 times at 100 cycles. The rest of the time is spent
+**Behind the caches** (`results/predictor/caches.txt`). With the caches of [cache.md](cache.md) the tuned CoreMark gains nearly as much: 1.110 times with a memory 20 cycles away and 1.093 times at 100 cycles, against 1.117 times with one-cycle memories. The rest of the time is spent
 on misses, which the buffer does not change: at most four more in 2,391.
 
 ## 10. Limits
 
-- **The programs are small.** CoreMark, Dhrystone and six kernels of up to a few kilobytes. A larger program has more branches than 16 entries hold. A reviewer
-  tried that in a model of their own, which is not part of this repository: seven larger programs in one binary became 1.158 times faster, code that formats and parses text 1.082 times, and
-  floating-point mathematics in software 1.021 times.
+- **The programs are small.** CoreMark, Dhrystone and six kernels of up to a few kilobytes. A larger program has more branches than 16 entries hold, and nothing
+  larger was measured here. In a reviewer's own model, which is not part of this repository, three larger ones saved between about 2 and 16 % of the cycles.
 - **Returns and calls through a register are not predicted**, and no branch has a history: one that changes its mind every other time is predicted badly.
 - **A target in another block of 16 KiB is not predicted.** The linker gives no help with that; a loop that happens to lie across such a border keeps its old cost.
 - **The time of a program depends on its past.** The same routine takes different times depending on what the buffer holds. The bound on the interrupt latency does not change (7 cycles, proven).

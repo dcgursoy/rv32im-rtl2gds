@@ -406,3 +406,14 @@ are recorded in the changelog at the end of `docs/spec.md`.
 - **Fix:** the pattern allows it (commit `bb477d4`).
 - **Caught by:** the complete run, which counts a fault only with the name of the statement; the review reported it at the same time.
 - **Why it escaped:** the faults had been tried in groups before, and the verdict FAIL was read, not the last line.
+
+## 30. Two commands that rebuild the layout results stopped half way (2026-12-30, branch prediction)
+
+- **Symptom:** none, because nobody had run them since the change. `make gds` would have emptied `results/full/final/` and stopped before the proof of the netlist, and `make layouts` would have
+  stopped before it wrote the table of runs. `make reproduce` calls both.
+- **Root cause:** two leftovers of the target buffer. The reported layout is made from an older commit since then, but `scripts/equiv.py` refused to record a proof for any other RTL
+  than the one checked out. And the step that measures the depth of the logic made up its own list of arguments, in which the size of the buffer was missing.
+- **Fix:** the proof takes the RTL of the layout and names it in its result, as it had read it from there all along. The depth step gets its arguments from the parser of the `run` command,
+  so that a new option cannot be forgotten there (commit `e16077c` and the one of this entry).
+- **Caught by:** a reader of the scripts, who compared the ids and the names of the arguments. Both steps have been run since, the first with the layout that has a target buffer.
+- **Why it escaped:** these commands take hours to days, so they are not part of `make test`, and the results they write were still the right ones.

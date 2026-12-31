@@ -460,17 +460,19 @@ def prepare(args):
 
 
 def depth(versions):
-    """How deep the mapper makes the logic of each version (LABEL=COMMIT), with its own estimate of the delay. Three of the
-    renamed variants of each, to see whether the mapper reacts to names as place and route does."""
+    """How deep the mapper makes the logic of each version (LABEL=COMMIT, or COMMIT+N with a target buffer of N entries), with
+    its own estimate of the delay. Three of the renamed variants of each, to see whether the mapper reacts to names as place and route does."""
     lines = []
     for version in versions:
         label, ref = version.split("=")
+        ref, _, btb = ref.partition("+")
         found = []
         for variant in (1, 2, 4):
             d = WORK / "depth" / f"{label}_{variant}"
             shutil.rmtree(d, ignore_errors=True)
-            d, info = prepare(argparse.Namespace(name=f"depth/{label}_{variant}", rtl=ref, period=17.0, util=45.0, density=None, latency=None,
-                                                 more=None, set=[], btb=0, variant=variant, timing_only=True))
+            # Through the parser, so that no argument of `run` can be forgotten here
+            d, info = prepare(parser().parse_args(["run", f"depth/{label}_{variant}", "--rtl", ref, "--period", "17", "--util", "45",
+                                                   "--btb", btb or "0", "--variant", str(variant), "--timing-only"]))
             if flow(d, "--to Yosys.Synthesis"):
                 raise SystemExit(f"harden.py: synthesis failed, see {d}/log.txt")
             log = (step_dirs(d, "yosys-synthesis")[-1] / "yosys-synthesis.log").read_text()
@@ -753,7 +755,7 @@ def pack(name, out):
     print(f"{out}: {pathlib.Path(out).stat().st_size / 1e6:.0f} MB")
 
 
-def main():
+def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run")
@@ -773,7 +775,7 @@ def main():
     p = sub.add_parser("compare")
     p.add_argument("groups", nargs="+", metavar="LABEL=NAME,NAME...")
     p.add_argument("--save")
-    sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT")
+    sub.add_parser("depth").add_argument("versions", nargs="+", metavar="LABEL=COMMIT[+N]")
     p = sub.add_parser("path")
     p.add_argument("name")
     p.add_argument("corner", nargs="?", default="max_ss_100C_1v60", choices=CORNERS)
@@ -784,7 +786,11 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("name")
     p.add_argument("--to", metavar="DIR")
-    args = ap.parse_args()
+    return ap
+
+
+def main():
+    args = parser().parse_args()
     if args.command == "power":
         return power(args.name)
     if args.command == "run":

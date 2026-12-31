@@ -47,3 +47,28 @@ RTL: proofs, tests and texts	R-15	minor	confirmed	README	Says there is no branch
 RTL: proofs, tests and texts	R-16	note	confirmed	choice.txt	The file names an RTL that already had the buffer.	The text says that it was made again.
 RTL: proofs, tests and texts	R-17	note	confirmed	scripts/btb_off.sh	One register has another name today and is no pair.	Comment fixed, and a changed reset value as a third copy.
 RTL: proofs, tests and texts	R-18	note	confirmed	predictor.md 1	The 34 flops of the fetch stage are not named.	Named.
+measurement: scripts	M-1	major	confirmed	equiv.py, layouts.py final	`make gds` could not finish: the reported layout is pinned to an older commit, and the proof refused to write a result for any RTL but the one checked out.	Fixed: the proof reads the RTL of the run and names it in the file; the gate-level result names both.
+measurement: scripts	M-2	major	confirmed	layouts_16ns.txt	The sizes were compared with the row before and with the RTL from before, not with no buffer, which section 7 calls the valid comparison.	Fixed: no buffer is the first row.
+measurement: scripts	M-3	major	confirmed, minor	layouts_16ns.txt, speed.txt	Every layout with 32 entries has capacitance violations, and the tables did not say so.	Fixed: violations of every cluster in the comparison, and a remark in the speed table.
+measurement: scripts	M-4	minor	confirmed	predictor.py speed	After `make fpga` the row for the RTL from before would have been today's RTL.	Fixed: the row is left out if the file names the same RTL.
+measurement: scripts	M-5	minor	confirmed, major	Makefile, harden.py depth	Nothing wrote results/predictor/signoff/ again, and `make layouts` stopped in the depth step, where an argument was missing since the buffer came.	Fixed.
+measurement: scripts	M-6	minor	confirmed, note	gls.py, harden.py power	The power with and without a buffer was taken over the same cycles and so over other instructions.	Fixed: the window of a core with a buffer covers the instructions of the other one, and power.txt names it.
+measurement: scripts	M-7	minor	confirmed, note	harden.py	The size of the buffer was only in the name of a run.	Fixed: a column in runs.tsv, and a cluster with two sizes is refused.
+measurement: scripts	M-8	minor	confirmed	fpga.py, predictor.py speed	The speed table failed if a size met none of the clocks tried.	Fixed: it uses the period that the builds need.
+measurement: scripts	M-9	note	confirmed	predictor.md 7	It points to section 9 for clock and area, which were not there.	Written.
+measurement: method	N-1	major	confirmed, minor	predictor.md 9, draft	"The ranges overlap" rested on one layout with other gates. The five layouts were two results of synthesis.	A new comparison of eight members with eight orders of the files; the older one stays in the tables, with the number of cells after synthesis.
+measurement: method	N-2	major	confirmed	predictor.md 9, draft	At 16 ns most of the layouts meet the clock and the flow stops repairing, so the periods are only upper bounds.	The new comparison is at 14.5 ns. It was written down before the first layout was built.
+measurement: method	N-3	major	confirmed, minor	predictor.py speed	The table would have counted the better clock with 32 entries as a gain, without its scatter.	Fixed: the range with the worst and the best clocks, and the remark of M-3.
+measurement: method	N-4	major	confirmed, minor	predictor.md 9	"No program got slower" is true for cycles only.	Reworded, and the speed with the clock is given.
+measurement: method	N-5	major	confirmed, minor	fpga.py	Steps of 2.5 MHz with one placement each are as coarse as the effect.	The period needed is compared instead of the clock met, and the text says what one placement is worth.
+measurement: method	N-6	minor	confirmed	predictor.md 9, draft	2.5 % came from rounded clocks; it is 2.6 %.	Fixed: periods are used.
+measurement: method	N-7	minor	confirmed	predictor.md 9, draft	The members differ in utilisation as well.	Written.
+measurement: method	N-8	minor	confirmed	physical.md 5, improvements.md	The scatter of the pins grew too, and synthesis is part of the scatter now.	Written.
+measurement: method	N-9	minor	confirmed	predictor.md 9, draft	The areas include tap and antenna cells, those of physical.md do not.	Written.
+measurement: method	N-10	minor	confirmed	predictor.md 9, draft	The complete layout with 16 entries has 0.07 ns left and not "as little as" the reported one, which has 0.18. It is no further sample.	Written.
+measurement: method	N-11	minor	confirmed, note	predictor.py speed	Two layouts signed off at the same clock give a ratio of 1 by construction.	Kept, and the heading says it.
+measurement: method	N-12	minor	confirmed	predictor.md 9	The gains behind the caches belong to the tuned build.	Fixed.
+measurement: method	N-13	minor	confirmed	predictor.py speed	The table named the RTL that is checked out and not the one its numbers belong to.	Fixed: the id comes from cycles.txt, and other sources have to have the same.
+measurement: method	N-14	note	confirmed	predictor.md 9	Whether the buffer is on the slowest path, and whether it is worth its area, was not answered.	Written.
+measurement: method	N-15	note	confirmed	predictor.md 9, draft	The two rows without a buffer are the same circuit from two texts, which shows the scatter better than anything else.	Written.
+measurement: method	N-16	note	confirmed	predictor.md 10	The gains of larger programs come from a model that is not in the repository.	Only their range is given now.
