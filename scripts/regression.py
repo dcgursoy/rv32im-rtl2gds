@@ -30,8 +30,8 @@ SUITES = {
     "sweep-random": ["sim.sh", "random", "--configs", "full_i", "full_d1", "full_d2", "full_rst", "tiny1_nrst", "tiny2_m", "--seeds", "1:21"],
     "rvtests": ["sim.sh", "rvtests"],
     # The core with a branch target buffer (docs/predictor.md). "directed" and "compiled" have it too.
-    "btb-random": ["sim.sh", "random", "--configs", "btb", "btb@core", "btb4", "--seeds", SEEDS],
-    "btb-rvtests": ["sim.sh", "rvtests", "--configs", "btb"],
+    "btb-random": ["sim.sh", "random", "--configs", "btb", "btb@core", "btb4", "btbx", "btbx@core", "--seeds", SEEDS],
+    "btb-rvtests": ["sim.sh", "rvtests", "--configs", "btb", "btbx"],
     "btb-xsim": ["sim.sh", "xsim", "--configs", "btb"],
     "btb-pins": ["sim.sh", "pins", "--configs", "btb"],
     "btb-midreset": ["sim.sh", "midreset", "--configs", "btb"],

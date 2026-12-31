@@ -61,7 +61,10 @@ CONFIGS = {
     # entries are replaced all the time.
     "btb":        dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=16),
     "btb4":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=4),
+    # The same core with tb/btb_random.sv in place of the buffer: it predicts anything at any time. Without cost checks.
+    "btbx":       dict(RV32E=0, EXT_M=1, MUL_STEP=8,  FETCH_DEPTH=3, RF_RESET=0, RESET_PC=0x80000000, BTB_ENTRIES=16),
 }
+STAND_IN = {"btbx": {"rvp_btb.sv": "btb_random.sv"}}      # configuration: files of rtl/ that a file of tb/ replaces
 MAIN = ["full", "tiny1", "tiny2"]
 # The TINY system with its serial memories, both fetch depths (tb/tb_tiny_sys.sv). "real" has the
 # start-up wait of the product, not a short one, and the flash part whose quad-enable bit is fixed.
@@ -133,7 +136,9 @@ def build_sim(sim, config, rvfi=True):
     out = WORK / "build" / (f"{sim}_{config}" + ("" if rvfi else "_norvfi"))
     exe = out / ("sim" if sim == "verilator" else "sim.vvp")
     system = config in SYSTEMS
-    files = [RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)] + [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
+    other = STAND_IN.get(config.partition("@")[0], {})
+    files = [REPO / "tb" / other[f] if f in other else RTL_DIR / f for f in (RTL_SYSTEM if system else RTL)]
+    files += [REPO / "tb" / f for f in (TB_SYSTEM if system else TB)]
     deps = files + [REPO / "tb" / f for f in ([] if system else TB_VERILATOR) + (TB_COVERAGE if COVERAGE else [])]
     deps += [REPO / "tb/lockstep.cc", pathlib.Path(__file__)]
     # Compared by content, because RVP_RTL_DIR can name a copy that is older than the last build.
@@ -365,8 +370,10 @@ def directed(args):
         for lo, hi in re.findall(r"^// sweep: drsp (\d+) (\d+)$", src.read_text(encoding="utf-8"), re.M):
             for n in range(int(lo), int(hi) + 1):
                 modes[f"drsp{n}s"] = (["+imode=0", "+dmode=3", "+drdy=0", f"+drsp={n}"], [1])
+        stand_in = config.partition("@")[0] in STAND_IN
         for mode, (plus, seeds) in modes.items():
             for seed in seeds:
+                plus = [p for p in plus if not (stand_in and p == "+cycles")]
                 for sim in ("verilator", "iverilog"):
                     if (sim, device) not in sims or (sim == "iverilog" and mode not in ("zero", "random")):
                         continue
@@ -385,6 +392,8 @@ def directed(args):
     latency = {}
     for r in results:
         config, test, mode, _ = r.name.split("/")
+        if config.partition("@")[0] in STAND_IN:      # what the predictions do to the timing is a matter of chance
+            continue
         m = re.search(r"TB rows needed=(\w+) hit=(\w+)", r.text)
         if m:
             e = rows.setdefault((config, test, "zero" if mode == "zero1" else "waits"), [0, 0])
@@ -692,7 +701,7 @@ def midreset(args):
     """A reset in the middle of a run leaves nothing behind: afterwards every pin does, cycle by
     cycle, what it does in a run that was never interrupted (section 6, check 3)."""
     configs = args.configs or MAIN
-    names = ("h08_muldiv", "h13_csr", "h15_exceptions", "h16_irq_top", "h26_fetch", "counters")
+    names = ("h08_muldiv", "h13_csr", "h15_exceptions", "h16_irq_top", "h26_fetch", "counters", "p01_predict")
     pairs = [(s, c) for c in configs for s in ("verilator", "iverilog")]
     with cf.ThreadPoolExecutor(max(1, JOBS // 2)) as pool:
         exes = dict(zip(pairs, pool.map(lambda p: build_sim(*p, rvfi=False), pairs)))

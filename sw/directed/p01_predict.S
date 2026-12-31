@@ -6,6 +6,7 @@
 // also with four entries, and no transfer in a routine stands there.
 // needs: btb
 #include "test.h"
+#define MUL_WAITS (32 / MUL_STEP)
 
 // Every entry becomes weak and belongs to a jump that is not made again, whatever it was.
 .macro CLEAN
@@ -137,7 +138,10 @@ TEST_BEGIN
   ALIAS fence, 2, 4
 #ifdef EXT_M
   li   x9, 7
-  li   x15, 7 * 7 * 6
+  li   x15, 6
+  CALL second_multiply, 2, MUL_WAITS
+  ALIAS multiply, 2, MUL_WAITS
+  CHECK(x15, 7 * 7 * 6)
   CALL second_divide, 2, 34
   ALIAS divide, 2, 34
   CHECK(x15, 6)
@@ -252,6 +256,7 @@ second_\k:
   FIRST through
 #ifdef EXT_M
   FIRST divide
+  FIRST multiply
 #endif
   .balign 16384
   SECOND alu,    addi x11, x11, 1
@@ -269,4 +274,5 @@ second_through:
   ret
 #ifdef EXT_M
   SECOND divide, div  x15, x15, x9
+  SECOND multiply, mul x15, x15, x9
 #endif

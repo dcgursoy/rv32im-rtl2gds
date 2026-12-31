@@ -176,6 +176,7 @@ Configurations:
 | `full_i`, `full_d1`, `full_d2`, `tiny1_nrst` | one parameter changed: no M, `FETCH_DEPTH` 1 and 2, `RF_RESET` inverted | the parameter sweep of spec 8.2: directed tests, and random programs with seeds 1 to 20 |
 | `full_rst` | FULL with `RF_RESET` 1 and `MUL_STEP` 32 | the same |
 | `tiny2_m` | `tiny2` with M and `MUL_STEP` 1 | the same |
+| `btbx` | `btb` with `tb/btb_random.sv` in place of the buffer: random answers, right and wrong, in every cycle | directed tests without the checks of cost and hazard rows, random programs, riscv-tests |
 | `btb`, `btb4` | FULL with a branch target buffer of 16 entries, and of 4, in which entries are replaced all the time ([predictor.md](predictor.md)) | directed tests; random programs, `btb` also on `rvp_core`; `btb` alone: riscv-tests, compiled programs, and the checks of section 5.4 |
 
 ### 5.1 Directed tests
@@ -216,6 +217,7 @@ stages hold.
 | `h26_fetch` | H25, H26 | dense transfers at every fill level of the FIFO |
 | `p01_predict` | | the exact cost of right and wrong predictions, for every row of the tables in [predictor.md](predictor.md) (only with a target buffer) |
 | `p02_predict_traps` | | instructions that trap, and MRET, taken for a jump: the same trap with the same addresses as without the wrong prediction; a predicted address without memory (only with a target buffer) |
+| `p03_predict_irq` | H16 | an interrupt in each of 24 cycles around a wrong and a right prediction; it returns to the next instruction of the program (only with a target buffer) |
 
 Rows 27 and 28 are parts of H24 (abort) and H25 (a commit flush more than one cycle after a
 redirect) that get a cover point of their own.
