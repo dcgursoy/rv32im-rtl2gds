@@ -17,8 +17,8 @@ that follows docs/predictor.md section 2. A gap that they do not explain is a fa
 buffer predicted is checked on every instruction.
 
 speed: a program is done sooner only if the cycles saved are not lost again by a slower clock. The cycles come
-from cycles.txt, the clock from the layouts (layouts.txt, medians of five; signoff/ for the complete one) and from the FPGA
-builds (highest clock met).
+from cycles.txt, the clock from the layouts (medians of layouts_14.5ns.txt and layouts_16ns.txt; signoff/ for the complete one) and
+from the FPGA builds (the shortest period that one of them needs).
 
 Results go to results/predictor/. Run through scripts/predictor.sh.
 """
@@ -301,45 +301,86 @@ def cycles(args, pool):
     return "cycles.txt", text, odd
 
 
+def tree_of(text):
+    """The git id of rtl/ that a results file names."""
+    return re.search(r"(?:git tree of rtl/:|sources: rtl) (\w{12})", text)[1]
+
+
 def speed():
     """From what is recorded already, so that every number of it can be looked up."""
     results = sim.REPO / "results"
-    read = lambda name: (results / name).read_text(encoding="utf-8")
+    read = lambda name: (results / name).read_text(encoding="utf-8") if (results / name).exists() else ""
+    cycle_text = read("predictor/cycles.txt")
+    tree = tree_of(cycle_text)
     fewer = {int(m[1]): [float(x) for x in m[2].split()]                              # cycles without / with, as in HEAD
-             for m in re.finditer(r"^(\d+) entries +\d+((?: +[\d.]+){7})$", read("predictor/cycles.txt"), re.M)}
-    out = [f"{'':34s}{'clock':>10s}{'against':>9s}{'CoreMark':>17s}{'Dhrystone':>18s}{'mean':>9s}{'relaxed':>9s}{'lowest':>9s}",
-           f"{'':34s}{'MHz':>10s}{'none':>9s}{'-O2':>9s}{'tuned':>9s}{'-O2':>9s}{'tuned':>9s}{'16 runs':>9s}{'4 runs':>9s}{'of 20':>9s}"]
+             for m in re.finditer(r"^(\d+) entries +\d+((?: +[\d.]+){7})$", cycle_text, re.M)}
+    out = [f"{'':30s}{'period':>8s}{'clock':>8s}{'CoreMark':>17s}{'Dhrystone':>18s}{'mean':>9s}{'lowest':>9s}   CoreMark -O2 with the",
+           f"{'':30s}{'ns':>8s}{'ratio':>8s}{'-O2':>8s}{'tuned':>9s}{'-O2':>9s}{'tuned':>9s}{'16 runs':>9s}{'of 20':>9s}   worst and best clocks"]
+    missing = []
 
-    def row(text, clock, none, gains):
-        out.append(f"{text:34s}{clock:10.1f}{clock / none:9.3f}" + "".join(f"{g * clock / none:9.3f}" for g in gains))
+    def same_rtl(found, where):
+        if found != tree:
+            raise SystemExit(f"predictor.py: {where} belongs to rtl {found}, the cycles to {tree}")
+
+    def row(text, period, none, gains, spread="", note=""):
+        ratio = none / period
+        g = [x * ratio for x in gains]
+        out.append(f"{'  ' + text:30s}{period:8.2f}{ratio:8.3f}{g[0]:8.3f}" + "".join(f"{x:9.3f}" for x in (*g[1:5], g[6])) + (f"   {spread}" if spread else "") + (f"   {note}" if note else ""))
 
     out.append("cycles alone, the same clock")
-    for n, gains in fewer.items():
-        out.append(f"{f'  {n} entries':53s}" + "".join(f"{g:9.3f}" for g in gains))
-    layouts = read("predictor/layouts.txt").split("period needed, the larger of the two")[1].split("\n\n")[0]
-    median = {m[1]: float(m[2]) for m in re.finditer(r"^  (\w+) \w{12}(?: +[\d.]+){3} +([\d.]+)", layouts, re.M)}      # MHz
-    out.append("sky130, medians of five layouts asked for 16 ns")
-    row("  RTL from before the buffer", median["before"], median["none"], [1] * 7)
-    row("  no buffer", median["none"], median["none"], [1] * 7)
-    for name, clock in median.items():
-        if name.startswith("btb"):
-            row(f"  {name.removeprefix('btb')} entries", clock, median["none"], fewer[int(name.removeprefix("btb"))])
-    full = {n: re.search(r"period ([\d.]+) ns, .*, full flow,", read(f))[1] for n, f in ((0, "full/final/summary.txt"), (16, "predictor/signoff/summary.txt"))
-            if (results / f).exists() and re.search(r"^  CLEAN$", read(f), re.M)}
-    if len(full) == 2:
-        out.append("sky130, one complete layout each, free of violations at the clock it was asked for")
-        none = 1000 / float(full[0])
-        row("  the reported layout, no buffer", none, none, [1] * 7)
-        row("  16 entries", 1000 / float(full[16]), none, fewer[16])
-    board, highest = "arty_a7_35", r"highest of these clocks that meets timing: ([\d.]+) MHz"
-    built = {n: results / f"predictor/{board}_btb{n}.txt" for n in (0, *SIZES)}
-    top = {n: float(re.search(highest, f.read_text(encoding="utf-8"))[1]) for n, f in built.items() if f.exists()}
-    if 0 in top:
-        out.append("Artix-7 (Arty A7-35T), highest clock tried that meets timing, one layout for each clock")
-        row("  RTL from before the buffer", float(re.search(highest, read(f"fpga/{board}.txt"))[1]), top[0], [1] * 7)
-        for n, clock in top.items():
-            row(f"  {n} entries" if n else "  no buffer", clock, top[0], fewer.get(n, [1] * 7))
-    return "speed.txt", "programs per second with the buffer / without it: the ratio of the cycles times that of the clocks\n" + "\n".join(out) + "\n", 0
+    for n, g in fewer.items():
+        out.append(f"{f'  {n} entries':46s}{g[0]:8.3f}" + "".join(f"{x:9.3f}" for x in (*g[1:5], g[6])))
+    for asked in ("14.5", "16"):
+        text = read(f"predictor/layouts_{asked}ns.txt")
+        if not text:
+            missing.append(f"layouts_{asked}ns.txt")
+            continue
+        table = text.split("period needed, the larger of the two")[1].split("\n\n")[0]
+        found = {m[1]: (m[2], *(float(x) for x in m[3].split())) for m in re.finditer(r"^  (\w+) (\w{12})((?: +[\d.]+){3})", table, re.M)}
+        capacitance = {m[1]: m[2] for m in re.finditer(r"^  (\w+) \w{12} +\d+ of (?=\d+ +\d+ \(\d+\) +(\d+) \(\d+\)$)", text, re.M)}
+        members = len(re.search(r"\(variant at utilisation\): (.*)", text)[1].split(", "))
+        out.append(f"sky130, medians of {members} layouts each, asked for {asked} ns")
+        _, none, best_none, worst_none = found["none"]
+        for name, (rtl, median, lowest, highest) in found.items():
+            if name == "earlier":
+                row("the RTL from before", median, none, [1] * 7)
+                continue
+            same_rtl(rtl, f"{name} in layouts_{asked}ns.txt")
+            n = int(name.removeprefix("btb")) if name != "none" else 0
+            bad = int(capacitance[name])
+            row(f"{n} entries" if n else "no buffer", median, none, fewer.get(n, [1] * 7),
+                f"{fewer[n][0] * best_none / highest:.3f} to {fewer[n][0] * worst_none / lowest:.3f}" if n else "",
+                f"capacitance violations in {bad} of {members}" if bad else "")
+    full = {n: read(f) for n, f in ((0, "full/final/summary.txt"), (16, "predictor/signoff/summary.txt"))}
+    if all(re.search(r"^  CLEAN$", t, re.M) for t in full.values()):
+        same_rtl(tree_of(full[16]), "signoff/summary.txt")
+        clocks = {n: float(re.search(r"period ([\d.]+) ns, .*, full flow,", t)[1]) for n, t in full.items()}
+        out.append("sky130, one complete layout each, no violations at the clock given, so the gain is that of the cycles")
+        row(f"the reported one{'' if tree_of(full[0]) == tree else ' (RTL before)'}", clocks[0], clocks[0], [1] * 7)
+        row("16 entries", clocks[16], clocks[0], fewer[16])
+    else:
+        missing.append("signoff/summary.txt")
+    board, needs = "arty_a7_35", {}
+    for n, f in (("before", f"fpga/{board}.txt"), *((n, f"predictor/{board}_btb{n}.txt") for n in (0, *SIZES))):
+        text = read(f)
+        if n == "before" and text and tree_of(text) == tree:
+            continue
+        if text:
+            if n != "before":
+                same_rtl(tree_of(text), f)
+            builds = [(1000 / float(m[1]) - float(m[3]), m[2], float(m[1])) for m in re.finditer(r"^ *([\d.]+) (met|MISSED) +(-?[\d.]+)", text, re.M)]
+            needs[n] = (min(p for p, _, _ in builds), max((mhz for _, met, mhz in builds if met == "met"), default=0), len(builds))
+        elif n in (0, 16, 32):
+            missing.append(f.split("/")[1])
+    if 0 in needs:
+        out.append("Artix-7 (Arty A7-35T), the shortest period that a build of the sweep needs, one placement for each clock tried")
+        for n, (period, met, builds) in needs.items():
+            row("the RTL from before" if n == "before" else f"{n} entries" if n else "no buffer", period, needs[0][0], fewer.get(n, [1] * 7),
+                note=f"{builds} builds, " + (f"meets {met:g} MHz" if met else "meets none"))
+    for f in missing:
+        print(f"   not there yet, left out: {f}")
+    head = "programs per second with the buffer / without it: the ratio of the cycles times that of the clocks\n"
+    return "speed.txt", head + "\n".join(out) + "\n", 0
 
 
 def main():
@@ -348,8 +389,9 @@ def main():
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
     tree = provenance.rtl_tree()
-    if args.what == "speed":
+    if args.what == "speed":            # belongs to the RTL that the cycles were measured on
         name, text, bad = speed()
+        tree = tree_of((sim.REPO / "results/predictor/cycles.txt").read_text(encoding="utf-8"))
     else:
         with cf.ProcessPoolExecutor(sim.JOBS) as pool:
             name, text, bad = {"choice": choice, "cycles": cycles}[args.what](args, pool)

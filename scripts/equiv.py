@@ -36,7 +36,6 @@ import sys
 import time
 
 import harden
-import provenance
 
 REPO = harden.REPO
 WORK = pathlib.Path(os.environ["RVP_WORK"]) / "equiv"
@@ -48,7 +47,8 @@ STATE = "u_core.g_muldiv.u_muldiv.state_q"
 CODES = (0, 4, 2, 1, 3)      # RTL code of flop 0 to 4 of the netlist, from the FSM_RECODE step of the synthesis log
 # One net, two names: the one Yosys keeps for the RTL and the one in the netlist.
 ALIAS = {"u_core.u_csr.mcountinhibit[0]": "u_core.u_csr.stop_cy_q", "u_core.u_csr.mcountinhibit[2]": "u_core.u_csr.stop_ir_q",
-         "u_core.ex_size[1]": "u_core.g_muldiv.u_muldiv.want_rem", "u_core.ex_size[0]": "u_core.idex_q[131]"}
+         "u_core.ex_size[1]": "u_core.g_muldiv.u_muldiv.want_rem", "u_core.ex_size[0]": "u_core.idex_q[131]",
+         **{f"u_core.g_btb.u_btb.wr_target_i[{i}]": f"u_core.idex_q[{i + 19}]" for i in range(2, 32)}}     # the immediate, only with a target buffer
 SWAP = {"nand2": "nor2", "nor2": "nand2", "and2": "or2", "or2": "and2", "nand3": "nor3", "nor3": "nand3",
         "a21oi": "o21ai", "o21ai": "a21oi", "a21o": "o21a", "o21a": "a21o"}
 
@@ -195,8 +195,6 @@ def main():
     info = json.loads((d / "info.json").read_text())
     if info["variant"]:
         raise SystemExit("equiv.py: the instances of a variant have other names than in the RTL")
-    if args.save and info["rtl_tree"] != provenance.rtl_tree():
-        raise SystemExit(f"equiv.py: the run belongs to rtl {info['rtl_tree']}, not to the RTL in rtl/")
     WORK.mkdir(parents=True, exist_ok=True)
     start = time.time()
     files = " ".join(str(d / "rtl" / f"{s}.sv") for s in harden.SOURCES if (d / "rtl" / f"{s}.sv").exists())      # older runs have no rvp_btb

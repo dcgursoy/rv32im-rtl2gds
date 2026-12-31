@@ -330,7 +330,8 @@ def summarise(d, info):
 
 def show(r):
     out = [f"{r['name']}: period {r['period']} ns, utilisation {r['util']} %, "
-           f"{'post-route timing only' if r['timing_only'] else 'full flow'}, rtl {r['rtl_tree']}, netlist {r['netlist']}"]
+           f"{'post-route timing only' if r['timing_only'] else 'full flow'}, rtl {r['rtl_tree']}, netlist {r['netlist']}"
+           + (f", target buffer of {r['btb']} entries" if r.get("btb") else "")]
     out.append(f"  {r['seconds'] / 60:.0f} min, largest process {r['peak_mb']} MB, timing step run {r['sta_runs']} times")
     out.append(f"  core area {r['core_area']} um^2, die {r['die']}, utilisation reached {r['utilisation']}")
     for name, limit in r["period_limits"].items():
@@ -469,7 +470,7 @@ def depth(versions):
             d = WORK / "depth" / f"{label}_{variant}"
             shutil.rmtree(d, ignore_errors=True)
             d, info = prepare(argparse.Namespace(name=f"depth/{label}_{variant}", rtl=ref, period=17.0, util=45.0, density=None, latency=None,
-                                                 more=None, set=[], variant=variant, timing_only=True))
+                                                 more=None, set=[], btb=0, variant=variant, timing_only=True))
             if flow(d, "--to Yosys.Synthesis"):
                 raise SystemExit(f"harden.py: synthesis failed, see {d}/log.txt")
             log = (step_dirs(d, "yosys-synthesis")[-1] / "yosys-synthesis.log").read_text()
@@ -543,7 +544,7 @@ def record(names):
         area = r["cells"]["design__instance__area__stdcell"] - cls["tap_cell"][1] - cls["antenna_cell"][1]
         lim = r["period_limits"]
         r2r, ports = lim["r2r"], max(v for k, v in lim.items() if k != "r2r")
-        row = {"run": n, "rtl": r["rtl_tree"], "netlist": r["netlist"], "variant": r["variant"], "settings": " ".join(r["settings"]) or "-",
+        row = {"run": n, "rtl": r["rtl_tree"], "netlist": r["netlist"], "target buffer": r.get("btb", 0), "variant": r["variant"], "settings": " ".join(r["settings"]) or "-",
                "period": r["period"], "util asked": r["util"], "util reached": round(100 * r["utilisation"], 1), "die area": round(r["die_area"]),
                "core area": round(r["core_area"]), "logic cells": count, "logic area": round(area),
                **{f"{x.split('_')[0]} cells": f"{c[0]} ({c[1]:.0f})" for x, c in cls.items()},
@@ -617,6 +618,12 @@ def cluster(names):
         print(f"  {r['name']}: {w} {r['period_limits'][w]:.2f} ns, {p['cells']} cells and {p['buffers']} buffers, {p['from']} -> {p['to']}")
 
 
+def logic_cells(d):
+    """Cells of the synthesised netlist that are not flops. Two members with the same number had the same result of synthesis."""
+    synth = next((d / "runs/run").glob("*-yosys-synthesis/*.nl.v")).read_text()
+    return sum("df" not in k for k in re.findall(r"^\s*sky130_fd_sc_hd__(\w+?)_\d+ ", synth, re.M))
+
+
 def compare(groups, save=None):
     """Noise clusters side by side. A difference counts only if the ranges of the two clusters do not overlap."""
     keys = {"r2r": "register to register", "ports": "port-limited", "headline": "the larger of the two"}
@@ -626,8 +633,8 @@ def compare(groups, save=None):
         runs = [summarise(WORK / n, json.loads((WORK / n / "info.json").read_text())) for n in names.split(",")]
         around = [neighbourhoods(WORK / n) for n in names.split(",")]
         apart = min((difference(a, b) for i, a in enumerate(around) for b in around[i + 1:]), default=100)
-        if len({r["rtl_tree"] for r in runs}) != 1 or apart < DIFFERENT:
-            raise SystemExit(f"harden.py: {label}: two members share all but {apart:.1f} % of their cells, or the RTL is not the same")
+        if len({(r["rtl_tree"], r.get("btb", 0)) for r in runs}) != 1 or apart < DIFFERENT:
+            raise SystemExit(f"harden.py: {label}: two members share all but {apart:.1f} % of their cells, or the RTL or its target buffer is not the same")
         distances.append(f"{label} {apart:.0f} %")
         v = {"r2r": [r["period_limits"]["r2r"] for r in runs],
              "ports": [max(x for k, x in r["period_limits"].items() if k != "r2r") for r in runs]}
@@ -651,7 +658,18 @@ def compare(groups, save=None):
                 apart = max(v[key]) < min(other[key]) or min(v[key]) > max(other[key])
                 row += f"   {gain:+6.1f} % {'ranges apart' if apart else 'overlap':>13s}"
             out.append(row)
-    out += ["", "standard cell area (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]
+    if len(data) > 1:
+        out += ["", "each member against the same member of the first row, the larger of the two (ns more)", f"  {'rtl':22s}{'median':>8s}{'lowest':>8s}{'highest':>8s}"]
+        for label, runs, v in data[1:]:
+            more = [a - b for a, b in zip(v["headline"], data[0][2]["headline"])]
+            out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{statistics.median(more):+8.2f}{min(more):+8.2f}{max(more):+8.2f}   slower in {sum(x > 0 for x in more)} of {len(more)}")
+    out += ["", f"violations at this clock{'':8s}setup      slew  capacitance   (layouts that have them, most pins in one of them)"]
+    for label, runs, _ in data:
+        many = [[-min(0, min(x for x in r["setup"].values() if x is not None)) for r in runs], *([r["violations"][k] for r in runs] for k in ("max_slew", "max_cap"))]
+        out.append(f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}{sum(x > 0 for x in many[0]):6d} of {len(runs)}" + "".join(f"{sum(x > 0 for x in m):5d} ({max(m)})" for m in many[1:]))
+    out += ["", "cells after synthesis that are not flops, in the order of the members (the same number: the same result with other names)"]
+    out += [f"  {label + ' ' + runs[0]['rtl_tree'][:12]:22s}" + "".join(f"{logic_cells(WORK / r['name']):7d}" for r in runs) for label, runs, _ in data]
+    out += ["", "standard cell area with tap and antenna cells (um^2)"] + [f"  {l + ' ' + r[0]['rtl_tree'][:12]:22s}{statistics.median(v['area']):8.0f}{min(v['area']):8.0f}{max(v['area']):8.0f}" for l, r, v in data]
     out += ["", "slowest path of every member at the slow corner"]
     for label, runs, _ in data:
         for r in runs:
@@ -711,7 +729,7 @@ def power(name):
     if "=== end" not in r.stdout or odd:
         print(r.stdout[-3000:] + r.stderr[-1000:], *odd[:5], sep="\n")
         return 1
-    text = r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
+    text = "=== window\n" + vcd.with_suffix(".window").read_text() + r.stdout[r.stdout.index("=== annotation"):r.stdout.index("=== end")]
     (d / "power.txt").write_text(text)
     vcd.unlink()
     print(text)
