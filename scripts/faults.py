@@ -5,7 +5,8 @@
   faults.py --join FILE...
 
 Every fault is one small change in a copy of the RTL, taken from the hazard table. On the FULL
-configuration each copy goes through
+configuration, or with a branch target buffer in it if the fault is one of the predictor (btb_*,
+docs/predictor.md), each copy goes through
 
   directed   the directed tests in every memory mode, under Verilator
   random     the fixed-seed random programs, seed by seed from 1, until one fails
@@ -13,8 +14,8 @@ configuration each copy goes through
 
 The project's own properties see the same faults in props.py --mutants, whose result file is
 quoted in the last column. The question is which layer notices what, so nothing here has to be
-found by every layer; the exit status is non-zero if a fault is found by none of them. The first
-entry, `none`, is the RTL as it is: there every layer has to stay silent. --save writes
+found by every layer; the exit status is non-zero if a fault is found by none of them. `none` and
+`btb_none` are the RTL as it is: there every layer has to stay silent. --save writes
 results/faults.txt. A run of every fault takes many hours; --part writes what one run found to a file,
 and --join makes results/faults.txt out of such files, if they cover every fault exactly once and all
 belong to the RTL in rtl/. Run through scripts/faults.sh.
@@ -41,7 +42,13 @@ FAULTS = {
     "csr_hold_short": "H13, H17", "fence_i_plain": "H14", "trap_mpie": "H15", "irq_mepc": "H16", "irq_executes": "H16",
     "irq_cause_late": "H16", "redirect_wrong": "H21", "redirect_twice": "H22", "keep_discarded": "H25, H26",
     "inst_on_trap": "section 3.2",
+    # The branch predictor. The last four only make the buffer worse: every instruction still does the right thing.
+    "btb_none": "control, the RTL without a fault, with a branch target buffer",
+    **{f"btb_{n}": "predictor.md section 4" for n in ("no_undo", "any_target", "undo_where", "jalr_guess")},
+    **{f"btb_{n}": "predictor.md section 3" for n in ("two_jumps", "jump_lost", "jump_early", "jump_stays", "follow_old", "held_moves")},
+    **{f"btb_{n}": "predictor.md section 2" for n in ("tag", "far", "strong", "kept")},
 }
+CONTROLS = ("none", "btb_none")
 RANDOM_SEEDS, BATCH = 200, 10
 MAX_CYCLES = 1_000_000                # the longest directed run on FULL takes 764,205
 KINDS = [("lockstep", r"LOCKSTEP MISMATCH"), ("assertion", r"Assertion failed"), ("bus checker", r"TB ERROR|scoreboard|bus_checker"),
@@ -77,8 +84,8 @@ def judged(rows, out, note):
     return True, f"{note} ({by})"
 
 
-def directed(env, d):
-    out = script("sim.sh", ["directed", "--configs", "full"], env, d / "directed.txt")
+def directed(env, d, config):
+    out = script("sim.sh", ["directed", "--configs", config], env, d / "directed.txt")
     m = re.search(r"directed: (\d+) runs, (\d+) failed", out)
     tests = {x.split("/")[1] for x in re.findall(r"^FAIL (\S+):", out, re.M)}
     if not m:
@@ -89,9 +96,9 @@ def directed(env, d):
     return judged(rows, out, f"{m.group(2)} of {m.group(1)} runs, {len(tests)} tests")
 
 
-def random_programs(env, d):
+def random_programs(env, d, config):
     for first in range(1, RANDOM_SEEDS + 1, BATCH):
-        out = script("sim.sh", ["random", "--seeds", f"{first}:{first + BATCH}", "--configs", "full", "full@core"], env, d / "random.txt")
+        out = script("sim.sh", ["random", "--seeds", f"{first}:{first + BATCH}", "--configs", config, f"{config}@core"], env, d / "random.txt")
         m = re.search(r"random: (\d+) runs, (\d+) failed", out)
         if not m:
             return False, "no result"
@@ -101,12 +108,12 @@ def random_programs(env, d):
     return False, f"not found in {RANDOM_SEEDS} seeds"
 
 
-def rvfi(env, d):
-    out = script("rvfi.sh", ["--configs", "full"], env, d / "rvfi.txt")
-    m = re.search(r"rvfi full: (\d+) checks, (\d+) pass", out)
+def rvfi(env, d, config):
+    out = script("rvfi.sh", ["--configs", config], env, d / "rvfi.txt")
+    m = re.search(rf"rvfi {config}: (\d+) checks, (\d+) pass", out)
     if not m:
         return False, "no result"
-    failed = [n.removesuffix("_ch0") for n in re.findall(r"^FAIL +full/(\S+) at", out, re.M)]
+    failed = [n.removesuffix("_ch0") for n in re.findall(rf"^FAIL +{config}/(\S+) at", out, re.M)]
     others = int(m.group(1)) - int(m.group(2)) - len(failed)
     return bool(failed), (", ".join(sorted(failed)) if failed else f"not found by {m.group(1)} checks") + (f"; {others} inconclusive" if others else "")
 
@@ -116,8 +123,8 @@ LAYERS = {"directed": directed, "random": random_programs, "rvfi": rvfi}
 
 def save(blocks):
     (REPO / "results/faults.txt").write_text(
-        "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration; each layer on\n"
-        f"# its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
+        "# Written by scripts/faults.py. One fault at a time in a copy of the RTL, FULL configuration (btb_*: with a\n"
+        f"# branch target buffer of 16 entries); each layer on its own. What the faults are: MUTANTS in scripts/props.py. Random programs: seeds 1 to {RANDOM_SEEDS}, stopped\n"
         f"# after the first {BATCH} seeds with a failure. rvfi: every riscv-formal check of FULL.\n"
         f"# git tree of rtl/: {provenance.rtl_tree()}\n" + "\n".join(blocks) + "\n")
 
@@ -147,15 +154,15 @@ def join(files):
         if name not in FAULTS or name in found or len(re.findall(r"^    (?:directed|random|rvfi) ", body, re.M)) != len(LAYERS):
             raise SystemExit(f"faults.py: {f} is not one complete result, or the second for its fault")
         found[name] = "\n".join([x for x in body.rstrip("\n").split("\n") if not x.startswith("    properties")]
-                                + ([own_row(name, own)] if name != "none" else []))
+                                + ([own_row(name, own)] if name not in CONTROLS else []))
     if set(found) != set(FAULTS):
         raise SystemExit(f"faults.py: no result for {', '.join(sorted(set(FAULTS) - set(found)))}")
     hits = {n: len(re.findall(r"^    \w+ +found ", b, re.M)) for n, b in found.items()}
-    if hits["none"] or re.search("no result|inconclusive", found["none"]):
+    if any(hits[n] or re.search("no result|inconclusive", found[n]) for n in CONTROLS):
         raise SystemExit("faults.py: the RTL without a fault raised an alarm")
     save([found[n] for n in FAULTS])
-    missed = [n for n, h in hits.items() if n != "none" and not h]
-    print(f"faults: {len(FAULTS) - 1} faults, {len(missed)} found by no layer {' '.join(missed)}")
+    missed = [n for n, h in hits.items() if n not in CONTROLS and not h]
+    print(f"faults: {len(FAULTS) - len(CONTROLS)} faults, {len(missed)} found by no layer {' '.join(missed)}")
     return 1 if missed else 0
 
 
@@ -179,7 +186,7 @@ def main():
         d = WORK / name
         shutil.rmtree(d, ignore_errors=True)
         shutil.copytree(REPO / "rtl", d / "rtl")
-        if name != "none":
+        if name not in CONTROLS:
             module, old, new, _ = MUTANTS[name]
             f = d / "rtl" / f"{module}.sv"
             code = f.read_text(encoding="utf-8")
@@ -187,14 +194,14 @@ def main():
                 raise SystemExit(f"faults.py: {name}: the text to replace occurs {code.count(old)} times")
             f.write_text(code.replace(old, new), encoding="utf-8")
         env = {"RVP_RTL_DIR": str(d / "rtl"), "RVP_WORK": str(d), "RVP_FAULT_CYCLES": str(MAX_CYCLES)}
-        rows, found = [], 0
+        rows, found, config = [], 0, "btb" if name.startswith("btb_") else "full"
         for layer in args.layers:
             t = time.time()
-            hit, note = LAYERS[layer](env, d)
+            hit, note = LAYERS[layer](env, d, config)
             found += hit
             rows.append(f"    {layer:10s} {'found' if hit else 'NOT FOUND':10s} {note}  [{time.time() - t:.0f} s]")
-        if name == "none":
-            false_alarms = found + sum("no result" in x or "inconclusive" in x for x in rows)
+        if name in CONTROLS:
+            false_alarms += found + sum("no result" in x or "inconclusive" in x for x in rows)
         else:
             rows.append(own_row(name, own))
             missed += not found and name not in own
@@ -207,7 +214,7 @@ def main():
             shutil.rmtree(d / x, ignore_errors=True)
     if args.save and not false_alarms:
         save(text)
-    print(f"faults: {len(set(args.only) - {'none'})} faults, {missed} found by no layer; {false_alarms} alarms without a fault")
+    print(f"faults: {len(set(args.only) - set(CONTROLS))} faults, {missed} found by no layer; {false_alarms} alarms without a fault")
     return 1 if missed or false_alarms else 0
 
 

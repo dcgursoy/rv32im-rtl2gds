@@ -199,8 +199,9 @@ def main():
         raise SystemExit(f"equiv.py: the run belongs to rtl {info['rtl_tree']}, not to the RTL in rtl/")
     WORK.mkdir(parents=True, exist_ok=True)
     start = time.time()
-    files = " ".join(str(d / "rtl" / f"{s}.sv") for s in harden.SOURCES)
-    rtl = cut("rtl", f"read_verilog -sv {files}\nhierarchy -check -top {TOP}\nproc\nflatten\nmemory_map")
+    files = " ".join(str(d / "rtl" / f"{s}.sv") for s in harden.SOURCES if (d / "rtl" / f"{s}.sv").exists())      # older runs have no rvp_btb
+    params = "".join(f"chparam -set BTB_ENTRIES {n} {TOP}\n" for n in [info.get("btb", 0)] if n)
+    rtl = cut("rtl", f"read_verilog -sv {files}\n{params}hierarchy -check -top {TOP}\nproc\nflatten\nmemory_map")
     frame = wrap("rtl")
     netlist = harden.netlist_file(d).read_text()
     gate, gate_frame = compare(netlist)
