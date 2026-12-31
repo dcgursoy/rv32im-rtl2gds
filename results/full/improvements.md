@@ -137,9 +137,11 @@ scatter. The mapper knows neither the wires nor the time at which a pin arrives.
 - **Members.** Five layouts of each version at 17 and at 16 ns, with the same five combinations of utilisation (44 to 45.5 %) and variant. A
   variant renames instances and nets and changes no logic. About two thirds of the cells or more are then placed among other
   neighbours, and the period moves by up to 1.5 ns. Single layouts could have put neighbouring versions in either order.
-- **Synthesis is not part of the scatter.** Every variant gives the same depth after synthesis (`depth.txt`). The mapper does
-  react to the RTL in ways that have nothing to do with the intention of a change, and the clusters count that as an effect of
-  the change.
+- **Synthesis is not part of the scatter, and it should be.** The variants of each version gave the same netlist but for names: the same depth (`depth.txt`) and the same number of cells
+  (`clusters_*.txt`). The mapper does react to the RTL in ways that have nothing to do with the intention of a change, and the clusters count that as an effect of
+  the change. How large it can be showed later, with the RTL that can have a branch target buffer: eight orders of its source files give two
+  netlists of the same function, one with 5.31 ns of logic on its deepest path and one with 6.65 ns, and layouts of the second need about 2.5 ns more (`docs/predictor.md` section 9).
+  So "ranges apart" says less here than it seems to. The gain of M is larger than that at 17 and at 16 ns (3.9 and 2.8 ns), and the logic went from 42 levels to 31. Steps of a few percent, those of F and I among them, could be such luck.
 
 ## Changes that were not made
 
@@ -149,5 +151,5 @@ scatter. The mapper knows neither the wires nor the time at which a pin arrives.
 | Multiplier with 4 bits per cycle | Measured. 2.175 instead of 2.369 CoreMark/MHz (`results/bench/mul_step.txt`), 8.2 % less, for a layout at 18 ns that needs 18.88 ns instead of 18.96 (one layout each). The core is 7.2 % smaller. |
 | Multiplier with 16 bits per cycle | Measured. 2.480 CoreMark/MHz, 4.7 % more, but the layout needs 20.71 ns instead of 18.96 (one layout each) and the core is 6.7 % larger. CoreMark per second is 4 % lower. |
 | JAL resolved in ID | Saves a cycle for each JAL. All jumps together, JALR included, are 2.7 % of CoreMark's instructions, so at most 1.8 % of the cycles. It puts a second redirect source in front of the fetch address, which is one of the paths at the limit. |
-| Static prediction of backward branches | Could save at most the 13.9 % of the cycles that taken branches cost. It is a change of the architecture with a misprediction path to verify, not a timing fix, and has not been tried. |
+| Static prediction of backward branches | Could save at most the 13.9 % of the cycles that taken branches cost. It is a change of the architecture with a misprediction path to verify, not a timing fix. Built later in another form, as an option: a branch target buffer (`docs/predictor.md`). |
 | Faster multiplier or divider stage by an extra cycle | Multiplies cost 8.9 % of CoreMark's cycles with their 4 extra cycles each; a fifth would add 2.2 %. After the first change its paths were no longer alone at the limit. |

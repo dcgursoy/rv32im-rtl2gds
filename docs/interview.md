@@ -260,6 +260,9 @@ different slowest path with fewer levels of logic. Two of the seven changes meet
 adder fed from the instruction word, which took back the loss of the change before it. The forwarding change does not. The plan had
 asked for three that count, so that goal was missed (`results/full/improvements.md`).
 
+I trust that rule less than I did. All five layouts of a version had come from the same result of synthesis, so its luck was not in the scatter. Later work showed that another order of the source files
+can cost 2.5 ns with the same function (question 24). The multiplier's gain is larger than that. The others are not.
+
 ### 17. Your first layout had thousands of slew violations that the flow did not see. What happened?
 
 The finished layout had about 4,000 at the slow corner, although the repair steps had reported none. Until the
