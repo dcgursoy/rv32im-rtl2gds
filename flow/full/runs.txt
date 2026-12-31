@@ -178,6 +178,10 @@ predictor v3_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44.5 --variant 1 --
 predictor v4_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45.5 --variant 2 --timing-only --with timing
 predictor v5_btb32 --rtl 305aa65 --btb 32 --period 16 --util 44 --variant 4 --timing-only --with timing
 
+# Full flow with the buffer, up to DRC and LVS, with the settings of the reported run
+signoff f_btb16 --rtl 305aa65 --btb 16 --period 16 --util 45 --with timing
+candidates f_btb32 --rtl 305aa65 --btb 32 --period 16 --util 45 --with timing
+
 # Variant 2 at the utilisation of variant 1, as in the clusters above: with a buffer it turned out as the same layout with other
 # names, so it is no second sample. The clusters have 44.75 % in its place.
 renamed16 v2_btb8 --rtl 305aa65 --btb 8 --period 16 --util 45 --variant 2 --timing-only --with timing

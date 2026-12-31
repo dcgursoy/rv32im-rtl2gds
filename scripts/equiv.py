@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The routed netlist of the FULL macro against the RTL: a formal proof (docs/spec.md section 9.1).
 
-  equiv.py RUN [--faults N] [--save]     RUN is a run of scripts/harden.py, variant 0
+  equiv.py RUN [--faults N] [--save [DIR]]     RUN is a run of scripts/harden.py, variant 0
 
 Both designs are cut at their registers. What is left is logic without memory: from the inputs and the
 register contents to the outputs and the next register contents. ABC compares the two. Together with
@@ -22,7 +22,7 @@ transistors; LVS compares those with the netlist. Registers without a reset (the
 start with the same unknown contents on both sides.
 
 --faults N changes N cells of the netlist, one at a time (a NAND into a NOR, an AND into an OR and so on), and
-requires a counterexample for each. --save writes results/full/final/equivalence.txt.
+requires a counterexample for each. --save writes equivalence.txt to results/full/final or to the folder given.
 Run through scripts/equiv.sh.
 """
 import argparse
@@ -189,7 +189,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run")
     ap.add_argument("--faults", type=int, default=0)
-    ap.add_argument("--save", action="store_true")
+    ap.add_argument("--save", nargs="?", const=REPO / "results/full/final", metavar="DIR")
     args = ap.parse_args()
     d = harden.WORK / args.run
     info = json.loads((d / "info.json").read_text())
@@ -229,7 +229,7 @@ def main():
         lines.append(f"{args.faults} faults in the netlist, {args.faults - missed} found")
         print(lines[-1])
     if args.save and equal:
-        out = REPO / "results/full/final/equivalence.txt"
+        out = pathlib.Path(args.save) / "equivalence.txt"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("# Written by scripts/equiv.py: the routed netlist against the RTL, cut at the registers, by ABC.\n"
                        f"# Induction with k = 1, no assumption on the environment. git tree of rtl/: {info['rtl_tree']}, netlist {harden.netlist_hash(d)}\n"

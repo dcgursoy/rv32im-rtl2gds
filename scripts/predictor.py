@@ -17,7 +17,8 @@ that follows docs/predictor.md section 2. A gap that they do not explain is a fa
 buffer predicted is checked on every instruction.
 
 speed: a program is done sooner only if the cycles saved are not lost again by a slower clock. The cycles come
-from cycles.txt, the clock from the layouts (layouts.txt, medians of five) and from the FPGA builds (highest clock met).
+from cycles.txt, the clock from the layouts (layouts.txt, medians of five; signoff/ for the complete one) and from the FPGA
+builds (highest clock met).
 
 Results go to results/predictor/. Run through scripts/predictor.sh.
 """
@@ -316,13 +317,20 @@ def speed():
     for n, gains in fewer.items():
         out.append(f"{f'  {n} entries':53s}" + "".join(f"{g:9.3f}" for g in gains))
     layouts = read("predictor/layouts.txt").split("period needed, the larger of the two")[1].split("\n\n")[0]
-    median = {m[1]: 1000 / float(m[2]) for m in re.finditer(r"^  (\w+) \w{12} +([\d.]+)", layouts, re.M)}
+    median = {m[1]: float(m[2]) for m in re.finditer(r"^  (\w+) \w{12}(?: +[\d.]+){3} +([\d.]+)", layouts, re.M)}      # MHz
     out.append("sky130, medians of five layouts asked for 16 ns")
     row("  RTL from before the buffer", median["before"], median["none"], [1] * 7)
     row("  no buffer", median["none"], median["none"], [1] * 7)
     for name, clock in median.items():
         if name.startswith("btb"):
             row(f"  {name.removeprefix('btb')} entries", clock, median["none"], fewer[int(name.removeprefix("btb"))])
+    full = {n: re.search(r"period ([\d.]+) ns, .*, full flow,", read(f))[1] for n, f in ((0, "full/final/summary.txt"), (16, "predictor/signoff/summary.txt"))
+            if (results / f).exists() and re.search(r"^  CLEAN$", read(f), re.M)}
+    if len(full) == 2:
+        out.append("sky130, one complete layout each, free of violations at the clock it was asked for")
+        none = 1000 / float(full[0])
+        row("  the reported layout, no buffer", none, none, [1] * 7)
+        row("  16 entries", 1000 / float(full[16]), none, fewer[16])
     board, highest = "arty_a7_35", r"highest of these clocks that meets timing: ([\d.]+) MHz"
     built = {n: results / f"predictor/{board}_btb{n}.txt" for n in (0, *SIZES)}
     top = {n: float(re.search(highest, f.read_text(encoding="utf-8"))[1]) for n, f in built.items() if f.exists()}

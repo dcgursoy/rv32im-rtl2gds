@@ -7,9 +7,11 @@
   layouts.py missing            the runs without a result in $RVP_WORK/full
   layouts.py report             results/full/: the clusters side by side, their slowest paths, the depth of the logic
                                 of each version (synthesis, half an hour), and one row for every run;
-                                results/predictor/layouts.txt: the core with target buffers of three sizes
+                                results/predictor/layouts.txt and groups.txt: the core with target buffers of three sizes
   layouts.py final              the reported run (group "final"): the layout if there is none yet, the netlist against the RTL by
                                 proof and by simulation, the power of CoreMark, a picture; writes results/full/final/. About three hours
+  layouts.py predictor          the same without a picture for the full run with a target buffer of 16 entries (group "signoff");
+                                writes results/predictor/signoff/
 
 A run takes 30 to 90 minutes on four cores, so all of them take days here and an hour or two on hosted
 runners. Run through scripts/layouts.sh.
@@ -41,10 +43,10 @@ def runs(groups=()):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["list", "items", "run", "missing", "report", "final"])
+    ap.add_argument("command", choices=["list", "items", "run", "missing", "report", "final", "predictor"])
     ap.add_argument("groups", nargs="*")
     args = ap.parse_args()
-    todo = runs(["final"] if args.command == "final" else args.groups)
+    todo = runs({"final": ["final"], "predictor": ["signoff"]}.get(args.command, args.groups))
     if args.command == "items":
         print(json.dumps([f"{name} {rest}" for _, name, rest in todo]))
         return 0
@@ -70,17 +72,22 @@ def main():
         members = {n.split("_")[0] for n in sizes.get("btb16", [])}
         sizes["J"] += [name for g, name, _ in todo if g == "clusters16" and name.endswith("_J") and name.split("_")[0] in members]
         if len(sizes) > 1:
-            subprocess.run([*harden, "compare", *(f"{ {'J': 'before', 'btb0': 'none'}.get(n, n)}={','.join(sorted(names))}" for n, names in sizes.items()),
-                            "--save", REPO / "results/predictor/layouts.txt"], check=True)
+            clusters = [f"{ {'J': 'before', 'btb0': 'none'}.get(n, n)}={','.join(sorted(names))}" for n, names in sizes.items()]
+            subprocess.run([*harden, "compare", *clusters, "--save", REPO / "results/predictor/layouts.txt"], check=True)
+            subprocess.run([sys.executable, REPO / "scripts/path_groups.py", *clusters, "--save", REPO / "results/predictor/groups.txt"], check=True)
         versions = {name.split("_")[1]: re.search(r"--rtl (\S+)", rest).group(1) for g, name, rest in todo if g.startswith("clusters")}
         subprocess.run([*harden, "depth", *(f"{rtl}={ref}" for rtl, ref in versions.items())], check=True)
         subprocess.run([*harden, "record", *(name for _, name, _ in todo)], check=True)
         return 0
-    if args.command == "final":
+    if args.command in ("final", "predictor"):
         (_, name, rest), = todo
         script = lambda s, *a: subprocess.run(["bash", REPO / f"scripts/{s}.sh", *map(str, a)], stdin=subprocess.DEVNULL).returncode
         if not (done / name / "summary.json").exists():
             script("harden", "run", name, *shlex.split(rest))
+        if args.command == "predictor":
+            to = REPO / "results/predictor/signoff"
+            return (script("harden", "power", name) or script("harden", "save", name, "--to", to) or script("equiv", name, "--faults", 20, "--save", to)
+                    or script("gls", name, "--coremark", "--save", to / "gates.txt"))
         # `save` empties results/full/final, so the picture and the wire fit come after it.
         picture = lambda: subprocess.run([sys.executable, REPO / "scripts/layout_image.py", name, REPO / "docs/img/layout.png",
                                           "--save", REPO / "results/full/final/blocks.txt"]).returncode

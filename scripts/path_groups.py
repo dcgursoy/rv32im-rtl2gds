@@ -18,9 +18,10 @@ WORK = pathlib.Path(os.environ["RVP_WORK"]) / "full"
 # A register bit can carry the name of the port it drives, so the pipeline registers come first. The members of a
 # noise cluster have another prefix than u_ on their instances.
 GROUPS = [
+    ("target buffer", r"_btb\."),
     ("ID/EX", r"idex_|fwd[12]_|_alu\.|_muldiv\.want_rem|ex_size"), ("EX/MEM", r"exmem_"), ("MEM/WB", r"memwb_|_csr\.wb_"),
     ("IF/ID", r"_core\.id_|_decode\."), ("mul/div state", r"_muldiv\.\w+_muldiv\."), ("register file", r"_regfile\."),
-    ("interrupt flops", r"irq_(ext|soft|timer)(_i)?$"), ("CSRs", r"_csr\."), ("timer", r"_timer\.|tmr_"), ("fetch state", r"_fetch\."),
+    ("interrupt flops", r"irq_(ext|soft|timer)(_i)?$"), ("CSRs", r"_csr\."), ("timer", r"_timer\.|tmr_"), ("fetch state", r"_fetch\.|btb_seq"),
     ("imem request pins", r"^imem_req_"), ("dmem request pins", r"^dmem_req_(?!ready)"), ("imem response pins", r"^imem_"),
     ("dmem response and ready pins", r"^dmem_"), ("interrupt pins", r"^irq"),
 ]

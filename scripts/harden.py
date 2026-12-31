@@ -15,6 +15,7 @@
   harden.py depth LABEL=COMMIT ...  results/full/depth.txt: how deep the logic of each version is after synthesis
   harden.py record NAME...          results/full/runs.tsv: one row per run with everything of section 9.1
   harden.py save NAME               results/full/final/: configuration, metrics, summary, paths, power and GDS of the reported run
+  harden.py save NAME --to DIR      only its summary, paths and power, in another folder
   harden.py path NAME [CORNER]      the worst path of every class with register names, cell by cell;
                                     buffers in a row are one line
   harden.py power NAME              power at the typical corner, with the activity of CoreMark on the
@@ -561,17 +562,25 @@ def record(names):
     print(f"{out}: {len(rows)} runs")
 
 
-def save(name):
-    d, out = WORK / name, REPO / "results/full/final"
-    r = summarise(d, json.loads((d / "info.json").read_text()))
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    last = last_state(d)
-    metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
-    shutil.copy(d / "config.json", out)
-    shutil.copy(d / "latency.tcl", out)
+def save(name, to=None):
+    d, out = WORK / name, pathlib.Path(to) if to else REPO / "results/full/final"
+    info = json.loads((d / "info.json").read_text())
+    r = summarise(d, info)
+    if to:
+        out.mkdir(parents=True, exist_ok=True)
+    else:
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        last = last_state(d)
+        metrics = {k: v for k, v in json.loads(last.read_text())["metrics"].items() if "__iter:" not in k}
+        (out / "metrics.json").write_text(json.dumps(metrics, indent=1, sort_keys=True) + "\n")
+        shutil.copy(d / "config.json", out)
+        shutil.copy(d / "latency.tcl", out)
     kinds, odd = flops(d)
+    entries = info.get("btb", 0)            # tag and target of an entry have no reset (docs/predictor.md section 6)
+    if entries and len(odd) == 20 * entries:
+        kinds[f"of them tags and targets of the {entries} entries of the target buffer"] = len(odd)
+        odd = []
     (out / "summary.txt").write_text(f"# Written by scripts/harden.py. git tree of rtl/: {r['rtl_tree']}\n{show(r)}\n"
                                      "  flops of the synthesised netlist: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
                                      + f"; without a reset outside the register file: {len(odd)}\n")
@@ -584,10 +593,11 @@ def save(name):
         (out / "power.txt").write_text(f"# Written by scripts/harden.py: CoreMark at {r['period']:g} ns, nom_tt_025C_1v80, activity of the gate-level simulation, W.\n"
                                        + (d / "power.txt").read_text())
     gds = next((d / "runs/run/final/gds").glob("*.gds")).read_bytes()
-    with open(out / "rvp_full_top.gds.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:    # the same bytes every time
-        z.write(gds)
+    if not to:
+        with open(out / "rvp_full_top.gds.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:    # the same bytes every time
+            z.write(gds)
     with open(out / "summary.txt", "a") as f:
-        f.write(f"  rvp_full_top.gds.gz: {len(gds)} bytes unpacked, sha256 {hashlib.sha256(gds).hexdigest()}\n")
+        f.write(f"  {'the GDS, which is not in the repository' if to else 'rvp_full_top.gds.gz'}: {len(gds)} bytes{'' if to else ' unpacked'}, sha256 {hashlib.sha256(gds).hexdigest()}\n")
     print((out / "summary.txt").read_text(), end="")
     return 0 if r["clean"] and not odd else 1
 
@@ -753,7 +763,9 @@ def main():
     p.add_argument("name")
     p.add_argument("file")
     for name in ("power", "resume", "save"):
-        sub.add_parser(name).add_argument("name")
+        p = sub.add_parser(name)
+        p.add_argument("name")
+    p.add_argument("--to", metavar="DIR")
     args = ap.parse_args()
     if args.command == "power":
         return power(args.name)
@@ -772,7 +784,7 @@ def main():
     if args.command == "record":
         return record(args.names)
     if args.command == "save":
-        return save(args.name)
+        return save(args.name, args.to)
     if args.command == "pack":
         return pack(args.name, args.file)
     if args.command == "cluster":
