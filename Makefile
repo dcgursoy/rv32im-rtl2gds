@@ -111,10 +111,11 @@ gds:
 # Every other layout that a number in docs/physical.md or results/full/ rests on: the noise clusters
 # and the sweeps in flow/full/runs.txt. Finished ones are not repeated. More than a hundred runs of 30 to 90
 # minutes each, so days on one machine; .github/workflows/batch.yml builds the same files on hosted
-# runners. Writes the comparisons and results/full/runs.tsv.
+# runners. Writes the comparisons, results/full/runs.tsv, and how much the target buffer brings with the clock counted in.
 layouts:
 	bash scripts/layouts.sh run
 	bash scripts/layouts.sh report
+	bash scripts/predictor.sh speed --save
 
 # Tiny Tapeout's own build steps on the unmodified project template (docs/tiny.md), about ten
 # minutes. Writes results/tiny/template.txt.
@@ -166,9 +167,10 @@ cache-bench:
 
 # Everything under results/fpga/: seeded faults, the clock sweeps, the final builds with the simulation of the
 # routed netlist, and CoreMark on the same memory image. Needs Vivado (fpga/README.md) and about ten hours, half of
-# them for that simulation.
+# them for that simulation. Also the builds with a target buffer (results/predictor/), which take about three hours more.
 fpga:
 	bash scripts/fpga.sh all --save
+	bash scripts/predictor.sh speed --save
 
 # The longer random run with fixed seeds.
 random:

@@ -46,6 +46,7 @@ VIVADO = os.environ.get("VIVADO", "/mnt/c/AMDDesignTools/2025.2.1/Vivado/bin/viv
 BOARD = "arty_a7_35"
 PROGRAMS = ("selftest", "coremark", "freertos")
 SWEEPS = {"arty_a7_35": [75, 90, 92.5, 95, 97.5, 100, 102.5, 105, 107.5, 110], "nexys_a7_100": [90, 100, 105, 107.5]}      # MHz
+PREDICTOR = {0: [105, 107.5, 110], 16: [105, 107.5, 110], 32: [105, 107.5, 110]}     # entries of the target buffer on BOARD: MHz
 FINAL_MHZ = 107.5               # the highest clock of the sweep on BOARD that meets timing
 CONTROL_NS = 8.0                # period of the 10 ns oscillator in the run that has to fail
 VIVADO_JOBS = int(os.environ.get("RVP_VIVADO_JOBS", "1"))      # each takes about 2 GB
@@ -497,6 +498,9 @@ def everything(args):
     """The recorded results, in the order in which they depend on each other."""
     for board, clocks in SWEEPS.items():
         if sweep(argparse.Namespace(board=board, mhz=clocks, btb=None, save=args.save)):
+            return 1
+    for entries, clocks in PREDICTOR.items():
+        if sweep(argparse.Namespace(board=BOARD, mhz=clocks, btb=entries, save=args.save)):
             return 1
     f = FINAL_MHZ
     return faults(args) or final(argparse.Namespace(board=BOARD, mhz=f, save=args.save)) or coremark(argparse.Namespace(mhz=f, save=args.save))
