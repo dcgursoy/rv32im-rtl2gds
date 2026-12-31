@@ -1,0 +1,11 @@
+With BTB_ENTRIES = 0 the circuits are those of rtl/ daa8cb2881b1 (commit 1660fde).
+git tree of rtl/ now: 2a6b3deb20bc
+  rvp_full_top                  4370 pairs of nets, all proven equal
+  the same, FETCH_DEPTH 1       4296 pairs of nets, all proven equal
+  the same, FETCH_DEPTH 2       4337 pairs of nets, all proven equal
+  the same, EXT_M 0             3892 pairs of nets, all proven equal
+  the same, RF_RESET 1          4370 pairs of nets, all proven equal
+  rvp_tiny_sys, FETCH_DEPTH 1   3506 pairs of nets, all proven equal
+  rvp_tiny_sys, FETCH_DEPTH 2   3547 pairs of nets, all proven equal
+Yosys equiv_make and equiv_simple; no assumption about the environment and no depth limit; the numbers and kinds of registers are equal too.
+Check of the check: with one comparison changed in a copy of rvp_fetch the proof fails, and with one left out in the redirect of rvp_core too.

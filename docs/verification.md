@@ -335,6 +335,12 @@ check, the 33 faults that the kernel test was tried on, and the limits of both a
 The instruction and data cache with their AXI4 port ([cache.md](cache.md)) are tested alone with random traffic and around the core in lockstep with Spike. Section 8 of
 that document says what runs and what each checker looks at. `make cache-quick` is part of CI.
 
+### 5.9 Branch prediction
+
+The branch target buffer ([predictor.md](predictor.md)) is a parameter of the core, so everything in this section runs on `btb` as well. Section 8 of that document says
+what looks at which kind of error: lockstep and the proofs at a wrong prediction that is not undone, exact cycle counts and the property group `guess` at predictions that are only useless.
+`make predictor` runs what is specific to it.
+
 ## 6. Seeded faults: can the tests find a bug?
 
 `scripts/faults.sh` puts one fault at a time into a copy of the RTL and runs three layers on

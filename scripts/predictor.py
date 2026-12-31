@@ -3,8 +3,9 @@
 
   predictor.py choice [--save]   models of several predictors on the instructions the core retires
   predictor.py cycles [--save]   the RTL with buffers of 4 to 64 entries
+  predictor.py speed [--save]    cycles and clock together, from results/ alone
 
-Both run CoreMark, Dhrystone and six small programs, each compiled in two ways, on FULL with one-cycle memories and in
+The first two run CoreMark, Dhrystone and six small programs, each compiled in two ways, on FULL with one-cycle memories and in
 lockstep with Spike, and read the logs of retired instructions. CoreMark and Dhrystone are built a second time with
 the linker's relaxation, which turns calls through a register (AUIPC and JALR) into JAL.
 
@@ -13,12 +14,17 @@ exactly the cycles measured. For each candidate it says how many cycles would be
 
 cycles: every gap between two commits is compared with the same table and with a model of the buffer
 that follows docs/predictor.md section 2. A gap that they do not explain is a failure, so what the
-buffer predicted is checked on every instruction. Results go to results/predictor/. Run through
-scripts/predictor.sh.
+buffer predicted is checked on every instruction.
+
+speed: a program is done sooner only if the cycles saved are not lost again by a slower clock. The cycles come
+from cycles.txt, the clock from the layouts (layouts.txt, medians of five) and from the FPGA builds (highest clock met).
+
+Results go to results/predictor/. Run through scripts/predictor.sh.
 """
 import argparse
 import collections
 import concurrent.futures as cf
+import re
 import sys
 
 import bench
@@ -88,11 +94,23 @@ class Buffer:
                 self.entry[i] = None
 
 
-def base_cost(prev, insn):
-    """Cycles beyond one that have nothing to do with where the program goes."""
+def after_wrong(kind):
+    """Cycles lost behind an instruction that EX redirects. The right path is fetched while a multiply or divide is still in EX
+    or a CSR instruction holds the next one in ID, so there it costs nothing."""
+    return 0 if kind in ("multiply", "divide", "system") else 2
+
+
+def goes_away(pc, insn, nxt):
+    """A taken transfer. A jump can lead to the instruction behind it, and is one all the same."""
+    return insn & 0x7f in (JAL, JALR) or nxt != (pc + 4) & MASK
+
+
+def base_cost(prev, insn, loss):
+    """Cycles beyond one that have nothing to do with where the program goes. A load whose value the next instruction needs holds it only
+    if that one is already there, and not if IF had taken the load for a jump: then the hold is over before it comes."""
     k, why = cpi.kind(insn), []
     if prev:
-        if prev[0] == "load" and prev[1] and prev[1] in cpi.reads(insn):
+        if prev[0] == "load" and prev[1] and prev[1] in cpi.reads(insn) and not loss:
             why.append("load-use")
         if prev[0] == "system":
             why.append("CSR")
@@ -112,7 +130,7 @@ class Candidate:
 
     def loss(self, pc, insn, nxt, held):
         op, seq = insn & 0x7f, (pc + 4) & MASK
-        taken = nxt != seq
+        taken = goes_away(pc, insn, nxt)
         if op in self.perfect:
             return 0
         guess = self.buffer.look(seq) if self.buffer else None
@@ -121,7 +139,7 @@ class Candidate:
         if op == JALR:
             return 2
         if guess is not None:
-            return 0 if guess == nxt else 2
+            return 0 if guess == nxt and taken else after_wrong(cpi.kind(insn))
         early = op == JAL and self.jal or op == BRANCH and self.back and insn >> 31
         if op == BRANCH and self.n:
             i = (pc >> 2) % self.n
@@ -134,7 +152,7 @@ class Candidate:
     def cycles(self, rows, first, last):
         total, prev, loss, before, start = 0, None, 0, 0, 0
         for i, (_, pc, insn, rd, nxt) in enumerate(rows[:last + 1]):
-            k, cost = base_cost(prev, insn)
+            k, cost = base_cost(prev, insn, loss)
             own = cpi.COST[k] if k in ("multiply", "divide") else 0
             if prev:
                 total += 1 + loss + cost
@@ -181,7 +199,7 @@ def one_measured(path, entries):
     for i, (cycle, pc, insn, rd, nxt) in enumerate(rows[:last + 1]):
         if i == first:
             seen.clear()
-        k, cost = base_cost(prev, insn)
+        k, cost = base_cost(prev, insn, loss)
         if prev:
             extra = cycle - prev[2] - 1 - cost - loss
             # Behind two predicted transfers in a row a cycle may be missing: there is one register for the address.
@@ -190,12 +208,12 @@ def one_measured(path, entries):
             elif extra:
                 odd[(prev[0], k, extra)] += 1
         op, seq = insn & 0x7f, (pc + 4) & MASK
-        taken = nxt != seq
+        taken = goes_away(pc, insn, nxt)
         guess = buffer.look(seq) if buffer else None
         if buffer:
             buffer.learn(seq, guess, taken and op in (BRANCH, JAL), nxt)
         right = taken and guess == nxt and op != JALR
-        loss = 0 if right or (not taken and guess is None) else 2
+        loss = 0 if right or (not taken and guess is None) else after_wrong(k)
         if taken:
             seen["right" if right else "return or call" if op == JALR else "wrong"] += 1
         elif guess is not None:
@@ -279,19 +297,57 @@ def cycles(args, pool):
     return "cycles.txt", text, odd
 
 
+def speed():
+    """From what is recorded already, so that every number of it can be looked up."""
+    results = sim.REPO / "results"
+    read = lambda name: (results / name).read_text(encoding="utf-8")
+    fewer = {int(m[1]): [float(x) for x in m[2].split()]                              # cycles without / with, as in HEAD
+             for m in re.finditer(r"^(\d+) entries +\d+((?: +[\d.]+){7})$", read("predictor/cycles.txt"), re.M)}
+    out = [f"{'':34s}{'clock':>10s}{'against':>9s}{'CoreMark':>17s}{'Dhrystone':>18s}{'mean':>9s}{'relaxed':>9s}{'lowest':>9s}",
+           f"{'':34s}{'MHz':>10s}{'none':>9s}{'-O2':>9s}{'tuned':>9s}{'-O2':>9s}{'tuned':>9s}{'16 runs':>9s}{'4 runs':>9s}{'of 20':>9s}"]
+
+    def row(text, clock, none, gains):
+        out.append(f"{text:34s}{clock:10.1f}{clock / none:9.3f}" + "".join(f"{g * clock / none:9.3f}" for g in gains))
+
+    out.append("cycles alone, the same clock")
+    for n, gains in fewer.items():
+        out.append(f"{f'  {n} entries':53s}" + "".join(f"{g:9.3f}" for g in gains))
+    layouts = read("predictor/layouts.txt").split("period needed, the larger of the two")[1].split("\n\n")[0]
+    median = {m[1]: 1000 / float(m[2]) for m in re.finditer(r"^  (\w+) \w{12} +([\d.]+)", layouts, re.M)}
+    out.append("sky130, medians of five layouts asked for 16 ns")
+    row("  no buffer", median["none"], median["none"], [1] * 7)
+    for name, clock in median.items():
+        if name != "none":
+            row(f"  {name.removeprefix('btb')} entries", clock, median["none"], fewer[int(name.removeprefix("btb"))])
+    board, highest = "arty_a7_35", r"highest of these clocks that meets timing: ([\d.]+) MHz"
+    none = float(re.search(highest, read(f"fpga/{board}.txt"))[1])
+    built = {n: results / f"predictor/{board}_btb{n}.txt" for n in SIZES}
+    if any(f.exists() for f in built.values()):
+        out.append("Artix-7 (Arty A7-35T), highest clock that meets timing")
+        row("  no buffer", none, none, [1] * 7)
+        for n, f in built.items():
+            if f.exists():
+                row(f"  {n} entries", float(re.search(highest, read(f"predictor/{f.name}"))[1]), none, fewer[n])
+    return "speed.txt", "programs per second with the buffer / without it: the ratio of the cycles times that of the clocks\n" + "\n".join(out) + "\n", 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["choice", "cycles"])
+    ap.add_argument("what", choices=["choice", "cycles", "speed"])
     ap.add_argument("--save", action="store_true")
     args = ap.parse_args()
     tree = provenance.rtl_tree()
-    with cf.ProcessPoolExecutor(sim.JOBS) as pool:
-        name, text, bad = {"choice": choice, "cycles": cycles}[args.what](args, pool)
+    if args.what == "speed":
+        name, text, bad = speed()
+    else:
+        with cf.ProcessPoolExecutor(sim.JOBS) as pool:
+            name, text, bad = {"choice": choice, "cycles": cycles}[args.what](args, pool)
     print(text, end="")
     if args.save and not bad:
         f = sim.REPO / "results/predictor" / name
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(f"# Written by scripts/predictor.py {args.what}. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated.\n"
+        clock = "" if args.what != "speed" else " The clock is from timing analysis of layouts and FPGA builds."
+        f.write_text(f"# Written by scripts/predictor.py {args.what}. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated.{clock}\n"
                      f"# git tree of rtl/: {tree}\n" + text, newline="\n")
     return 1 if bad else 0
 

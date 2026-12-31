@@ -73,10 +73,12 @@ every hint is checked.
 
 The buffer needs `FETCH_DEPTH` = 3; with `BTB_ENTRIES` not 0 another depth is refused. New state in `rvp_fetch`, all 0 after reset:
 
-- `follow`: a request that is kept has been transferred, and nothing has been requested behind it yet. `fetch_pc` is then its address + 4.
+- `follow`: a request that is kept has been transferred, and no kept request behind it. `fetch_pc` is then its address + 4. It is looked at only while no request
+  is held; if one is, the successor has been chosen already and waits for ready.
 - `jump`, `jump_head`, `jump_pc`: one kept instruction, called the jumper, is followed by the predicted address `jump_pc` and not by its own address + 4.
   `jump_head` is 1 if it is the next to leave ID, and 0 if one other instruction is before it. There are never two: a request needs a free place among three.
-- `jumped`: the instruction that left ID last was the jumper.
+- `jumped`: an instruction left ID at the last clock edge, and it was the jumper. In every other cycle it is 0. EX looks at it in the first cycle of an instruction only,
+  which is that cycle.
 
 Rules, in addition to those of spec section 5.3:
 
@@ -88,7 +90,7 @@ Rules, in addition to those of spec section 5.3:
   `jump` is 1, no request is presented in this cycle. Otherwise the request goes to `fetch_pc`.
 - A request that has been presented is not changed any more (rule P2), whatever the buffer says later.
 - **Head.** When the jumper leaves ID, `head_pc` becomes `jump_pc`, `jumped` becomes 1 and `jump` 0. If an instruction leaves ID in the very cycle in which it becomes the jumper,
-  the same happens with the address predicted in that cycle, and `jump` stays 0. For every other instruction `head_pc` advances by 4 and `jumped` becomes 0.
+  the same happens with the address predicted in that cycle, and `jump` stays 0. For every other instruction `head_pc` advances by 4 and `jumped` is 0.
 - `jump` is a register, and the prediction looks at the register: that the jumper leaves ID now frees the place for the next cycle only. The request outputs do not depend on
   whether ID advances, and are still functions of registers and of the two redirects (spec section 4.6).
 - **Redirect** clears `jump`, and `follow` unless the target is transferred in the same cycle.
@@ -110,33 +112,38 @@ In the first cycle that an instruction spends in EX, `head_pc` is the address at
 
 As before the redirect is raised once, in the first cycle, and squashes ID and IF.
 
-Costs with one-cycle memories: a wrong prediction loses two cycles, whatever the instruction is. A transfer predicted right loses none, or one if the instruction before it was predicted
+Costs with one-cycle memories: a wrong prediction loses two cycles. Behind a multiply, a divide, a CSR instruction, FENCE.I or MRET it loses nothing, because the next
+instruction has to wait there for longer anyway (a multiply waits 32 / `MUL_STEP` cycles; with `MUL_STEP` = 32 that is one, and a wrong prediction loses the other). Behind a load the wait for its value is over within the two cycles. A transfer predicted right loses none, or one if the instruction before it was predicted
 right too and is still in ID: there is one register for a predicted address. A jump to itself therefore takes 3 cycles for 2 rounds. In CoreMark this happens
 once in about 2,900 cycles.
 
 ## 5. What it means for the memory
 
-A fetch address may now be one that no instruction of the program ever names: an address made from old target bits, anywhere in the 16 KiB block of the address behind an instruction. Without the
+A fetch address may now be one that no instruction of the program ever names, made from old target bits. Without the
 buffer, over-fetch reaches only a few words beyond a transfer (spec section 4.3), and a register with a read side effect could stand behind the last instruction at that
-distance. **With the buffer that distance rule does not hold.** No such register may lie in a 16 KiB block that holds instructions or in the one behind it, unless the device
-tells instruction fetches from loads and answers them with an error. As before, every address must get an answer, and the number of outstanding requests does not
+distance. **With the buffer no distance is promised.** One prediction stays in the 16 KiB block of the address behind the instruction. But the words found there are looked up
+as well, and each step can go on into the next block until EX or WB sets the path right. In the reviews the core fetched from the third block behind the last one that held
+instructions. So a device with read side effects has to answer every instruction fetch with an error, wherever it lies. The core has an interface of its own for
+fetches, and the caches mark them on the bus (`ARPROT[2]`). As before, every address must get an answer, and the number of outstanding requests does not
 change. A slow answer to a wrong prediction delays the right path, because responses come in order.
 
 ## 6. What changes in the specification when it is on
 
 | Section of spec.md | Change |
 |---|---|
-| 3.4, interrupt latency | "Taken branch or jump in its first EX cycle" reads "instruction that EX redirects"; one that was predicted right belongs to the row of any other instruction. The maximum of 7 cycles stays (proven). |
+| 1.2 and 5.14, cycles | 2 for each redirect instead of 2 for each taken transfer, with the exceptions of section 4, and the 1 named there |
+| 3.4, interrupt latency | "Taken branch or jump in its first EX cycle" reads "instruction that EX redirects"; one that was predicted right belongs to the row of any other instruction. A CSR instruction in EX that is redirected keeps its own row: the larger number counts. The maximum of 7 cycles stays (proven). |
 | 4.3, over-fetch | section 5 above |
-| 5.3, `fetch_pc` and `head_pc` | section 3 above |
-| 5.5, which instructions redirect | section 4 above |
-| 5.14, cycles | 2 for each redirect instead of 2 for each taken transfer, and the 1 of section 4 |
+| 5.3, the rules for a request, `fetch_pc` and `head_pc` | section 3 above. There can be a place in the FIFO and no request: a hit behind a jumper that has not left ID |
+| 5.5, 5.8, and rows H7, H21, H22 and H25 of 5.10: which instructions redirect | section 4 above. Where these say "taken branch, JAL or JALR", read "instruction that EX redirects" |
+| 6, what a squashed instruction can do | "It raises no redirect either, with one exception: a branch or jump directly behind a load or store" reads "an instruction that EX redirects directly behind a load or store". If a branch there reads a register that was never written, its entry in the buffer is unknown as well, and stays so in a four-state simulation. The rule for the start-up code that follows there covers this too. |
+| 6, which flops are reset, and the check of their number | Tag and target of each entry have no reset, 20 bits for each. The valid bit says whether they mean anything, and it is reset. `scripts/comb_paths.py` counts them |
 
 ## 7. The core without the buffer is the core from before
 
 The results of this repository outside `results/predictor/` (layout, proofs, coverage, benchmark scores) were made before the buffer existed, from the `rtl/` with the
-git id `daa8cb2881b1`. `scripts/btb_off.sh` proves with Yosys that with `BTB_ENTRIES` = 0 the FULL macro and the TINY system in both fetch depths are still the same circuits: every net that has a
-name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). A copy of the core with one changed comparison fails the same proof.
+git id `daa8cb2881b1`. `scripts/btb_off.sh` proves with Yosys that with `BTB_ENTRIES` = 0 the FULL macro, also with the other parameters that are tested, and the TINY system in both fetch depths are still the same circuits: every net that has a
+name in both, among them what each register is loaded with, is the same function (`results/predictor/off.txt`). Two copies of the core with one change each, in the fetch stage and in EX, fail the same proof.
 
 ## 8. How it is checked
 
@@ -151,12 +158,13 @@ claim a hit, or not, with any address. What is proven of the core then holds for
 | `scripts/props.sh --configs btb` | All groups of [formal.md](formal.md) section 2, proven by induction: the instructions are executed in program order, none lost and none twice; each is the word at its PC and has the effect of the ISA model; the protocol of both interfaces; traps, CSRs, the interrupt latency of at most 7 cycles, and that the core never stops |
 | `scripts/rvfi.sh --configs btb` | The riscv-formal checks of FULL, bounded, at the same depths |
 | `scripts/comb_paths.sh` | No new path from an input to an output, no latch |
+| `scripts/props.sh --configs btb --groups guess` | Predictions are used and learned from, by induction: EX redirects exactly when IF went somewhere else than the instruction, the buffer hears of each instruction once and hears the truth, and IF never waits when it could ask for the next word |
 | `scripts/cache_props.sh --groups fair_btb` | What the caches assume about the core: at most three data accesses while one fetch waits |
 
 **The buffer.** `formal/props/btb_props.sv` compares it in all five sizes with a model of the table in section 2, by induction and with nothing assumed: when it hits,
 which address it names, and that each entry is what the last writes made of it.
 
-**Time.** `sw/directed/p01_predict.S` measures 51 calls of short routines and compares each with the exact number of cycles that sections 2 to 4 give: loops, jumps behind jumps, a branch that changes its mind,
+**Time.** `sw/directed/p01_predict.S` measures 53 calls of short routines and compares each with the exact number of cycles that sections 2 to 4 give: loops, jumps behind jumps, a branch that changes its mind,
 targets in another block, instructions that share an entry with a jump, and FENCE.I. `scripts/predictor.py cycles` goes further: for 20 compiled programs it runs a model of the buffer
 next to the core and demands that each of the gaps between two retired instructions is the one that the rules give.
 
@@ -164,6 +172,12 @@ next to the core and demands that each of the gaps between two retired instructi
 address behind them, and nothing of that may remain. The same with a load that fails directly ahead of such an instruction, so that the flush comes one cycle after
 the wrong prediction was undone. Another jump is predicted to an address where there is no memory.
 
-**Everything else** runs with the buffer as it does without: the directed tests, random programs in lockstep with Spike with 16 and with 4 entries,
-riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 14 faults were planted in it
+**Interrupts.** `sw/directed/p03_predict_irq.S` lets an interrupt arrive in each of 24 cycles around wrong predictions of six kinds and around a right one.
+
+**A buffer that says anything.** The real buffer is wrong only where two instructions share an entry and a tag. With 16 entries they are 16 KiB apart, and most test programs are
+shorter than that. In the configuration `btbx` `tb/btb_random.sv` stands in for the buffer: it changes its answer in every cycle and names right, wrong, near and
+impossible addresses. The directed tests, the random programs and riscv-tests run on it in lockstep with Spike.
+
+**Everything else** runs with the buffer as it does without: the directed tests, random programs with 16 and with 4 entries,
+riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 24 faults were planted in it
 ([verification.md](verification.md) section 6).

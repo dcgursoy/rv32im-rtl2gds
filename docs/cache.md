@@ -46,7 +46,7 @@ Two things for whoever connects the bus:
 - Fetches are speculative ([spec.md](spec.md) section 4.3), and here they share the bus with the data.
   Code in the uncached half must not end closer than four words in front of a register that a read
   changes, or the device has to answer reads marked as instruction (`ARPROT[2]` = 1) with an error. With a branch target buffer in
-  the core (`BTB_ENTRIES`, 0 by default) the distance is no longer four words but up to two blocks of 16 KiB
+  the core (`BTB_ENTRIES`, 0 by default) no distance is enough, and the device has to do that
   ([predictor.md](predictor.md) section 5).
 - The subordinates on the bus have to be reset together with the core, by `rst_sync_no`, as rule P8
   says: a beat of a read from before the reset would be taken for one of the first line.

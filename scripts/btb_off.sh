@@ -4,22 +4,26 @@
 #   btb_off.sh [--save]
 #
 # Takes rtl/ of the commit BASE, whose layout, proofs and measurements are in results/, and proves with Yosys that the
-# FULL macro and the TINY system of today with their default parameters are the same circuits. Nets are paired by name.
+# FULL macro and the TINY system of today with their default parameters are the same circuits, and FULL with the other
+# parameters that are tested: one and two fetch entries, no multiply and divide, a register file with a reset. Nets are paired by name.
 # For every pair a SAT solver shows that the two are the same function of registers, inputs and other pairs. Registers
 # are among the pairs with what they are loaded with, so this is an induction over time: no depth limit,
-# and nothing is assumed about the environment. As a check of the check, one comparison in a copy of today's core is
-# changed, and the proof must fail. --save writes results/predictor/off.txt.
+# and nothing is assumed about the environment. As a check of the check, one comparison is changed in a copy of today's
+# fetch stage and one in a copy of today's EX stage, and both proofs must fail. --save writes results/predictor/off.txt.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/env.sh"
 BASE=1660fde
-OUT="$RVP_WORK/btb_off"; rm -rf "$OUT"; mkdir -p "$OUT/old" "$OUT/new" "$OUT/bad"
+OUT="$RVP_WORK/btb_off"; rm -rf "$OUT"; mkdir -p "$OUT/old" "$OUT/new" "$OUT/bad" "$OUT/worse"
 git -C "$RVP_REPO" archive "$BASE" rtl | tar -x -C "$OUT/old" --strip-components=1
-cp "$RVP_REPO"/rtl/*.sv "$OUT/new"; cp "$RVP_REPO"/rtl/*.sv "$OUT/bad"
+for copy in new bad worse; do cp "$RVP_REPO"/rtl/*.sv "$OUT/$copy"; done
 new=$(PYTHONPATH="$HERE" RVP_REPO="$RVP_REPO" python3 -c 'import provenance; print(provenance.rtl_tree())')
 old=$(git -C "$RVP_REPO" rev-parse --short=12 "$BASE:rtl")
 grep -q "assign out_room = out_q < CW'(FETCH_DEPTH);" "$OUT/bad/rvp_fetch.sv"
 sed -i "s/assign out_room = out_q < CW'(FETCH_DEPTH);/assign out_room = out_q <= CW'(FETCH_DEPTH);/" "$OUT/bad/rvp_fetch.sv"
+grep -q "redirect        = ex_ct_taken && !ex_target\[1\] && ex_first;" "$OUT/worse/rvp_core.sv"
+sed -i "s/redirect        = ex_ct_taken && !ex_target\[1\] && ex_first;/redirect        = ex_ct_taken \&\& !ex_target[1] \&\& !redir_done_q;/" "$OUT/worse/rvp_core.sv"
+if cmp -s "$OUT/worse/rvp_core.sv" "$OUT/new/rvp_core.sv"; then echo "btb_off: the change was not made" >&2; exit 1; fi
 
 CORE="rvp_pkg rvp_alu rvp_decode rvp_regfile rvp_fetch rvp_muldiv rvp_csr rvp_core rvp_timer rvp_rst_sync rvp_sync2"
 
@@ -59,17 +63,27 @@ EOF
 TINY="rvp_qspi_bridge rvp_tiny_sys"
 prove new full rvp_full_top rvp_full_top & a=$!
 (prove new tiny1 rvp_tiny_sys "$TINY" -chparam FETCH_DEPTH 1 && prove new tiny2 rvp_tiny_sys "$TINY" -chparam FETCH_DEPTH 2) & b=$!
-if prove bad tiny2 rvp_tiny_sys "$TINY" -chparam FETCH_DEPTH 2; then echo "btb_off: the changed core was not found" >&2; exit 1; fi
-grep -q "ERROR: Found .* unproven" "$OUT/bad-tiny2.log" || { echo "btb_off: the check of the check stopped for another reason, see $OUT/bad-tiny2.log" >&2; exit 1; }
 wait $a || { echo "btb_off: FULL is not proven, see $OUT/new-full.log" >&2; exit 1; }
+(prove new depth1 rvp_full_top rvp_full_top -chparam FETCH_DEPTH 1 && prove new depth2 rvp_full_top rvp_full_top -chparam FETCH_DEPTH 2) & c=$!
 wait $b || { echo "btb_off: TINY is not proven, see $OUT/new-tiny*.log" >&2; exit 1; }
+(prove new nomul rvp_full_top rvp_full_top -chparam EXT_M 0 && prove new reset rvp_full_top rvp_full_top -chparam RF_RESET 1) & d=$!
+wait $c || { echo "btb_off: another depth is not proven, see $OUT/new-depth*.log" >&2; exit 1; }
+for copy in bad worse; do
+  if prove $copy tiny2 rvp_tiny_sys "$TINY" -chparam FETCH_DEPTH 2; then echo "btb_off: the changed core ($copy) was not found" >&2; exit 1; fi
+  grep -q "ERROR: Found .* unproven" "$OUT/$copy-tiny2.log" || { echo "btb_off: the check of the check stopped for another reason, see $OUT/$copy-tiny2.log" >&2; exit 1; }
+done
+wait $d || { echo "btb_off: other parameters are not proven, see $OUT/new-nomul.log and new-reset.log" >&2; exit 1; }
 count() { grep -o "[0-9]*" "$OUT/new-$1.count" | head -1; }
 text="With BTB_ENTRIES = 0 the circuits are those of rtl/ $old (commit $BASE).
 git tree of rtl/ now: $new
   rvp_full_top                  $(count full) pairs of nets, all proven equal
+  the same, FETCH_DEPTH 1       $(count depth1) pairs of nets, all proven equal
+  the same, FETCH_DEPTH 2       $(count depth2) pairs of nets, all proven equal
+  the same, EXT_M 0             $(count nomul) pairs of nets, all proven equal
+  the same, RF_RESET 1          $(count reset) pairs of nets, all proven equal
   rvp_tiny_sys, FETCH_DEPTH 1   $(count tiny1) pairs of nets, all proven equal
   rvp_tiny_sys, FETCH_DEPTH 2   $(count tiny2) pairs of nets, all proven equal
 Yosys equiv_make and equiv_simple; no assumption about the environment and no depth limit; the numbers and kinds of registers are equal too.
-Check of the check: with one comparison changed in a copy of rvp_fetch the proof fails."
+Check of the check: with one comparison changed in a copy of rvp_fetch the proof fails, and with one left out in the redirect of rvp_core too."
 echo "$text"
 if [[ "${1:-}" == --save ]]; then mkdir -p "$RVP_REPO/results/predictor"; echo "$text" > "$RVP_REPO/results/predictor/off.txt"; fi
