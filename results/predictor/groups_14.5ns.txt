@@ -1,0 +1,17 @@
+# Written by scripts/path_groups.py from the layouts of the clusters: the slowest path into each group of registers or pins.
+max_ss_100C_1v60, medians over the cluster: slack ns, delay ns, cells + buffers, start of the path in most members
+                      none                                btb16                               btb32
+fetch state            -0.54 14.45 20 +14  ID/EX              -0.96 14.95 24 +12  ID/EX               0.21 13.63 20 +10  ID/EX
+timer                   0.07 13.87 20 +10  ID/EX              -0.74 14.64 23 +13  ID/EX               0.65 13.35 16 +14  ID/EX
+EX/MEM                 -0.45 14.38 21 +14  ID/EX              -0.72 14.59 24 + 9  ID/EX               0.34 13.65 20 +10  ID/EX
+dmem request pins       0.21 11.05 18 + 6  ID/EX              -0.51 11.74 19 + 8  ID/EX               1.09 10.17 16 + 8  ID/EX
+imem request pins       0.01 11.30 20 + 6  ID/EX              -0.42 11.65 22 +11  ID/EX               0.98 10.25 13 + 9  ID/EX
+mul/div state           0.01 13.84 21 +10  mul/div state      -0.34 14.21 23 + 9  ID/EX               0.81 13.08 20 +10  mul/div state
+interrupt flops         0.64 13.36 21 + 2  timer               0.23 13.64 20 + 0  timer               0.77 13.19 20 + 4  timer
+ID/EX                   0.50 13.49 20 + 6  IF/ID               0.29 13.63 24 + 4  IF/ID               0.93 12.57 20 + 6  IF/ID
+target buffer         -                                     0.38 13.37 16 +16  ID/EX               0.63 13.08 16 +15  ID/EX
+IF/ID                   0.59 13.06 15 +16  ID/EX               0.39 13.09 16 +13  ID/EX               0.57 13.18 16 +14  ID/EX
+CSRs                    2.42 11.58 19 + 5  MEM/WB              1.37 12.45 23 + 4  MEM/WB              1.44 12.61 20 + 6  MEM/WB
+register file           2.39 11.28  8 +16  MEM/WB              3.59 10.15  8 +14  MEM/WB            -
+control                 3.31 10.30 11 +14  MEM/WB              8.55  2.74  0 + 3  control             8.60  2.65  0 + 3  control
+MEM/WB                  4.42  6.52  4 + 9  dmem response and ready pins  3.56  7.58  7 +10  dmem response and ready pins-
