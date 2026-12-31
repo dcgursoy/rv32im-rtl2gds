@@ -372,3 +372,15 @@ are recorded in the changelog at the end of `docs/spec.md`.
   so does every script that takes the core from `RVP_RTL_DIR`.
 - **Caught by:** the reviewer's run: the same faulty copy now fails.
 - **Recorded results:** not affected. The campaigns with faults give each copy a folder of its own, and all results of the caches are recorded again but the FPGA build, which uses no simulator.
+
+## 27. The checks around the branch target buffer had a false alarm and two blind spots (2026-12-30, branch prediction)
+
+- **Symptom:** three points from the review of the design, before the RTL was reviewed. None is an error of the RTL.
+  - `tb/irq_latency.sv` stops a correct core: an interrupt that becomes visible while a CSR instruction in EX is redirected, because IF had taken it for a jump, is handled after 6 cycles. The monitor demanded 5.
+  - No proof and no test failed for a core that undoes every right prediction, or tells the buffer something wrong, or lets IF idle. Such a core computes the right results, only later.
+  - The real buffer is wrong only where two instructions share an entry and a tag. Random programs are too short for that, so in them a wrong prediction was always a branch that is not taken this time.
+- **Root cause:** the monitor treated "EX redirects" and "taken transfer" as the same thing, which they were until now. The properties were about what instructions do, and a prediction does nothing.
+- **Fix:** the CSR instruction keeps its row in the monitor. The group `guess` of `formal/props/core_props.sv` states when EX redirects, what the buffer hears and when IF asks. In the configuration `btbx`
+  `tb/btb_random.sv` takes the place of the buffer and answers at random, so ordinary programs meet every kind of wrong prediction.
+- **Caught by:** `p03_predict_irq` fails with the old monitor and passes with the new one. Seven of the planted faults cost only time, and `guess` finds them.
+- **Recorded results:** not affected. The monitor was too strict and never too lenient, and nothing with a buffer had been recorded.

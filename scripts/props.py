@@ -59,6 +59,7 @@ GROUPS = {                            # group: (k, macro)
     "bcov":  (330, "FV_COVER"),
     "btb":   (2, "PROPS_BTB"),
     "btbcov": (12, "PROPS_COVER_BTB"),
+    "guess": (3, "PROPS_GUESS"),
 }
 # Groups that are not about rvp_core: the property module, its RTL, and their only configuration.
 OTHER = {
@@ -69,7 +70,8 @@ OTHER = {
     "btb":   ("btb_props", ["rvp_btb"], "btb"),               # the buffer itself, not what stands in for it
     "btbcov": ("btb_props", ["rvp_btb"], "btb"),
 }
-CORE_OWN = ("reg", "pc", "insn", "bus", "trap", "csr", "lat", "sem", "live")     # groups with statements of their own in core_props.sv
+BTB_ONLY = ("guess",)                 # groups of the core that only the configuration btb has
+CORE_OWN = ("reg", "pc", "insn", "bus", "trap", "csr", "lat", "sem", "live", "guess")     # groups with statements of their own in core_props.sv
 COVERS = ("cover", "ccov", "lcov", "scov", "vcov", "bcov", "btbcov")
 # Group "live": the most cycles without a commit, outside a multiply or divide, when a request waits
 # at most two cycles and a response takes at most three. Group "vcov" reaches each of them.
@@ -156,6 +158,17 @@ MUTANTS = {
     "btb_jump_stays": ("rvp_fetch", "jump_q      <= jump_now && !jump_leaves && !redirect;", "jump_q      <= jump_now && !jump_leaves;", "insn"),
     "btb_follow_old": ("rvp_fetch", "follow_q    <= xfer_kept || (follow_q && !redirect);", "follow_q    <= xfer_kept || follow_q;", "rtl"),
     "btb_held_moves": ("rvp_fetch", "predict  = new_req && hit && !held_q && !redirect;", "predict  = new_req && hit && !redirect;", "rtl"),
+    "btb_low_bits":   ("rvp_core", "(id_pc == idex_q.imm[31:2])", "(id_pc[13:2] == idex_q.imm[13:2])", "pc"),
+    "btb_flag_lost":  ("rvp_fetch", "jumped_q    <= jump_leaves;", "jumped_q    <= jump_leaves && jump_q;", "pc"),
+    "btb_disc_count": ("rvp_fetch", "((count_q + out_q - disc_q) == CW'(1))", "((count_q + out_q) == CW'(1))", "insn"),
+    # Of these only the time suffers
+    "btb_undo_right": ("rvp_core", "redirect = ex_check && !ex_target[1] && !(ex_go && ex_right);", "redirect = ex_check && !ex_target[1];", "guess"),
+    "btb_wr_always":  ("rvp_core", ".wr_valid_i (ex_check),", ".wr_valid_i (idex_q.valid && !is_flush_class(idex_q.ctrl.cls) && !older_flush),", "guess"),
+    "btb_wr_dropped": ("rvp_core", ".wr_valid_i (ex_check),", ".wr_valid_i (idex_q.valid && !is_flush_class(idex_q.ctrl.cls) && !redir_done_q),", "guess"),
+    "btb_wr_where":   ("rvp_core", ".wr_seq_i   (ex_seq),", ".wr_seq_i   (idex_q.pc),", "guess"),
+    "btb_wr_right":   ("rvp_core", ".wr_right_i (ex_right),", ".wr_right_i (1'b0),", "guess"),
+    "btb_idle":       ("rvp_fetch", "(room && !(hit && jump_q))", "(room && !(follow_q && jump_q))", "guess"),
+    "btb_after_wait": ("rvp_fetch", "follow_q    <= xfer_kept || (follow_q && !redirect);", "follow_q    <= (xfer_kept && !held_q) || (follow_q && !xfer_kept && !redirect);", "guess"),
     "btb_tag":        ("rvp_btb", "valid_q[rd_idx] && (tag == rd_tag);", "valid_q[rd_idx];", "btb"),
     "btb_far":        ("rvp_btb", "!wr_right_i && near;", "!wr_right_i;", "btb"),
     "btb_strong":     ("rvp_btb", "replace = enter && !strong_q[wr_idx];", "replace = enter;", "btb"),
@@ -177,7 +190,7 @@ COUNTS = {(c, g): n for c, row in {
     "tiny1": (75, 103, 83, 92, 85, 100, 163, 79, 130, 81, 17, 18, 5, 41, 1),
     "tiny2": (77, 105, 85, 95, 87, 102, 165, 81, 132, 83, 17, 18, 5, 41, 1),
     "btb":   (83, 127, 91, 102, 93, 108, 171, 87, 140, 89, 24, 18, 5, 49, 1),
-}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7, ("btb", "btb"): 35, ("btb", "btbcov"): 30}
+}.items() for g, n in zip(GROUPS, row)} | {("tiny1", "bridge"): 85, ("tiny1", "bcov"): 7, ("btb", "btb"): 35, ("btb", "btbcov"): 30, ("btb", "guess"): 96}
 
 
 def put(path, data):
@@ -341,7 +354,7 @@ def main():
         jobs = [("tiny2" if m.startswith("e_") else "btb" if m.startswith("btb_") else "full", v[3], m) for m, v in MUTANTS.items() if m in args.only]
         lines.append(f"# {'fault':16s} {'group':6s} {'result':8s} first counterexample")
     else:
-        jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c]
+        jobs = [(c, g, None) for c in args.configs for g in args.groups if OTHER.get(g, (0, 0, c))[2] == c and (g not in BTB_ONLY or c == "btb")]
         lines.append(f"# {'config':6s} {'group':6s} {'k':>3s} {'statements':>10s} {'result':8s} {'seconds':>7s}")
     with cf.ThreadPoolExecutor(args.jobs) as pool:
         rows = list(pool.map(lambda a: run(*a, reuse=args.reuse), jobs))

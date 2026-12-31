@@ -13,7 +13,8 @@
 // timing assumptions of PROPS_LAT, PROPS_LIVE and PROPS_ZERO_WAIT.
 //
 // Groups, chosen by macro: PROPS_RTL (the assertions in the RTL and the protocol checker),
-// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM.
+// PROPS_REG, PROPS_PC, PROPS_INSN, PROPS_BUS, PROPS_TRAP, PROPS_CSR, PROPS_LAT, PROPS_SEM, and with a target
+// buffer PROPS_GUESS.
 
 `ifndef RVP_FORMAL_DEPTH
 `define RVP_FORMAL_DEPTH 3
@@ -1307,6 +1308,72 @@ module core_props (
     end
   end
 `endif
+`endif
+
+`ifdef PROPS_GUESS
+  // --- Predictions are used and learned from (docs/predictor.md sections 2 to 4) ----------------
+  // A core that undoes right predictions, asks for nothing while it could, or tells the buffer something wrong still executes
+  // every instruction as it should: only time is lost, and no other group sees it.
+  // p_redirect: EX redirects if and only if IF did not go on where the instruction goes. p_wr_*: the buffer hears of every
+  // instruction that can still commit once, in its first cycle in EX, and hears the truth. p_request, p_follow: IF asks for the next word
+  // whenever there is a place for it, at the predicted address if there is a hit that it can follow.
+  (* hierconn *) wire        \dut.flush ;
+  (* hierconn *) wire        \dut.id_jumped ;
+  (* hierconn *) wire        \dut.btb_hit ;
+  (* hierconn *) wire [31:2] \dut.btb_target ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_valid_i ;
+  (* hierconn *) wire [31:2] \dut.g_btb.u_btb.wr_seq_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_jumped_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_right_i ;
+  (* hierconn *) wire        \dut.g_btb.u_btb.wr_taken_i ;
+  (* hierconn *) wire [31:2] \dut.g_btb.u_btb.wr_target_i ;
+
+  logic g_redir;                   // the program counter is set by EX or WB
+  logic g_new;                     // the instruction in EX came there at the last edge
+  logic g_open;                    // a request that is kept was transferred, and none behind it
+  assign g_redir = \dut.redirect || \dut.flush ;
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      g_new  <= 1'b0;
+      g_open <= 1'b0;
+    end else begin
+      g_new <= \dut.id_adv && !g_redir;
+      if (imem_req_valid && imem_req_ready && !(\dut.u_fetch.held_q && (\dut.u_fetch.stale_q || g_redir))) g_open <= 1'b1;
+      else if (g_redir) g_open <= 1'b0;
+    end
+  end
+
+  logic        g_first, g_branch, g_goes, g_there;
+  logic [31:2] g_next;
+  // An instruction that may commit, in its first cycle in EX, and not a carrier, FENCE.I or MRET
+  assign g_first  = e.valid && g_new && !e_fl && !m_fl && !w_fl;
+  assign g_goes   = \dut.ex_ct_taken && !\dut.ex_target [1];                      // a transfer to an aligned target
+  assign g_branch = g_goes && (e.ctrl.ct != rvp_pkg::CT_JALR);                     // that the buffer may learn
+  assign g_next   = g_goes ? \dut.ex_target [31:2] : e.pc + 30'd1;
+  // IF went on where the instruction goes. For JALR that does not count, and a taken transfer to a misaligned address goes nowhere.
+  assign g_there  = !g_goes ? !\dut.id_jumped : (g_branch && \dut.id_jumped && (f_head_pc == g_next));
+
+  logic g_room, g_blocked;
+  assign g_room    = \dut.u_fetch.fetch_en_q && !\dut.u_fetch.held_q && (8'(f_count) + 8'(f_out) < 8'(FETCH_DEPTH));
+  assign g_blocked = g_open && \dut.btb_hit && \dut.u_fetch.jump_q ;
+
+  always @(posedge clk_i) begin
+    if (rst_ni) begin
+      i_new:         assert (!e.valid || (g_new == !\dut.redir_done_q ));
+      p_open:        assert (g_open == \dut.u_fetch.follow_q );
+      p_redirect:    assert (\dut.redirect == (g_first && !g_there && !(\dut.ex_ct_taken && \dut.ex_target [1])));
+      p_jumped:      assert (!g_first || \dut.id_jumped || (f_head_pc == e.pc + 30'd1));
+      p_wr_once:     assert (\dut.g_btb.u_btb.wr_valid_i == g_first);
+      p_wr_seq:      assert (!g_first || (\dut.g_btb.u_btb.wr_seq_i == e.pc + 30'd1));
+      p_wr_jumped:   assert (!g_first || (\dut.g_btb.u_btb.wr_jumped_i == \dut.id_jumped ));
+      p_wr_taken:    assert (!g_first || (\dut.g_btb.u_btb.wr_taken_i == g_branch));
+      p_wr_target:   assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_target_i == g_next));
+      p_wr_right:    assert (!(g_first && g_branch) || (\dut.g_btb.u_btb.wr_right_i == g_there));
+      p_request:     assert (!(g_room && !g_redir && !g_blocked) || imem_req_valid);
+      p_blocked:     assert (!(g_room && !g_redir && g_blocked) || !imem_req_valid);
+      p_follow:      assert (!(g_room && !g_redir && !g_blocked && g_open && \dut.btb_hit ) || (imem_req_addr[31:2] == \dut.btb_target ));
+    end
+  end
 `endif
 
   // --- The interesting cases can happen (separate cover run) ----------------------------------
