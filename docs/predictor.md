@@ -161,7 +161,8 @@ targets in another block, instructions that share an entry with a jump, and FENC
 next to the core and demands that each of the gaps between two retired instructions is the one that the rules give.
 
 **Traps.** `sw/directed/p02_predict_traps.S` has seven instructions that trap, and MRET, share an entry with a jump: IF goes on at a predicted
-address behind them, and nothing of that may remain. Another jump is predicted to an address where there is no memory.
+address behind them, and nothing of that may remain. The same with a load that fails directly ahead of such an instruction, so that the flush comes one cycle after
+the wrong prediction was undone. Another jump is predicted to an address where there is no memory.
 
 **Everything else** runs with the buffer as it does without: the directed tests, random programs in lockstep with Spike with 16 and with 4 entries,
 riscv-tests, the compiled programs, resets in the middle of a run, and Verilator against Icarus cycle by cycle. Coverage has bins of its own for the predictor (`results/coverage/btb.txt`), and 14 faults were planted in it

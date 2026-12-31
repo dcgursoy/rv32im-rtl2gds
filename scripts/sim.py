@@ -84,7 +84,7 @@ RTL_SYSTEM = [f for f in RTL if f != "rvp_full_top.sv"] + ["rvp_qspi_bridge.sv",
 TB_SYSTEM = ["bus_checker.sv", "bridge_pin_props.sv", "models/spi_flash_model.sv", "models/spi_psram_model.sv",
              "tb_tiny_sys.sv"]
 TB_VERILATOR = ["hazard_cover.sv", "irq_latency.sv", "hazard_bind.sv"]
-TB_COVERAGE = ["func_cover.sv", "func_cover.cc", "coverage.vlt"]
+TB_COVERAGE = ["func_cover.sv", "predict_cover.sv", "func_cover.cc", "coverage.vlt"]
 
 # --- Hazard rows that cannot occur ----------------------------------------------------------------
 # The applicability table of section 8.2: rows that need wait states, and rows that need two or
@@ -166,7 +166,7 @@ def build_sim(sim, config, rvfi=True):
             cmd += ["--coverage", "src/coverage.vlt"]
         cmd += files
         if COVERAGE and rvfi:
-            cmd += ["src/func_cover.sv", out / "src/func_cover.cc"]
+            cmd += ["src/func_cover.sv", "src/predict_cover.sv", out / "src/func_cover.cc"]
         if rvfi:
             cmd += ([] if system else [f"src/{f}" for f in TB_VERILATOR]) + [out / "src/lockstep.cc"]
     else:
@@ -442,8 +442,9 @@ def rvtests_program(src, elf):
 
 def rvtests(args):
     """rv32ui, rv32um and rv32mi in the suite's own environment, FULL in zero-wait and random timing."""
-    exe = build_sims([("verilator", "full")])[("verilator", "full")]
-    out = WORK / "rvtests"
+    config, = args.configs or ["full"]             # or "btb"
+    exe = build_sims([("verilator", config)])[("verilator", config)]
+    out = WORK / "rvtests" / config
 
     def one(suite, src, mode, plus, seed):
         elf = out / f"{suite}-{src.stem}-{mode}.elf"

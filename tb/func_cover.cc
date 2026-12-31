@@ -276,6 +276,9 @@ extern "C" void fcov_record(int insn, int trap, int intr, int cause, int rs1_val
   prev_insn = w; prev_ok = !trap;
 }
 
+// The bins of tb/predict_cover.sv, which makes the names itself.
+extern "C" void fcov_hit(const char* name) { hit(name); }
+
 extern "C" void fcov_finish(const char* file) {
   FILE* f = fopen(file, "w");
   if (!f) return;

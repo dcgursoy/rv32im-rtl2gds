@@ -84,7 +84,37 @@ TEST_BEGIN
   bne  x13, x11, fail
   bne  x14, x11, fail
   .endr
-  CHECK(x6, 17)
+
+  TEST(6)                       // a load that fails directly ahead of the wrong prediction: undone, and flushed in the next cycle
+  li   x8, 0x99
+  li   x10, 0x55
+  li   x11, 0x40000000
+  .irp guess, 0, 1
+  CLEAN
+  .if \guess
+  jal  x1, first_behind
+  .endif
+  la   x5, 1f
+  jal  x1, into_behind
+  j    fail
+1:CHECK(x12, 5)
+  la   x4, into_behind
+  bne  x13, x4, fail
+  bne  x14, x11, fail
+  .endr
+
+  TEST(7)                       // and ahead of a jump, which is predicted right from the second time on
+  .rept 3
+  la   x5, 1f
+  jal  x1, into_right
+  j    fail
+1:CHECK(x12, 5)
+  la   x4, into_right
+  bne  x13, x4, fail
+  .endr
+  CHECK(x8, 0x99)
+  CHECK(x10, 0x55)
+  CHECK(x6, 22)
 TEST_END
 over_the_end:
   jal  x0, .+8                  // not run here
@@ -115,6 +145,7 @@ second_\k:
   FIRST fault
   FIRST store
   FIRST mret
+  FIRST behind
   .balign 16384
   SECOND ecall,   ecall
   SECOND illegal, .word 0
@@ -124,3 +155,15 @@ second_\k:
   SECOND fault,   lw   x8, 0(x9)
   SECOND store,   sw   x8, 0(x9)
   SECOND mret,    mret
+  .space 64 - 12 - 4
+into_behind:                    // the last word before the next section
+  lw   x8, 0(x9)
+  SECOND behind,  addi x10, x10, 1     // not x8: a load-use hold would keep it out of EX until the load is in WB
+
+  .balign 16
+into_right:
+  lw   x8, 0(x9)
+  j    1f
+  ebreak
+1:addi x10, x10, 1
+  ebreak
