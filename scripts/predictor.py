@@ -360,7 +360,7 @@ def speed():
         row("16 entries", clocks[16], clocks[0], fewer[16])
     else:
         missing.append("signoff/summary.txt")
-    board, needs = "arty_a7_35", {}
+    board, tried = "arty_a7_35", {}
     for n, f in (("before", f"fpga/{board}.txt"), *((n, f"predictor/{board}_btb{n}.txt") for n in (0, *SIZES))):
         text = read(f)
         if n == "before" and text and tree_of(text) == tree:
@@ -368,15 +368,17 @@ def speed():
         if text:
             if n != "before":
                 same_rtl(tree_of(text), f)
-            builds = [(1000 / float(m[1]) - float(m[3]), m[2], float(m[1])) for m in re.finditer(r"^ *([\d.]+) (met|MISSED) +(-?[\d.]+)", text, re.M)]
-            needs[n] = (min(p for p, _, _ in builds), max((mhz for _, met, mhz in builds if met == "met"), default=0), len(builds))
+            tried[n] = {float(m[1]): (1000 / float(m[1]) - float(m[3]), m[2] == "met") for m in re.finditer(r"^ *([\d.]+) (met|MISSED) +(-?[\d.]+)", text, re.M)}
         elif n in (0, 16, 32):
             missing.append(f.split("/")[1])
-    if 0 in needs:
-        out.append("Artix-7 (Arty A7-35T), the shortest period that a build of the sweep needs, one placement for each clock tried")
-        for n, (period, met, builds) in needs.items():
-            row("the RTL from before" if n == "before" else f"{n} entries" if n else "no buffer", period, needs[0][0], fewer.get(n, [1] * 7),
-                note=f"{builds} builds, " + (f"meets {met:g} MHz" if met else "meets none"))
+    if 0 in tried:            # the clocks that every size was built at, for more tries find a better one
+        common = sorted(set.intersection(*(set(b) for b in tried.values())))
+        top = {n: max((mhz for mhz in common if b[mhz][1]), default=0) for n, b in tried.items()}
+        out.append(f"Artix-7 (Arty A7-35T), the shortest period that one of {len(common)} builds needs, asked for {', '.join(f'{x:g}' for x in common)} MHz")
+        for n, b in tried.items():
+            g = fewer.get(n, [1] * 7)
+            row("the RTL from before" if n == "before" else f"{n} entries" if n else "no buffer", min(b[mhz][0] for mhz in common), min(tried[0][mhz][0] for mhz in common), g,
+                note=(f"meets {top[n]:g} MHz" + (f", and at the clocks met CoreMark -O2 is {g[0] * top[n] / top[0]:.3f}" if n and top[0] and n != "before" else "")) if top[n] else "meets none")
     for f in missing:
         print(f"   not there yet, left out: {f}")
     head = "programs per second with the buffer / without it: the ratio of the cycles times that of the clocks\n"
