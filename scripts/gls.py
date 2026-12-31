@@ -55,8 +55,9 @@ CONFIG = "full"            # that of the netlist: btb, btb4 if the run has a bra
 
 
 def config_of(arg):
-    """The configuration of scripts/sim.py for a run of scripts/harden.py. A netlist file has no buffer, or wrapper() refuses it."""
-    info = pathlib.Path(os.environ["RVP_WORK"]) / "full" / arg / "info.json"
+    """The configuration of scripts/sim.py for a run of scripts/harden.py or a netlist file in it. Any other file has no buffer."""
+    run = pathlib.Path(str(pathlib.Path(arg).resolve()).split("/runs/run/", 1)[0])
+    info = (run if run.is_dir() else pathlib.Path(os.environ["RVP_WORK"]) / "full" / arg) / "info.json"
     entries = json.loads(info.read_text()).get("btb", 0) if info.exists() else 0
     for config in ("full", "btb", "btb4"):
         if sim.params_of(config).get("BTB_ENTRIES", 0) == entries:
