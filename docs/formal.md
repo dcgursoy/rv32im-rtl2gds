@@ -5,8 +5,8 @@ What is checked, with which tool, and what each result means. The plan is sectio
 State: the complete core on the final RTL: RV32IM in `full`, RV32E in `tiny1` and `tiny2`, both with
 CSRs, traps and interrupts, and the serial-memory bridge of TINY.
 
-Every result file names the git tree of `rtl/` it belongs to, and all of them belong to the final RTL:
-the timing changes of M6 are in it. riscv-formal has 260 checks for the four configurations (69, 69, 61
+Every result file names the git tree of `rtl/` it belongs to, and all of them belong to the RTL of today:
+the timing changes of M6 and the optional branch target buffer are in it. riscv-formal has 260 checks for the four configurations (69, 69, 61
 and 61), and all of them pass at the depths in the tables.
 
 Two words are used strictly:
