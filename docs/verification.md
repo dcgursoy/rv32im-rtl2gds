@@ -365,8 +365,8 @@ none of the 19 in the core, so the second generator that spec section 8.8 keeps 
 The other four lose cycles in situations that this test does not have, for example in a redirect while two older requests still wait. Only the properties of group `guess`, which say what the
 fetch stage has to ask for in which cycle, find those.
 
-**Faults of the predictor that the programs miss.** For three of them a prediction and the truth have to disagree in a special way: a jump that goes somewhere else than last time (`btb_any_target`), a jump
-through a register (`btb_jalr_guess`), and two targets that agree in their low 14 bits (`btb_low_bits`). The random programs have none of these cases at the right moment, the directed tests have the first two. In the
+**Faults of the predictor that the programs miss.** For three of them a prediction and the truth have to disagree in a special way: a jump that finds the entry of another one
+(`btb_any_target`), a jump through a register that is repeated (`btb_jalr_guess`), and two addresses that agree in their low 14 bits (`btb_low_bits`). The 200 random programs do not hit any of these, the directed tests hit the first two. In the
 proofs the buffer may answer anything, so there all three are ordinary.
 
 The eight faults in the core that riscv-formal does not see are not a weakness of its solver, they are outside what it
