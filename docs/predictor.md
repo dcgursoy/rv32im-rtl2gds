@@ -193,7 +193,7 @@ the properties find all of them, the directed tests 21, riscv-formal 13 and the 
 
 ## 9. What it brings
 
-All cycles are simulated. Nothing here was measured on silicon or on a board, and the buffer is not in the layout that the README reports.
+Cycles are simulated, clocks come from timing analysis of layouts and FPGA builds. Nothing here was measured on silicon or on a board, and the buffer is not in the layout that the README reports.
 
 **Cycles** (`results/predictor/cycles.txt`). How many times fewer cycles the RTL needs than without a buffer, with one-cycle memories:
 
@@ -209,6 +209,42 @@ With 16 entries a full CoreMark run scores 2.71 per MHz at `-O2` and 2.80 with t
 fall from 1.458 to 1.277. Of the 74,209 taken transfers in the short `-O2` run 77.6 % are predicted right, 9.8 % go through a register, and 12.6 % are branches and JAL
 that the buffer did not have, or had with another address. On top of that 5,043 branches were predicted taken and were not. None of the twenty programs needs more cycles than before, which is not a
 law: with 4 tag bits Dhrystone did (section 1). The model of section 1 had said the same gains to within 0.001.
+
+**Clock and area on sky130.** Eight layouts of each size, all asked for 14.5 ns and timed after routing at the slowest corner (`results/predictor/layouts_14.5ns.txt`). The eight have the same function. They differ in the order of the
+source files and the names of the instances, and a little in the utilisation (43.75 to 45.5 %). The size, the clock and the members were fixed before the first of them was built.
+
+| | Period needed in ns: median | Lowest and highest | Clock against no buffer | Cell area in µm², median |
+|---|---|---|---|---|
+| no buffer | 15.04 | 14.68 and 17.72 | | 179,306 |
+| **16 entries** | **15.61** | 15.38 and 16.62 | **-3.7 %** | **200,955 (+12 %)** |
+| 32 entries | 14.33 | 13.93 and 15.68 | +5.0 % | 220,226 (+23 %) |
+
+- **16 entries cost about 4 % of the clock.** In six of the eight pairs the layout with the buffer needs 0.3 to 1.1 ns more. The rule of this project for a claim asks for ranges that are apart (spec section 9.1), and they are not, because
+  in the other two pairs the layout without a buffer came out badly. The loss is counted here all the same.
+- **Part of it has a reason.** A wrong guess can lead back to the next address in line, so the branch decision, which comes last, now also selects the fetch address. The slowest path into the fetch stage has 24 cells instead of 20. Its own table
+  is not at the limit. But paths that the buffer has no part in are slower as well, such as those into the timer (`groups_14.5ns.txt`).
+- **Synthesis is a lottery with few tickets.** Eight orders of the files give only two different netlists for each size, going by the number of cells. Without a buffer the deepest path of the one takes 5.31 ns before layout and that of the other 6.65 ns
+  (`results/full/depth.txt`), and the two layouts of the worse one need 2.7 ns more than the median of the others. The older text of the same circuit (section 7) is at 5.92 ns.
+- **32 entries are not faster because the table is larger.** The mapper finds shorter logic for that text, also where the buffer is not involved. And none of these layouts is free of violations: four buffers of the clock tree drive
+  more than they may, since the settings of the tree were made for fewer flops. That could be repaired, but it was not tried, and the better clock is not counted as a gain.
+- **At 16 ns**, the clock of the reported layout, the medians of five layouts are 15.57 ns without a buffer, 16.07 with 8 entries, 15.99 with 16 and 15.23 with 32 (`layouts_16ns.txt`). Most of them meet that clock. Then the flow stops
+  repairing, and the periods are only upper bounds. This was the first comparison, and a review of it asked for the one above.
+
+The areas are those of all standard cells with the tap and antenna cells, which [physical.md](physical.md) leaves out. The table stores 352 bits in flops, about 60 µm² for each bit with everything around it.
+
+**A complete layout with 16 entries** (`results/predictor/signoff/`), with the settings of the reported one and the same 16 ns. It is free of violations: DRC, LVS, antenna, setup, hold, slew and capacitance. The slowest path
+needs 15.93 ns, so 0.07 ns are left, against 0.18 ns in the reported layout. Its core area is 332,364 µm², 14 % more. The netlist is proven equal to the RTL as in [physical.md](physical.md) section 6, and 20 of 20 faults planted in it are found.
+While it runs the piece of CoreMark on which the power of the reported layout was measured, it takes 17.6 mW instead of 14.9. It is done with it in 12 % less time, so the energy for the same instructions is 4 % higher.
+
+**Cycles and clock together** (`results/predictor/speed.txt`). Programs per second against the same core without a buffer, at the median clocks of the eight layouts:
+
+| | CoreMark `-O2` | CoreMark tuned | Dhrystone `-O2` | Dhrystone tuned | Mean of 16 |
+|---|---|---|---|---|---|
+| **16 entries** | **1.100** | 1.076 | 0.985 | 0.972 | 1.045 |
+
+- **CoreMark is faster in any case.** The slowest of the layouts with the buffer against the fastest without still gives 1.009 at `-O2`. At the clock at which both complete layouts were signed off, the gain is that of the cycles, 1.142.
+- **Eight of the twenty programs are slower**, by up to 3 %, the four builds of Dhrystone among them. They have few taken branches in loops, or many calls through a register.
+- **Is it worth it?** 10 % more CoreMark for 12 % more cell area, the memories not counted. For code like Dhrystone it is not. That is why it is an option and not part of the reported core.
 
 **Behind the caches** (`results/predictor/caches.txt`). With the caches of [cache.md](cache.md) the tuned CoreMark gains nearly as much: 1.110 times with a memory 20 cycles away and 1.093 times at 100 cycles, against 1.117 times with one-cycle memories. The rest of the time is spent
 on misses, which the buffer does not change: at most four more in 2,391.

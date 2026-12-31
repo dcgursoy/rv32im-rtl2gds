@@ -1,0 +1,24 @@
+# Written by scripts/predictor.py speed. FULL (rvp_full_top) in Verilator with one-cycle memories; simulated. The clock is from timing analysis of layouts and FPGA builds.
+# git tree of rtl/: 2a6b3deb20bc
+programs per second with the buffer / without it: the ratio of the cycles times that of the clocks
+                                period   clock         CoreMark         Dhrystone     mean   lowest   CoreMark -O2 with the
+                                    ns   ratio     -O2    tuned      -O2    tuned  16 runs    of 20   worst and best clocks
+cycles alone, the same clock
+  4 entries                                      1.113    1.084    1.004    1.000    1.066    1.000
+  8 entries                                      1.130    1.104    1.017    1.004    1.076    1.004
+  16 entries                                     1.142    1.117    1.022    1.009    1.085    1.009
+  32 entries                                     1.148    1.121    1.030    1.017    1.087    1.017
+  64 entries                                     1.153    1.126    1.030    1.018    1.087    1.018
+sky130, medians of 8 layouts each, asked for 14.5 ns
+  no buffer                      15.04   1.000   1.000    1.000    1.000    1.000    1.000    1.000
+  16 entries                     15.61   0.963   1.100    1.076    0.985    0.972    1.045    0.972   1.009 to 1.316
+  32 entries                     14.33   1.050   1.205    1.177    1.081    1.067    1.141    1.067   1.075 to 1.460   capacitance violations in 8 of 8
+sky130, medians of 5 layouts each, asked for 16 ns
+  no buffer                      15.57   1.000   1.000    1.000    1.000    1.000    1.000    1.000
+  8 entries                      16.07   0.969   1.095    1.070    0.985    0.973    1.043    0.973   1.014 to 1.315
+  16 entries                     15.99   0.974   1.112    1.088    0.995    0.982    1.057    0.982   1.046 to 1.314
+  32 entries                     15.23   1.022   1.174    1.146    1.053    1.040    1.111    1.040   1.119 to 1.367   capacitance violations in 5 of 5
+  the RTL from before            15.94   0.977   0.977    0.977    0.977    0.977    0.977    0.977
+sky130, one complete layout each, no violations at the clock given, so the gain is that of the cycles
+  the reported one (RTL before)   16.00   1.000   1.000    1.000    1.000    1.000    1.000    1.000
+  16 entries                     16.00   1.000   1.142    1.117    1.022    1.009    1.085    1.009
